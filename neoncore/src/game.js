@@ -179,6 +179,7 @@ class Game {
     this.evasiveBurstTimer = 0;
     this.secondWindUsed = false;
     this.blackHoleCooldown = 0;
+    this._thunderstrikeCd = 0;
     this.igniteHitCounter = 0;
     this.freezeHitCounter = 0;
     this.overchargeTimer = 0;
@@ -1830,6 +1831,7 @@ class Game {
     if (this.killHasteTimer > 0) this.killHasteTimer = Math.max(0, this.killHasteTimer - dt);
     if (this.evasiveBurstTimer > 0) this.evasiveBurstTimer = Math.max(0, this.evasiveBurstTimer - dt);
     if (this.blackHoleCooldown > 0) this.blackHoleCooldown = Math.max(0, this.blackHoleCooldown - dt);
+    if (this._thunderstrikeCd > 0) this._thunderstrikeCd = Math.max(0, this._thunderstrikeCd - dt);
     if (this.playerInfusionChillTimer > 0) this.playerInfusionChillTimer = Math.max(0, this.playerInfusionChillTimer - dt);
     if (this.evasionCooldown > 0) this.evasionCooldown = Math.max(0, this.evasionCooldown - dt);
     if (this.holyWardCooldown > 0) this.holyWardCooldown = Math.max(0, this.holyWardCooldown - dt);
@@ -6015,6 +6017,7 @@ class Game {
 
             // Crit logic
             let isCrit = false;
+            let preTsDmg = null;
             if (Math.random() < stats.critChance) {
               isCrit = true;
               if (typeof NeonAudio !== 'undefined' && NeonAudio && typeof NeonAudio.playCrit === 'function') {
@@ -6066,23 +6069,26 @@ class Game {
                   cocProj.willSplit = false;
                   newProjectiles.push(cocProj);
               }
-              if (stats.specialEffects.thunderstrike) {
+              if (stats.specialEffects.thunderstrike && (this._thunderstrikeCd || 0) <= 0) {
+                  this._thunderstrikeCd = 0.35;
+                  preTsDmg = dmg;
                   const isFireConv = Boolean(stats.specialEffects && stats.specialEffects.avatarOfFire);
                   const tsEl = this._resolveProcElement(stats, 'storm');
                   const tsElemMult = this.getElemDamageMult(stats, tsEl);
                   const tsColor = isFireConv ? '#ff6622' : '#00ffff';
                   this.lightnings.push(new Lightning(e.x, e.y - 500, e.x, e.y, tsColor));
-                  dmg += stats.damage * 2 * tsElemMult;
-                  for (let i = 0; i < 10; i++) this._pushParticle(e.x, e.y, tsColor, false);
+                  dmg += stats.damage * 1.15 * tsElemMult;
+                  for (let i = 0; i < 8; i++) this._pushParticle(e.x, e.y, tsColor, false);
                   const tsRange = 150 * this.getPulseRadiusMult(stats);
                   const tsList = bp
                     ? bp.queryRadiusInto(e.x, e.y, tsRange, this._broadphaseProcScratch, false)
                     : this.enemies;
+                  const tsArcDmg = stats.damage * 0.65 * tsElemMult;
+                  let tsHits = 0;
                   for (let ti = 0; ti < tsList.length; ti++) {
                       const other = tsList[ti];
                       if (other !== e && !other.markedForDeletion && Math.hypot(other.x - e.x, other.y - e.y) < tsRange) {
                           this.lightnings.push(new Lightning(e.x, e.y, other.x, other.y, tsColor));
-                          const tsArcDmg = stats.damage * 1.2 * tsElemMult;
                           if (isFireConv) {
                               const otherWasBurn = Boolean(other.dots && other.dots.some(d => d.type === 'burn'));
                               other.takeDamage(tsArcDmg, dmgOpts);
@@ -6092,6 +6098,8 @@ class Game {
                               other.takeDamage(tsArcDmg, dmgOpts);
                               other.status.shocked = Math.max(other.status.shocked || 0, 2.0 * statusDurMult);
                           }
+                          tsHits++;
+                          if (tsHits >= 4) break;
                       }
                   }
               }
@@ -6314,16 +6322,18 @@ class Game {
 
             if (!stats.specialEffects.avatarOfFire && p.specialEffects.chainLightning) {
                 const conduitLevel = p.specialEffects.conduit?.level || 0;
-                const zapTargets = 1 + p.specialEffects.chainLightning.level + (stats.stormMastery || 0) + conduitLevel * 2;
+                const zapTargets = Math.min(5, 1 + p.specialEffects.chainLightning.level + Math.floor((stats.stormMastery || 0) * 0.5) + conduitLevel * 2);
                 const zapRange = 120 * (1 + conduitLevel * 0.5) * this.getPulseRadiusMult(stats);
-                const zapDmg = dmg * 0.5 * this.getElemDamageMult(stats, 'storm');
+                const chainBaseDmg = preTsDmg !== null ? preTsDmg : dmg;
+                const zapDmg = chainBaseDmg * 0.38 * this.getElemDamageMult(stats, 'storm');
                 let zapped = 0;
                 const zapList = bp
                   ? bp.queryRadiusInto(e.x, e.y, zapRange, this._broadphaseProcScratch, false)
                   : this.enemies;
                 for (let zi = 0; zi < zapList.length; zi++) {
                     const oe = zapList[zi];
-                    if (oe !== e && !oe.markedForDeletion && Math.hypot(oe.x - e.x, oe.y - e.y) < zapRange) {
+                    if (oe !== e && !oe.markedForDeletion && ((this.runTime || 0) - (oe._lastChainZapAt ?? -10)) >= 0.08 && Math.hypot(oe.x - e.x, oe.y - e.y) < zapRange) {
+                        oe._lastChainZapAt = this.runTime || 0;
                         oe.takeDamage(zapDmg, dmgOpts);
                         this.lightnings.push(new Lightning(e.x, e.y, oe.x, oe.y));
                         zapped++;

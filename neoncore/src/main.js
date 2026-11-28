@@ -507,6 +507,10 @@ const NeonAds = {
       if (!result.ok && result.reason !== 'dismissed' && typeof showNeonNotice === 'function') {
         showNeonNotice('Werbespot gerade nicht verfügbar — bitte später erneut versuchen.', 'info');
       }
+      NeonAnalytics.track('neoncore_ad_rewarded', {
+        placement: String(placement || ''),
+        status: result.ok ? 'viewed' : String(result.reason || 'failed')
+      });
       lastTime = performance.now();
       return Boolean(result.ok);
     }
@@ -577,6 +581,10 @@ const NeonAds = {
               if (info && (info.breakStatus === 'viewed' || info.breakStatus === 'dismissed')) {
                 this._lastWebInterstitialAt = Date.now();
               }
+              NeonAnalytics.track('neoncore_ad_interstitial', {
+                placement: String(placement || ''),
+                status: (info && info.breakStatus) ? String(info.breakStatus) : 'done'
+              });
               finish();
             }
           });
@@ -1172,8 +1180,23 @@ const NeonAudio = {
   }
 };
 
+const NeonAnalytics = {
+  track(eventName, params = {}) {
+    if (typeof window === 'undefined' || !eventName) return;
+    if (typeof NeonAds !== 'undefined' && NeonAds.isNativeApp()) return;
+    try {
+      if (typeof window.otterTrackEvent === 'function') {
+        window.otterTrackEvent(eventName, params);
+      } else if (typeof window.gtag === 'function') {
+        window.gtag('event', eventName, params);
+      }
+    } catch (_) {}
+  }
+};
+
 if (typeof window !== 'undefined') {
   window.NeonAds = NeonAds;
+  window.NeonAnalytics = NeonAnalytics;
   window.NeonAudio = NeonAudio;
   window.__onOtterBridgeReady = () => {
     _applyNativeShellSafeAreaFix(true);
@@ -1250,6 +1273,16 @@ function initWebLiveUpdateBadge() {
         border-bottom: 1px dotted rgba(103, 232, 249, 0.55);
       }
       .nc-web-build-home:hover { color: #ffffff; }
+      .nc-web-build-links {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-wrap: wrap;
+        gap: 10px;
+        font-size: 10px;
+        opacity: 0.9;
+        margin-top: 1px;
+      }
       @keyframes ncWebPulse {
         0%, 100% { opacity: 1; transform: scale(1); }
         50% { opacity: 0.45; transform: scale(0.85); }
@@ -1301,6 +1334,23 @@ function initWebLiveUpdateBadge() {
         badge.appendChild(note);
       }
     }
+
+    const legalRow = document.createElement('div');
+    legalRow.className = 'nc-web-build-links';
+    const legalLinks = [
+      { href: '../impressum.html', label: 'Impressum' },
+      { href: '../privacy.html', label: 'Datenschutz' }
+    ];
+    for (const item of legalLinks) {
+      const a = document.createElement('a');
+      a.className = 'nc-web-build-home';
+      a.href = item.href;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      a.textContent = item.label;
+      legalRow.appendChild(a);
+    }
+    badge.appendChild(legalRow);
   };
 
   renderBadge(null);
@@ -1493,10 +1543,10 @@ let overclockRafId = null;
 
 const matrixState = {
   active: false,
-  mines: new Set(),
+  board: [],
   revealed: new Set(),
-  steps: 0,
-  stake: 30
+  pot: null,
+  stake: 2
 };
 
 let activeVaultHack = null;
@@ -1548,9 +1598,25 @@ async function handleAdCrystalGrant() {
   return true;
 }
 
+function _formatCompactMatter(val) {
+  const num = Math.max(0, Math.floor(Number(val) || 0));
+  if (num < 1000) return String(num);
+  if (num < 10000) return `${(num / 1000).toFixed(1).replace(/\.0$/, '')}k`;
+  return `${Math.round(num / 1000)}k`;
+}
+
 function syncCrystalExchangeUI() {
   const matter = typeof Meta !== 'undefined' ? Meta.getCurrency() : 0;
   const crystals = typeof Meta !== 'undefined' ? Meta.getPremium() : 0;
+  const cost1 = typeof Meta !== 'undefined' && typeof Meta.getCrystalSynthesisCost === 'function'
+    ? Meta.getCrystalSynthesisCost(1)
+    : 500;
+  const cost5 = typeof Meta !== 'undefined' && typeof Meta.getCrystalSynthesisCost === 'function'
+    ? Meta.getCrystalSynthesisCost(5)
+    : 8200;
+  const label1 = `+1 CRYSTAL (${_formatCompactMatter(cost1)}M)`;
+  const label5 = `+5 CRYSTALS (${_formatCompactMatter(cost5)}M)`;
+
   if (txtMenuCurrency) txtMenuCurrency.innerText = matter;
   if (txtMenuPremium) txtMenuPremium.innerText = crystals;
   if (txtShopCurrency) txtShopCurrency.innerText = matter;
@@ -1559,20 +1625,40 @@ function syncCrystalExchangeUI() {
   if (hubPremium) hubPremium.textContent = crystals;
   if (arsMatterReadout) arsMatterReadout.textContent = matter;
   if (arsCrystalReadout) arsCrystalReadout.textContent = crystals;
-  if (btnSynthCrystal1) btnSynthCrystal1.disabled = matter < 100;
-  if (btnSynthCrystal5) btnSynthCrystal5.disabled = matter < 450;
-  if (btnCoreSynth1) btnCoreSynth1.disabled = matter < 100;
-  if (btnCoreSynth5) btnCoreSynth5.disabled = matter < 450;
-  if (btnBrokerCrystal1) btnBrokerCrystal1.disabled = matter < 100;
-  if (btnBrokerCrystal5) btnBrokerCrystal5.disabled = matter < 450;
+
+  for (const btn of [btnSynthCrystal1, btnCoreSynth1, btnBrokerCrystal1]) {
+    if (!btn) continue;
+    btn.disabled = matter < cost1;
+    btn.textContent = label1;
+  }
+  for (const btn of [btnSynthCrystal5, btnCoreSynth5, btnBrokerCrystal5]) {
+    if (!btn) continue;
+    btn.disabled = matter < cost5;
+    btn.textContent = label5;
+  }
   NeonAds.syncAdButtonsUI();
 }
 
-function handleSynthesizeCrystals(matterCost, crystalGain) {
-  if (typeof Meta === 'undefined' || !Meta.spendCurrency(matterCost)) return false;
-  Meta.addPremium(crystalGain);
+function handleSynthesizeCrystals(crystalGainOrCost, optionalGain) {
+  if (typeof Meta === 'undefined' || typeof Meta.synthesizeCrystals !== 'function') return false;
+  const crystalGain = arguments.length >= 2 ? Number(optionalGain) : Number(crystalGainOrCost);
+  const qty = Math.max(1, Math.floor(crystalGain || 1));
+  const res = Meta.synthesizeCrystals(qty);
+  if (!res || !res.ok) {
+    const needed = res && res.cost ? res.cost : Meta.getCrystalSynthesisCost(qty);
+    showNeonNotice(`Need ${needed} Void Matter to synthesize +${qty} Crystal${qty > 1 ? 's' : ''}.`, {
+      title: 'INSUFFICIENT MATTER',
+      tone: 'warn'
+    });
+    syncCrystalExchangeUI();
+    return false;
+  }
   if (game) game.voidFlickerTimer = 0.5;
   if (typeof NeonAudio !== 'undefined') NeonAudio.playRelicOrShrine();
+  showNeonNotice(
+    `+${res.gained} Crystal${res.gained > 1 ? 's' : ''} synthesized (-${res.cost} M). Next +1 Crystal: ${_formatCompactMatter(res.nextSingleCost)} M.`,
+    { title: 'CRYSTAL SYNTHESIZED', tone: 'success' }
+  );
   syncCrystalExchangeUI();
   if (unifiedHubActive) {
     renderArsenal();
@@ -1744,13 +1830,13 @@ function init() {
     }
   }
 
-  if (btnSynthCrystal1) btnSynthCrystal1.addEventListener('click', () => handleSynthesizeCrystals(100, 1));
-  if (btnSynthCrystal5) btnSynthCrystal5.addEventListener('click', () => handleSynthesizeCrystals(450, 5));
-  if (btnCoreSynth1) btnCoreSynth1.addEventListener('click', () => handleSynthesizeCrystals(100, 1));
-  if (btnCoreSynth5) btnCoreSynth5.addEventListener('click', () => handleSynthesizeCrystals(450, 5));
+  if (btnSynthCrystal1) btnSynthCrystal1.addEventListener('click', () => handleSynthesizeCrystals(1));
+  if (btnSynthCrystal5) btnSynthCrystal5.addEventListener('click', () => handleSynthesizeCrystals(5));
+  if (btnCoreSynth1) btnCoreSynth1.addEventListener('click', () => handleSynthesizeCrystals(1));
+  if (btnCoreSynth5) btnCoreSynth5.addEventListener('click', () => handleSynthesizeCrystals(5));
   if (btnAdCrystal) btnAdCrystal.addEventListener('click', handleAdCrystalGrant);
-  if (btnBrokerCrystal1) btnBrokerCrystal1.addEventListener('click', () => handleSynthesizeCrystals(100, 1));
-  if (btnBrokerCrystal5) btnBrokerCrystal5.addEventListener('click', () => handleSynthesizeCrystals(450, 5));
+  if (btnBrokerCrystal1) btnBrokerCrystal1.addEventListener('click', () => handleSynthesizeCrystals(1));
+  if (btnBrokerCrystal5) btnBrokerCrystal5.addEventListener('click', () => handleSynthesizeCrystals(5));
   if (btnBrokerAdCrystal) btnBrokerAdCrystal.addEventListener('click', handleAdCrystalGrant);
 
   // v3.0 Command Hub Navigation & Smart Gear Actions
@@ -2984,6 +3070,10 @@ function startGame(options = {}) {
     Input.paused = false;
   }
   game.reset({ ...options, consumeFractureKey: true });
+  if (game) game._analyticsEndTracked = false;
+  NeonAnalytics.track('neoncore_run_start', {
+    mode: options && options.isAI ? 'ai' : (game && game.isDailyRun ? 'daily' : 'standard')
+  });
   currentState = STATE.PLAYING;
   lastTime = performance.now();
 
@@ -3145,6 +3235,16 @@ function showGameOver(extracted = false) {
   }
 
   Meta.recordRunSurvival(Math.floor(game.runTime || 0), Boolean(game.isDailyRun));
+  if (game && !game._analyticsEndTracked) {
+    game._analyticsEndTracked = true;
+    NeonAnalytics.track('neoncore_run_end', {
+      outcome: extracted ? 'extracted' : 'died',
+      duration_sec: Math.floor(game.runTime || 0),
+      level: (game.player && Number.isFinite(game.player.level)) ? game.player.level : 1,
+      matter: Math.floor(game.currencyCollected || 0),
+      revives_used: revivesUsed || 0
+    });
+  }
   if (typeof Meta.recordRunOutcome === 'function' && game && !game._runOutcomeRecorded) {
     game._runOutcomeRecorded = true;
     Meta.recordRunOutcome({
@@ -4537,6 +4637,11 @@ function renderBrokerTab() {
   if (!brokerStatusBanner) return;
   syncCrystalExchangeUI();
   const unlocked = Meta.isEntityRescued('broker');
+  const stake = (typeof NeonSystems !== 'undefined' && NeonSystems.SIGNAL_MATRIX_STAKE_CRYSTALS)
+    ? NeonSystems.SIGNAL_MATRIX_STAKE_CRYSTALS
+    : (matrixState.stake || 2);
+  matrixState.stake = stake;
+
   if (!unlocked) {
     brokerStatusBanner.textContent = 'LOCKED: Rescue The Broker in Ring 2 Prison Chamber (or synthesize Crystals in Base Augmentations)!';
     if (btnBrokerCapsule) btnBrokerCapsule.disabled = true;
@@ -4547,17 +4652,22 @@ function renderBrokerTab() {
     return;
   }
 
-  brokerStatusBanner.textContent = 'Acquire Mystery Capsules (55 Matter), Synthesize Crystals, or risk Signal Matrix escalation (30 Matter).';
+  brokerStatusBanner.textContent = `Acquire Mystery Capsules (55 M), Synthesize Crystals (escalating cost), or wager ${stake} ◆ in the 3x3 Signal Matrix.`;
   if (btnBrokerCapsule) {
     btnBrokerCapsule.disabled = Meta.getCurrency() < 55;
     btnBrokerCapsule.textContent = 'OPEN MYSTERY CAPSULE (55 M)';
   }
   if (btnMatrixStart) {
-    btnMatrixStart.disabled = matrixState.active || Meta.getCurrency() < matrixState.stake;
-    btnMatrixStart.textContent = `START MATRIX (${matrixState.stake} M)`;
+    btnMatrixStart.disabled = matrixState.active || Meta.getPremium() < stake;
+    btnMatrixStart.textContent = `START MATRIX (${stake} ◆)`;
   }
+  const hasSafePicks = Boolean(matrixState.active && matrixState.pot && matrixState.pot.safePicks > 0);
   if (btnMatrixCashout) {
-    btnMatrixCashout.disabled = !matrixState.active || matrixState.steps <= 0;
+    btnMatrixCashout.disabled = !hasSafePicks;
+    btnMatrixCashout.textContent = hasSafePicks ? 'EXTRACT POT' : 'EXTRACT PAYOUT';
+  }
+  if (!matrixState.active && signalMatrixStatus && signalMatrixStatus.textContent && signalMatrixStatus.textContent.includes('Void Matter')) {
+    signalMatrixStatus.textContent = `Stake ${stake} Crystals to uncover hidden Crystals, Matter, Shards, Gear — or hit a Dud / Spike Mine.`;
   }
 }
 
@@ -4578,94 +4688,125 @@ function handleBuyBrokerCapsule() {
   renderSanctumHub();
 }
 
+function _getSignalMatrixCells() {
+  if (typeof document === 'undefined' || !document.querySelectorAll) return [];
+  return Array.from(document.querySelectorAll('#signalMatrixGrid .nc-matrix-cell'));
+}
+
+function _revealRemainingMatrixCells(cells) {
+  for (const cell of cells) {
+    const cIdx = Number(cell.getAttribute ? cell.getAttribute('data-idx') : -1);
+    const tile = Number.isInteger(cIdx) && matrixState.board ? matrixState.board[cIdx] : null;
+    if (tile && !matrixState.revealed.has(cIdx)) {
+      if (tile.isMine) {
+        cell.classList.add('hazard');
+        cell.textContent = '✕';
+      } else {
+        cell.classList.add('revealed');
+        cell.textContent = tile.shortLabel || '∅';
+      }
+    }
+    cell.disabled = true;
+  }
+}
+
 function startSignalMatrix() {
   if (!Meta.isEntityRescued('broker') || matrixState.active) return;
-  if (!Meta.spendCurrency(matrixState.stake)) {
-    if (signalMatrixStatus) signalMatrixStatus.textContent = `Need ${matrixState.stake} Matter to initialize.`;
+  if (typeof NeonSystems === 'undefined' || typeof NeonSystems.createSignalMatrixBoard !== 'function') return;
+  const stake = NeonSystems.SIGNAL_MATRIX_STAKE_CRYSTALS || 2;
+  matrixState.stake = stake;
+  if (!Meta.spendPremium(stake)) {
+    const msg = `Need ${stake} Crystals to initialize Signal Matrix.`;
+    if (signalMatrixStatus) signalMatrixStatus.textContent = msg;
+    showNeonNotice(msg, { title: 'INSUFFICIENT CRYSTALS', tone: 'warn' });
     return;
   }
+  const boardRes = NeonSystems.createSignalMatrixBoard(Math.random, {
+    phase: (Meta.data && (Meta.data.maxUnlockedPhase || Meta.data.selectedPhase)) || 1,
+    globalLevel: typeof Meta.getGlobalLevel === 'function' ? Meta.getGlobalLevel() : 1
+  });
   matrixState.active = true;
-  matrixState.mines.clear();
+  matrixState.board = boardRes.tiles || [];
   matrixState.revealed.clear();
-  matrixState.steps = 0;
-  while (matrixState.mines.size < 2) {
-    matrixState.mines.add(Math.floor(Math.random() * 9));
+  matrixState.pot = NeonSystems.createEmptySignalMatrixPot();
+
+  for (const cell of _getSignalMatrixCells()) {
+    cell.classList.remove('safe', 'revealed', 'hazard');
+    cell.disabled = false;
+    cell.textContent = '?';
   }
-  if (typeof document !== 'undefined' && document.querySelectorAll) {
-    document.querySelectorAll('#signalMatrixGrid .nc-matrix-cell').forEach((cell) => {
-      cell.classList.remove('safe', 'revealed', 'hazard');
-      cell.disabled = false;
-      cell.textContent = '?';
-    });
+  if (signalMatrixStatus) {
+    signalMatrixStatus.textContent = `Matrix Active (Stake: ${stake} ◆) — Pick ? tiles, avoid 2 Spike Mines!`;
   }
-  if (signalMatrixStatus) signalMatrixStatus.textContent = 'Matrix Active: Pick safe nodes, avoid 2 Spike Mines!';
+  syncCrystalExchangeUI();
   renderSanctumHub();
 }
 
-function getMatrixPayout(steps) {
-  const mults = [1.0, 1.5, 2.2, 3.2, 5.0, 6.8, 8.8, 11.0];
-  const m = mults[Math.min(mults.length - 1, Math.max(0, steps))] || 1.0;
-  return Math.round(matrixState.stake * m);
-}
-
 function handleSignalMatrixCell(idx) {
-  if (!matrixState.active || matrixState.revealed.has(idx)) return;
-  const cells = typeof document !== 'undefined' && document.querySelectorAll
-    ? Array.from(document.querySelectorAll('#signalMatrixGrid .nc-matrix-cell'))
-    : [];
+  if (!matrixState.active || matrixState.revealed.has(idx) || !matrixState.board || !matrixState.board[idx]) return;
+  const cells = _getSignalMatrixCells();
   const targetCell = cells.find(c => Number(c.getAttribute('data-idx')) === idx);
+  const tile = matrixState.board[idx];
 
-  if (matrixState.mines.has(idx)) {
+  if (tile.isMine) {
     matrixState.active = false;
-    for (const mIdx of matrixState.mines) {
-      const mCell = cells.find(c => Number(c.getAttribute('data-idx')) === mIdx);
-      if (mCell) {
-        mCell.classList.add('hazard');
-        mCell.textContent = '✕';
-      }
+    matrixState.revealed.add(idx);
+    if (targetCell) {
+      targetCell.classList.add('hazard');
+      targetCell.textContent = '✕';
     }
-    cells.forEach(c => { c.disabled = true; });
-    if (signalMatrixStatus) signalMatrixStatus.textContent = 'SPIKE MINE DETONATED! Stake lost.';
+    _revealRemainingMatrixCells(cells);
+    if (signalMatrixStatus) {
+      signalMatrixStatus.textContent = 'SPIKE MINE DETONATED! Stake & unextracted pot lost.';
+    }
+    showNeonNotice(`Spike Mine detonated! Your ${matrixState.stake}-Crystal stake and unextracted pot were lost.`, {
+      title: 'SIGNAL MATRIX BUST',
+      tone: 'danger'
+    });
+    syncCrystalExchangeUI();
     renderSanctumHub();
     return;
   }
 
   matrixState.revealed.add(idx);
-  matrixState.steps += 1;
+  NeonSystems.applySignalMatrixTileToPot(matrixState.pot, tile);
   if (targetCell) {
-    targetCell.classList.add('safe');
-    targetCell.textContent = '✦';
+    targetCell.classList.add(tile.isDud ? 'revealed' : 'safe');
+    targetCell.textContent = tile.shortLabel || '✦';
     targetCell.disabled = true;
   }
 
-  const curPayout = getMatrixPayout(matrixState.steps);
-  if (matrixState.steps >= 7) {
-    cashoutSignalMatrix();
+  if (matrixState.pot.safePicks >= 7) {
+    matrixState.pot.crystals = (matrixState.pot.crystals || 0) + 1;
+    cashoutSignalMatrix(true);
     return;
   }
+
+  const potText = NeonSystems.formatSignalMatrixPot(matrixState.pot);
   if (signalMatrixStatus) {
-    signalMatrixStatus.textContent = `Safe (${matrixState.steps}/7)! Current Payout: ${curPayout} Matter`;
+    const lead = tile.isDud ? 'Signal Dud (Niete)!' : `Found ${tile.label}!`;
+    signalMatrixStatus.textContent = `${lead} Pot (${matrixState.pot.safePicks}/7): ${potText}`;
   }
   renderSanctumHub();
 }
 
-function cashoutSignalMatrix() {
-  if (!matrixState.active || matrixState.steps <= 0) return;
-  const payout = getMatrixPayout(matrixState.steps);
+function cashoutSignalMatrix(fullClear = false) {
+  if (!matrixState.active || !matrixState.pot || matrixState.pot.safePicks <= 0) return;
   matrixState.active = false;
-  Meta.addCurrency(payout);
-  let shardBonusTxt = '';
-  if (matrixState.steps >= 3 && typeof NeonSystems !== 'undefined' && NeonSystems.SHARD_ELEMENTS && Meta.data && Meta.data.frequencyShards) {
-    const el = NeonSystems.SHARD_ELEMENTS[Math.floor(Math.random() * NeonSystems.SHARD_ELEMENTS.length)];
-    if (!Array.isArray(Meta.data.frequencyShards[el])) Meta.data.frequencyShards[el] = [0, 0];
-    Meta.data.frequencyShards[el][0] += 1;
-    Meta.save();
-    shardBonusTxt = ` + 1 ${el.toUpperCase()} Shard`;
+  const claim = NeonSystems.claimSignalMatrixPot(Meta, matrixState.pot);
+  _revealRemainingMatrixCells(_getSignalMatrixCells());
+  if (typeof NeonAudio !== 'undefined' && typeof NeonAudio.playRelicOrShrine === 'function') {
+    NeonAudio.playRelicOrShrine();
   }
-  if (typeof document !== 'undefined' && document.querySelectorAll) {
-    document.querySelectorAll('#signalMatrixGrid .nc-matrix-cell').forEach(c => { c.disabled = true; });
+  const summary = claim && claim.summaryText ? claim.summaryText : NeonSystems.formatSignalMatrixPot(matrixState.pot);
+  if (signalMatrixStatus) {
+    signalMatrixStatus.textContent = `${fullClear ? 'FULL CLEAR (+1 ◆ BONUS)! ' : ''}EXTRACTED: ${summary}`;
   }
-  if (signalMatrixStatus) signalMatrixStatus.textContent = `EXTRACTED +${payout} Matter${shardBonusTxt}!`;
+  showNeonNotice(summary, {
+    title: fullClear ? 'MATRIX JACKPOT CLEAR' : 'MATRIX PAYOUT EXTRACTED',
+    tone: 'success'
+  });
+  syncCrystalExchangeUI();
   renderSanctumHub();
 }
 

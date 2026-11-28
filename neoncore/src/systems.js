@@ -1608,6 +1608,218 @@ const NeonSystems = (() => {
     return { ok: true, mod, jackpot, cost, inventoryResult };
   }
 
+  const SIGNAL_MATRIX_STAKE_CRYSTALS = 2;
+
+  function createSignalMatrixBoard(rng = Math.random, opts = {}) {
+    const phase = _clampInt(opts.phase || 1, 1, 4, 1);
+    const globalLevel = Math.max(1, Math.floor(Number(opts.globalLevel) || 1));
+    const matterAmt = 350 + phase * 150;
+    const shardElement = SHARD_ELEMENTS[Math.floor(rng() * SHARD_ELEMENTS.length)] || 'fire';
+    const shardTier = phase >= 3 ? 2 : 1;
+    const shardAmount = phase >= 3 ? 1 : 2;
+
+    let specialTile;
+    if (rng() < 0.70) {
+      const quality = rng() < 0.25 ? 'signature' : 'harmonic';
+      const itemTier = Math.min(4, phase + (rng() < 0.35 ? 1 : 0));
+      const zoneLevel = Math.max(1, globalLevel * 3);
+      specialTile = {
+        kind: 'module',
+        isMine: false,
+        isDud: false,
+        quality,
+        itemTier,
+        zoneLevel,
+        shortLabel: quality === 'signature' ? '★ SIG' : '★ GEAR',
+        label: `${quality === 'signature' ? 'Signature' : 'Harmonic'} T${itemTier} Module`
+      };
+    } else {
+      const keyId = FRACTURE_KEY_IDS[Math.floor(rng() * FRACTURE_KEY_IDS.length)] || 'dense_lattice';
+      specialTile = {
+        kind: 'fracture_key',
+        isMine: false,
+        isDud: false,
+        keyId,
+        bonusMatter: 250,
+        shortLabel: '★ KEY',
+        label: 'Fracture Key + 250 M'
+      };
+    }
+
+    const tiles = [
+      { kind: 'mine', isMine: true, isDud: false, shortLabel: '✕', label: 'Spike Mine' },
+      { kind: 'mine', isMine: true, isDud: false, shortLabel: '✕', label: 'Spike Mine' },
+      { kind: 'dud', isMine: false, isDud: true, shortLabel: '∅ DUD', label: 'Signal Dud (Niete)' },
+      { kind: 'dud', isMine: false, isDud: true, shortLabel: '∅ DUD', label: 'Signal Dud (Niete)' },
+      { kind: 'crystals', isMine: false, isDud: false, amount: 1, shortLabel: '+1◆', label: '+1 Crystal' },
+      { kind: 'crystals', isMine: false, isDud: false, amount: 2, shortLabel: '+2◆', label: '+2 Crystals' },
+      { kind: 'matter', isMine: false, isDud: false, amount: matterAmt, shortLabel: `+${matterAmt}M`, label: `+${matterAmt} Void Matter` },
+      {
+        kind: 'shard',
+        isMine: false,
+        isDud: false,
+        element: shardElement,
+        tier: shardTier,
+        amount: shardAmount,
+        shortLabel: `+${shardAmount} SHD`,
+        label: `+${shardAmount} ${shardElement.toUpperCase()} T${shardTier} Shard`
+      },
+      specialTile
+    ];
+
+    for (let i = tiles.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      const tmp = tiles[i];
+      tiles[i] = tiles[j];
+      tiles[j] = tmp;
+    }
+
+    return { stake: SIGNAL_MATRIX_STAKE_CRYSTALS, tiles };
+  }
+
+  function createEmptySignalMatrixPot() {
+    return {
+      crystals: 0,
+      matter: 0,
+      shards: [],
+      modules: [],
+      fractureKeys: [],
+      duds: 0,
+      safePicks: 0
+    };
+  }
+
+  function applySignalMatrixTileToPot(pot, tile) {
+    if (!pot || !tile || tile.isMine) return pot;
+    pot.safePicks = (pot.safePicks || 0) + 1;
+    if (tile.kind === 'dud' || tile.isDud) {
+      pot.duds = (pot.duds || 0) + 1;
+      return pot;
+    }
+    if (tile.kind === 'crystals') {
+      pot.crystals = (pot.crystals || 0) + Math.max(0, Math.floor(Number(tile.amount) || 0));
+      return pot;
+    }
+    if (tile.kind === 'matter') {
+      pot.matter = (pot.matter || 0) + Math.max(0, Math.floor(Number(tile.amount) || 0));
+      return pot;
+    }
+    if (tile.kind === 'shard') {
+      if (!Array.isArray(pot.shards)) pot.shards = [];
+      pot.shards.push({
+        element: tile.element || 'fire',
+        tier: tile.tier === 2 ? 2 : 1,
+        amount: Math.max(1, Math.floor(Number(tile.amount) || 1))
+      });
+      return pot;
+    }
+    if (tile.kind === 'module') {
+      if (!Array.isArray(pot.modules)) pot.modules = [];
+      pot.modules.push({
+        quality: tile.quality === 'signature' ? 'signature' : 'harmonic',
+        itemTier: _clampInt(tile.itemTier || 1, 1, 4, 1),
+        zoneLevel: Math.max(1, Math.floor(Number(tile.zoneLevel) || 3))
+      });
+      return pot;
+    }
+    if (tile.kind === 'fracture_key') {
+      if (!Array.isArray(pot.fractureKeys)) pot.fractureKeys = [];
+      if (tile.keyId) pot.fractureKeys.push(tile.keyId);
+      pot.matter = (pot.matter || 0) + Math.max(0, Math.floor(Number(tile.bonusMatter) || 0));
+    }
+    return pot;
+  }
+
+  function formatSignalMatrixPot(pot) {
+    if (!pot) return 'Empty Pot';
+    const parts = [];
+    if ((pot.crystals || 0) > 0) parts.push(`+${pot.crystals} ◆`);
+    if ((pot.matter || 0) > 0) parts.push(`+${pot.matter} M`);
+    const shardCount = Array.isArray(pot.shards)
+      ? pot.shards.reduce((acc, s) => acc + Math.max(1, Number(s && s.amount) || 1), 0)
+      : 0;
+    if (shardCount > 0) parts.push(`+${shardCount} Shard${shardCount > 1 ? 's' : ''}`);
+    if (Array.isArray(pot.modules) && pot.modules.length > 0) {
+      const hasSig = pot.modules.some(m => m && m.quality === 'signature');
+      parts.push(`${pot.modules.length} ${hasSig ? 'Signature' : 'Harmonic'} Gear`);
+    }
+    if (Array.isArray(pot.fractureKeys) && pot.fractureKeys.length > 0) {
+      parts.push(`${pot.fractureKeys.length} Fracture Key${pot.fractureKeys.length > 1 ? 's' : ''}`);
+    }
+    if (parts.length === 0) return 'Empty Signal (Dud only)';
+    return parts.join(', ');
+  }
+
+  function claimSignalMatrixPot(meta, pot, rng = Math.random) {
+    const resolved = _resolveMeta(meta);
+    if (!resolved || !pot) return { ok: false, reason: 'invalid_pot' };
+    const { state } = resolved;
+
+    const crystals = Math.max(0, Math.floor(Number(pot.crystals) || 0));
+    const matter = Math.max(0, Math.floor(Number(pot.matter) || 0));
+
+    if (crystals > 0) {
+      if (typeof meta.addPremium === 'function') meta.addPremium(crystals);
+      else if (meta.globalData) {
+        meta.globalData.premiumCurrency = (meta.globalData.premiumCurrency || 0) + crystals;
+      }
+    }
+    if (matter > 0) {
+      if (typeof meta.addCurrency === 'function') meta.addCurrency(matter);
+      else state.currency = (state.currency || 0) + matter;
+    }
+
+    let shardsAwarded = 0;
+    if (Array.isArray(pot.shards)) {
+      for (const s of pot.shards) {
+        if (!s || !SHARD_ELEMENTS.includes(s.element)) continue;
+        const count = Math.max(1, Math.floor(Number(s.amount) || 1));
+        for (let i = 0; i < count; i++) {
+          const r = addFrequencyShard(meta, s.element, s.tier === 2 ? 2 : 1);
+          if (r && r.ok) shardsAwarded += 1;
+        }
+      }
+    }
+
+    const modulesAwarded = [];
+    if (Array.isArray(pot.modules)) {
+      for (const m of pot.modules) {
+        if (!m) continue;
+        const mod = generateModule({
+          itemTier: m.itemTier || 1,
+          quality: m.quality === 'signature' ? 'signature' : 'harmonic',
+          zoneLevel: m.zoneLevel || 3,
+          rng
+        });
+        const invRes = addModuleToInventory(meta, mod);
+        modulesAwarded.push({ mod, inventoryResult: invRes });
+      }
+    }
+
+    const fractureKeysAwarded = [];
+    if (Array.isArray(pot.fractureKeys) && pot.fractureKeys.length > 0) {
+      if (!state.fractureKeys || typeof state.fractureKeys !== 'object') {
+        state.fractureKeys = { dense_lattice: 0, twin_wardens: 0, volatile_flux: 0 };
+      }
+      for (const rawKey of pot.fractureKeys) {
+        const keyId = FRACTURE_KEY_DEFS[rawKey] ? rawKey : FRACTURE_KEY_IDS[0];
+        state.fractureKeys[keyId] = Math.max(0, Math.floor(Number(state.fractureKeys[keyId]) || 0)) + 1;
+        fractureKeysAwarded.push(keyId);
+      }
+    }
+
+    _persist(meta);
+    return {
+      ok: true,
+      crystals,
+      matter,
+      shardsAwarded,
+      modulesAwarded,
+      fractureKeysAwarded,
+      summaryText: formatSignalMatrixPot(pot)
+    };
+  }
+
   function _createContract(type, seedIndex, phaseHint) {
     const phase = _clampInt(phaseHint, 1, 4, 1);
     const elIdx = seedIndex % SHARD_ELEMENTS.length;
@@ -4416,6 +4628,12 @@ const NeonSystems = (() => {
     amplifyModule,
     overdriveModule,
     buyBrokerCapsule,
+    SIGNAL_MATRIX_STAKE_CRYSTALS,
+    createSignalMatrixBoard,
+    createEmptySignalMatrixPot,
+    applySignalMatrixTileToPot,
+    formatSignalMatrixPot,
+    claimSignalMatrixPot,
     ensureContracts,
     recordContractEvent,
     claimContract,

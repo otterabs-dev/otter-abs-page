@@ -1,12 +1,12 @@
 {
     "app":  "NeonCore (Void Core)",
     "channel":  "LIVE WEB • TÄGLICHE UPDATES",
-    "updatedAtIso":  "2026-11-28T11:38:46+01:00",
+    "updatedAtIso":  "2026-11-28T23:12:20+01:00",
     "updatedDate":  "28.11.2026",
-    "updatedTime":  "11:38",
+    "updatedTime":  "23:12",
     "branch":  "nightly/2026-11-28",
-    "commit":  "e512fbf",
-    "headline":  "ensure ASCII-safe UTF-8 JSON generation in PowerShell 5.1",
+    "commit":  "0ef33ce",
+    "headline":  "add GA4 gameplay tracking and 1-click legal links in web badge",
     "adsenseClient":  "ca-pub-3667259962655426",
     "adBreakTestMode":  false
 }

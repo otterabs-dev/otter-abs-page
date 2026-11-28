@@ -7,6 +7,7 @@ const SLOT_SAVE_KEY_PREFIX = 'voidcore_slot_';
 
 const defaultGlobalSave = {
   premiumCurrency: 0,
+  crystalsSynthesized: 0,
   soundMuted: false,
   lastDailyClearDate: '',
   bestDailySurvivalSec: 0
@@ -374,7 +375,10 @@ const Meta = {
         const legacy = this._readRaw(LEGACY_SAVE_KEY);
         if (legacy) {
            const legacyData = JSON.parse(legacy);
-           this.globalData = { premiumCurrency: legacyData.premiumCurrency || 0 };
+           this.globalData = {
+             ...defaultGlobalSave,
+             premiumCurrency: legacyData.premiumCurrency || 0
+           };
         } else {
            this.globalData = { ...defaultGlobalSave };
         }
@@ -384,6 +388,7 @@ const Meta = {
       this.globalData = { ...defaultGlobalSave };
     }
     this.globalData.premiumCurrency = sanitizeNonNegInt(this.globalData.premiumCurrency, 0);
+    this.globalData.crystalsSynthesized = sanitizeNonNegInt(this.globalData.crystalsSynthesized, 0);
     this.globalData.soundMuted = Boolean(this.globalData.soundMuted);
     this.globalData.lastDailyClearDate =
       typeof this.globalData.lastDailyClearDate === 'string'
@@ -872,6 +877,42 @@ const Meta = {
       return true;
     }
     return false;
+  },
+
+  getCrystalsSynthesized() {
+    return sanitizeNonNegInt(this.globalData && this.globalData.crystalsSynthesized, 0);
+  },
+
+  getCrystalSynthesisCost(count = 1) {
+    const qty = Math.max(1, Math.min(50, Math.floor(Number(count) || 1)));
+    const baseIdx = this.getCrystalsSynthesized();
+    const singleCost = (idx) => {
+      const scaled = 500 * Math.pow(1.65, Math.min(idx, 20));
+      return Math.min(250000, Math.round(scaled / 25) * 25);
+    };
+    if (qty === 1) return singleCost(baseIdx);
+    let total = 0;
+    for (let k = 0; k < qty; k++) {
+      total += singleCost(baseIdx + k);
+    }
+    return Math.round((total * 0.95) / 25) * 25;
+  },
+
+  synthesizeCrystals(count = 1) {
+    const qty = Math.max(1, Math.min(50, Math.floor(Number(count) || 1)));
+    const cost = this.getCrystalSynthesisCost(qty);
+    if (!this.spendCurrency(cost)) {
+      return { ok: false, reason: 'insufficient_matter', cost, gained: 0 };
+    }
+    this.globalData.crystalsSynthesized = this.getCrystalsSynthesized() + qty;
+    this.addPremium(qty);
+    return {
+      ok: true,
+      cost,
+      gained: qty,
+      totalSynthesized: this.getCrystalsSynthesized(),
+      nextSingleCost: this.getCrystalSynthesisCost(1)
+    };
   },
   
   addPerkPoints(amount) {

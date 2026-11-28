@@ -7,6 +7,7 @@
   <meta name="description" content="Otter Abs – Smarte Würfel-, Karten- und Gesellschaftsspiel-Apps für Android &amp; iOS: CrossFive, QuickSix, FlipTwelve, NightOtter, PartyOtter &amp; OtterRPS.">
   <link rel="icon" type="image/png" href="assets/logo.png">
   <script src="https://cdn.tailwindcss.com"></script>
+  <script src="assets/ga4.js"></script>
   <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-3667259962655426" crossorigin="anonymous"></script>
 </head>
 <body class="bg-slate-950 text-slate-100 font-sans antialiased min-h-screen flex flex-col justify-between selection:bg-orange-500 selection:text-white">
@@ -76,7 +77,7 @@
             </div>
           </div>
           <div class="flex flex-col sm:flex-row md:flex-col items-stretch sm:items-center md:items-end gap-3 shrink-0">
-            <a href="neoncore/" class="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl bg-gradient-to-r from-cyan-400 to-teal-400 text-slate-950 font-extrabold text-sm tracking-wide shadow-lg shadow-cyan-500/25 hover:from-cyan-300 hover:to-teal-300 hover:scale-[1.02] transition-all">
+            <a href="neoncore/" onclick="if(window.otterTrackEvent) window.otterTrackEvent('neoncore_play_click', { source: 'homepage_card' });" class="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl bg-gradient-to-r from-cyan-400 to-teal-400 text-slate-950 font-extrabold text-sm tracking-wide shadow-lg shadow-cyan-500/25 hover:from-cyan-300 hover:to-teal-300 hover:scale-[1.02] transition-all">
               <span>Jetzt im Browser spielen</span>
               <span aria-hidden="true">&rarr;</span>
             </a>

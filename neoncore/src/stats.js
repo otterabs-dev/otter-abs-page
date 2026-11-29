@@ -203,6 +203,11 @@ class StatManager {
         current.damage *= 2.5;
         current.maxHp = 1;
     }
+    if (current.specialEffects.ancestralBond) {
+        const mechSynergy = Math.min(4, Math.max(0, Math.floor(current.pierce || 0)) + Math.max(0, Math.floor(current.bounce || 0)));
+        current.damage *= 1.16 + mechSynergy * 0.04;
+        current.fireRate *= 1.10;
+    }
 
     // v2.4 Hard Projectile Volley, Pierce & Bounce Caps (convert excess into damage)
     const MAX_VOLLEY_PROJECTILES = 4;

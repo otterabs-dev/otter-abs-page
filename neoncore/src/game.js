@@ -180,6 +180,8 @@ class Game {
     this.secondWindUsed = false;
     this.blackHoleCooldown = 0;
     this._thunderstrikeCd = 0;
+    this._thornsPulseCd = 0;
+    this.slipstreamTimer = 0;
     this.igniteHitCounter = 0;
     this.freezeHitCounter = 0;
     this.overchargeTimer = 0;
@@ -1460,6 +1462,7 @@ class Game {
 
       if ((stats.phaseEvasion || 0) > 0 && (this.evasionCooldown || 0) <= 0 && Math.random() < stats.phaseEvasion) {
           this.evasionCooldown = 1.1;
+          this.slipstreamTimer = Math.max(this.slipstreamTimer || 0, 2.5);
           if (typeof FloatingText !== 'undefined' && this.floatingTexts) {
               this.floatingTexts.push(new FloatingText(this.player.x, this.player.y - 30, 'EVADED', '#00eeff', 0.95, 0.85));
           }
@@ -1576,9 +1579,20 @@ class Game {
       const instabilityShieldDelay = this.runTime > 480 ? Math.min(2.0, (this.runTime - 480) / 300) : 0;
       this.player.shieldRechargeTimer = baseShieldDelay + instabilityShieldDelay;
 
-      // Thorns
-      if (stats.specialEffects.thorns && dmg > 0) {
-          // Dealt automatically on collision
+      // Thorns (Aegis-Thorns kinetic pulse on enemy/projectile hits, including Barrier absorption)
+      if (
+          stats && stats.specialEffects && stats.specialEffects.thorns &&
+          mitigated > 0 && !meta?.isHazard &&
+          (meta?.sourceEnemy || Number.isFinite(meta?.sourceX)) &&
+          (this._thornsPulseCd || 0) <= 0
+      ) {
+          this._thornsPulseCd = 0.45;
+          const thornsDmg = (
+              (stats.damage || 0) * 1.65 +
+              (stats.rawAttenuation || 0) * 0.65 +
+              (this.player?.maxEnergyShield || 0) * 0.18
+          ) * (1 + Math.max(0, (stats.specialEffects.thorns.level || 1) - 1) * 0.35);
+          this.triggerLocalKineticPulse(this.player.x, this.player.y, 180, thornsDmg, '#ffaa44', stats, { isDot: true });
       }
 
       // Phasing
@@ -1749,11 +1763,14 @@ class Game {
     return count;
   }
 
-  triggerLocalKineticPulse(px, py, radius, dmg, color = '#00eeff', stats = null) {
+  triggerLocalKineticPulse(px, py, radius, dmg, color = '#00eeff', stats = null, opts = null) {
     const cleanDmg = Math.max(1, dmg || 0);
     const activeStats = stats || this.currentStats;
     const effectiveRadius = (radius || 0) * this.getPulseRadiusMult(activeStats);
-    const dmgOpts = (activeStats && activeStats.attributeMilestones && activeStats.attributeMilestones.dp50) ? { ignoreShieldAndResist: 0.25 } : null;
+    const basePen = (activeStats && activeStats.attributeMilestones && activeStats.attributeMilestones.dp50) ? 0.25 : 0;
+    const dmgOpts = (opts && opts.isDot)
+      ? (basePen > 0 ? { ignoreShieldAndResist: basePen, isDot: true } : { isDot: true })
+      : (basePen > 0 ? { ignoreShieldAndResist: basePen } : null);
     const bp = this._getBroadphase();
     const candidates = bp
       ? bp.queryRadiusInto(px, py, effectiveRadius, this._broadphasePulseScratch, true)
@@ -1832,6 +1849,8 @@ class Game {
     if (this.evasiveBurstTimer > 0) this.evasiveBurstTimer = Math.max(0, this.evasiveBurstTimer - dt);
     if (this.blackHoleCooldown > 0) this.blackHoleCooldown = Math.max(0, this.blackHoleCooldown - dt);
     if (this._thunderstrikeCd > 0) this._thunderstrikeCd = Math.max(0, this._thunderstrikeCd - dt);
+    if (this._thornsPulseCd > 0) this._thornsPulseCd = Math.max(0, this._thornsPulseCd - dt);
+    if (this.slipstreamTimer > 0) this.slipstreamTimer = Math.max(0, this.slipstreamTimer - dt);
     if (this.playerInfusionChillTimer > 0) this.playerInfusionChillTimer = Math.max(0, this.playerInfusionChillTimer - dt);
     if (this.evasionCooldown > 0) this.evasionCooldown = Math.max(0, this.evasionCooldown - dt);
     if (this.holyWardCooldown > 0) this.holyWardCooldown = Math.max(0, this.holyWardCooldown - dt);
@@ -2268,10 +2287,21 @@ class Game {
     if (stats.specialEffects.regen) {
         this.regenTimer -= dt;
         if (this.regenTimer <= 0) {
-            const sv30Amp = (stats.attributeMilestones && stats.attributeMilestones.sv30) ? 1.30 : 1.0;
-            const healAmt = (1.5 + Math.floor(this.player.maxHp * 0.012) * stats.specialEffects.regen.level) * sv30Amp * instability.sustainMult;
-            this.player.hp = Math.min(this.player.maxHp, this.player.hp + healAmt);
             this.regenTimer = 4.0;
+            if (!stats.specialEffects.glassCannon) {
+                const sv30Amp = (stats.attributeMilestones && stats.attributeMilestones.sv30) ? 1.30 : 1.0;
+                const basePool = this._getSustainBasePool(stats);
+                const healAmt = (1.5 + Math.floor(basePool * 0.012) * stats.specialEffects.regen.level) * sv30Amp * instability.sustainMult;
+                if (stats.specialEffects.chaosInoculation) {
+                    this._applySustainHeal(healAmt, stats);
+                } else {
+                    const hullGained = this._applySustainHeal(healAmt, stats);
+                    const spillover = Math.max(0, healAmt - hullGained);
+                    if (spillover > 0 && (this.player.maxEnergyShield || 0) > 0 && (this.player.energyShield || 0) < this.player.maxEnergyShield) {
+                        this.player.energyShield = Math.min(this.player.maxEnergyShield, (this.player.energyShield || 0) + spillover * 0.60);
+                    }
+                }
+            }
         }
     }
 
@@ -4264,7 +4294,8 @@ class Game {
     }
     const hasteMult = 1 + (this.killHasteTimer > 0 && safeStats.synergyBonuses ? (safeStats.synergyBonuses.killHaste || 0) : 0);
     const streakRateBoost = 1 + Math.min(0.22, (this.killStreak || 0) * 0.004);
-    return Math.max(0.1, (safeStats.fireRate || 0.25) * (this.overchargeTimer > 0 ? 1.6 : 1.0) * moveFireBoost * hasteMult * streakRateBoost);
+    const slipstreamMult = (this.slipstreamTimer || 0) > 0 ? 1.22 : 1.0;
+    return Math.max(0.1, (safeStats.fireRate || 0.25) * (this.overchargeTimer > 0 ? 1.6 : 1.0) * moveFireBoost * hasteMult * streakRateBoost * slipstreamMult);
   }
 
   _playShotAudio(stats, prevProjLen, sx, sy) {
@@ -6355,10 +6386,10 @@ class Game {
 
             for (let i = 0; i < 3; i++) this._pushParticle(e.x, e.y, isCrit ? '#ffffff' : '#ff3366', false);
 
-            // Split on first hit (primary projectiles only when proc succeeds, 32% damage; pulse fallback at >= 18 active)
+            // Split on first hit (primary projectiles only when proc succeeds, 40% damage; pulse fallback at >= 18 active)
             if (!p.isSplitChild && p.willSplit !== false && p.piercedEnemies.size === 1 && p.specialEffects.split && p.specialEffects.split.level > 0 && !p.hasSplitOnHit) {
                 p.hasSplitOnHit = true;
-                const splitDmg = (p.baseDamage || stats.damage) * (p.pierceDamageMult || 1.0) * 0.32 * this.getElemDamageMult(stats, p.element);
+                const splitDmg = (p.baseDamage || stats.damage) * (p.pierceDamageMult || 1.0) * 0.40 * this.getElemDamageMult(stats, p.element);
                 const activeNow = this.getActiveCombatProjectileCount() + newProjectiles.length;
                 if (activeNow >= 18) {
                     this.triggerLocalKineticPulse(e.x, e.y, 72, splitDmg * 1.15, '#ff66ff', stats);
@@ -6381,7 +6412,7 @@ class Game {
             if (p.piercedEnemies.size > p.pierce) {
               if (!p.isSplitChild && !p._hasForked && p.specialEffects.fork && p.specialEffects.fork.level > 0 && Math.random() < (stats.forkChance || 0)) {
                   p._hasForked = true;
-                  const forkDmg = (p.baseDamage || stats.damage) * (p.pierceDamageMult || 1.0) * 0.42 * this.getElemDamageMult(stats, p.element);
+                  const forkDmg = (p.baseDamage || stats.damage) * (p.pierceDamageMult || 1.0) * 0.48 * this.getElemDamageMult(stats, p.element);
                   const activeNow = this.getActiveCombatProjectileCount() + newProjectiles.length;
                   if (activeNow >= 18) {
                       this.triggerLocalKineticPulse(e.x, e.y, 72, forkDmg * 1.15, '#00eeff', stats);
@@ -12375,10 +12406,21 @@ class Game {
       const statusDurMult = (stats.attributeMilestones && stats.attributeMilestones.sr15) ? 1.30 : 1.0;
       if (stats.specialEffects.combustion && e.dots.some(d => d.type === "burn")) {
           const radius = 100 * (1 + (stats.fireMastery || 0) * 0.1) * this.getPulseRadiusMult(stats);
-          const dmg = stats.damage * 0.48 * (1 + (stats.fireMastery || 0) * 0.1) * (stats.burnDamageMult || 1.0) * this.getElemDamageMult(stats, 'fire');
+          const dmg = stats.damage * 0.36 * (1 + (stats.fireMastery || 0) * 0.1) * (stats.burnDamageMult || 1.0) * this.getElemDamageMult(stats, 'fire');
           for (let i = 0; i < 20; i++) this._pushParticle(e.x, e.y, '#ff6600', false);
-          for (const oe of this.enemies) {
-              if (oe !== e && Math.hypot(oe.x - e.x, oe.y - e.y) < radius) {
+          const bpComb = this._getBroadphase();
+          const combList = bpComb
+            ? bpComb.queryRadiusInto(e.x, e.y, radius, this._broadphaseEntityScratch, false)
+            : this.enemies;
+          const nowTime = this.runTime || 0;
+          for (let ci = 0; ci < combList.length; ci++) {
+              const oe = combList[ci];
+              if (
+                  oe && oe !== e && !oe.markedForDeletion &&
+                  (nowTime - (oe._lastCombustionAt ?? -10)) >= 0.25 &&
+                  Math.hypot(oe.x - e.x, oe.y - e.y) < radius
+              ) {
+                  oe._lastCombustionAt = nowTime;
                   oe.applyDot(dmg, 3.0 * statusDurMult, "burn");
               }
           }

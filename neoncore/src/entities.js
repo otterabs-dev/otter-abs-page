@@ -355,6 +355,8 @@ class Enemy extends Entity {
     this._navLastY = y;
     this.isNemesis = false;
     this.nemesisCallsign = '';
+    this._spawnWarmupTimer = 0;
+    this._spawnWarmupMax = 0;
   }
 
   applyBiomeInfusion(elementId) {
@@ -534,6 +536,39 @@ class Enemy extends Entity {
     this._fuseAudioPlayed = false;
   }
 
+  /**
+   * Starts a brief opt-in spawn materialization warmup that pauses combat AI and contact damage.
+   * @param {number} [duration=0.34]
+   * @returns {Enemy}
+   */
+  beginSpawnWarmup(duration = 0.34) {
+    if (this.isBossPylon || this.retreatingForBoss) {
+      this._spawnWarmupTimer = 0;
+      this._spawnWarmupMax = 0;
+      return this;
+    }
+    const raw = Number(duration);
+    const dur = Number.isFinite(raw) ? Math.max(0, raw) : 0;
+    this._spawnWarmupTimer = dur;
+    this._spawnWarmupMax = dur;
+    if (dur > 0) {
+      this.vx = 0;
+      this.vy = 0;
+      this._isDashing = false;
+      this._dodgeDashTimer = 0;
+      this._lungeWindupTimer = 0;
+      this._lungeTimer = 0;
+      this._burstRemaining = 0;
+      this._burstTimer = 0;
+      this._chargeTelegraphProg = 0;
+      this._chargeLockAngle = null;
+      this._novaTelegraphProg = 0;
+      this._pendingBlink = null;
+      this._resetCombatTelegraphs();
+    }
+    return this;
+  }
+
   update(dt, playerX, playerY, swarmMode = 'HUNT', patternType = 0, idx = 0, total = 1, pTime = 0) {
     const activeGame = (typeof game !== 'undefined' && game) ? game : globalThis.game;
     const pRadius = (activeGame && activeGame.player) ? activeGame.player.radius : 15;
@@ -566,6 +601,8 @@ class Enemy extends Entity {
     if (this.buffs.damageTimer > 0) this.buffs.damageTimer -= dt;
 
     if (this.isBossPylon) {
+      this._spawnWarmupTimer = 0;
+      this._spawnWarmupMax = 0;
       this._resetCombatTelegraphs();
       if (!this.parentBoss || this.parentBoss.markedForDeletion || this.parentBoss.hp <= 0) {
         this.markedForDeletion = true;
@@ -591,6 +628,8 @@ class Enemy extends Entity {
 
     // Pre-boss dramaturgy: ordinary mobs scatter & dissolve into the void
     if (this.retreatingForBoss && !this.isBoss) {
+      this._spawnWarmupTimer = 0;
+      this._spawnWarmupMax = 0;
       this._chargeTelegraphProg = 0;
       this._chargeLockAngle = null;
       this._novaTelegraphProg = 0;
@@ -628,6 +667,36 @@ class Enemy extends Entity {
       return;
     }
 
+    if (this._spawnWarmupTimer > 0) {
+      this._spawnWarmupTimer = Math.max(0, this._spawnWarmupTimer - dt);
+      if (this._spawnWarmupTimer <= 0) {
+        this._spawnWarmupTimer = 0;
+        this._spawnWarmupMax = 0;
+      }
+    }
+    const isWarmingUp = this._spawnWarmupTimer > 0;
+
+    if (isWarmingUp) {
+      this.vx = 0;
+      this.vy = 0;
+      this._isDashing = false;
+      this._pendingBlink = null;
+      this._chargeTelegraphProg = 0;
+      this._chargeLockAngle = null;
+      this._novaTelegraphProg = 0;
+      this._resetCombatTelegraphs();
+      const pDx = playerX - this.x;
+      const pDy = playerY - this.y;
+      if (Math.abs(pDx) > 1e-4 || Math.abs(pDy) > 1e-4) {
+        const targetAng = Math.atan2(pDy, pDx);
+        const curAng = Number.isFinite(this.facingAngle) ? this.facingAngle : 0;
+        let diff = targetAng - curAng;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        const maxTurn = 10.0 * dt;
+        this.facingAngle = curAng + Math.max(-maxTurn, Math.min(maxTurn, diff));
+      }
+    } else {
     let currentSpeed = this.baseSpeed;
     if (!this.isBoss && (this.status.frozen > 0 || this.status.petrified > 0)) {
       currentSpeed = 0;
@@ -1489,6 +1558,7 @@ class Enemy extends Entity {
             this.hp = Math.min(this.maxHp, this.hp + this.maxHp * 0.03 * dt);
         }
     }
+    }
 
     // Apply single movement and frame-rate independent knockback friction
     this.x += (this.vx + this.kbX) * dt;
@@ -1497,7 +1567,7 @@ class Enemy extends Entity {
     this.kbX *= kbDecay;
     this.kbY *= kbDecay;
 
-    this._updatePendingBlink(dt, activeGame);
+    if (!isWarmingUp) this._updatePendingBlink(dt, activeGame);
 
     // Boundary check for enemies
     const { minX = 0, minY = 0, w: arenaW, h: arenaH } = getWorldBounds(activeGame ? activeGame.canvas : null);
@@ -1627,6 +1697,11 @@ class Enemy extends Entity {
         }
     }
 
+    const warmupRem = Math.max(0, Number(this._spawnWarmupTimer) || 0);
+    const isWarmingUp = warmupRem > 0 && !this.retreatingForBoss;
+    const warmupMax = Math.max(0.05, Number(this._spawnWarmupMax) || warmupRem || 0.34);
+    const warmupProg = isWarmingUp ? Math.max(0, Math.min(1, 1 - warmupRem / warmupMax)) : 1;
+
     // Custom shape drawing based on type
     ctx.save();
     ctx.translate(this.x, this.y);
@@ -1644,7 +1719,8 @@ class Enemy extends Entity {
     }
 
     const bodyCol = this.hitFlashTimer > 0 ? '#ffffff' : this.color;
-    const baseAlpha = Number.isFinite(ctx.globalAlpha) ? ctx.globalAlpha : 1;
+    const prevAlpha = Number.isFinite(ctx.globalAlpha) ? ctx.globalAlpha : 1;
+    const baseAlpha = isWarmingUp ? prevAlpha * (0.22 + 0.63 * warmupProg) : prevAlpha;
     ctx.beginPath();
 
     const drawPolygon = (sides, r) => {
@@ -1765,13 +1841,24 @@ class Enemy extends Entity {
     ctx.globalAlpha = baseAlpha * (this.aggroed === false ? 0.16 : 0.24);
     ctx.stroke();
 
-    ctx.globalAlpha = baseAlpha;
-    ctx.strokeStyle = 'rgba(2, 6, 16, 0.90)';
-    ctx.lineWidth = 2.0;
-    ctx.stroke();
+    if (isWarmingUp) {
+        ctx.globalAlpha = baseAlpha * (0.14 + 0.28 * warmupProg);
+        ctx.fillStyle = bodyCol;
+        ctx.fill();
 
-    ctx.fillStyle = bodyCol;
-    ctx.fill();
+        ctx.globalAlpha = Math.min(1, 0.55 + 0.45 * warmupProg);
+        ctx.strokeStyle = bodyCol;
+        ctx.lineWidth = (this.isElite || this.isBoss) ? 2.6 : 2.0;
+        ctx.stroke();
+    } else {
+        ctx.globalAlpha = baseAlpha;
+        ctx.strokeStyle = 'rgba(2, 6, 16, 0.90)';
+        ctx.lineWidth = 2.0;
+        ctx.stroke();
+
+        ctx.fillStyle = bodyCol;
+        ctx.fill();
+    }
 
     if (hitPulseFrac > 0 && this._lastHitWasCrit) {
         ctx.lineWidth = 2.6;
@@ -1785,7 +1872,7 @@ class Enemy extends Entity {
         ctx.strokeStyle = '#ffffff';
         ctx.stroke();
         
-        if (this.isBoss) {
+        if (this.isBoss && !isWarmingUp && ctx.scale) {
             ctx.beginPath();
             ctx.scale(0.5, 0.5);
             ctx.fillStyle = '#ffffff';
@@ -1795,6 +1882,31 @@ class Enemy extends Entity {
     }
 
     ctx.restore();
+
+    if (isWarmingUp) {
+        const safeR = Math.max(4, Number.isFinite(this.radius) ? this.radius : 12);
+        const ringCol = this.hitFlashTimer > 0 ? '#ffffff' : (this.color || this.baseColor || '#ff3366');
+        const outerR = safeR + 4 + (1 - warmupProg) * Math.max(12, safeR * 0.95);
+        const innerR = Math.max(3, safeR * (0.35 + 0.55 * warmupProg));
+        ctx.save();
+        ctx.shadowBlur = 0;
+        ctx.strokeStyle = ringCol;
+        ctx.lineWidth = 2.0;
+        ctx.globalAlpha = 0.45 + 0.48 * warmupProg;
+        if (ctx.setLineDash) ctx.setLineDash([6, 4]);
+        ctx.beginPath();
+        ctx.arc(this.x, this.y, outerR, 0, Math.PI * 2);
+        ctx.stroke();
+        if (ctx.setLineDash) ctx.setLineDash([]);
+
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.3;
+        ctx.globalAlpha = 0.35 + 0.55 * warmupProg;
+        ctx.beginPath();
+        ctx.arc(this.x, this.y, innerR, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+    }
 
     // Outer Crit-Rim halo during hit pulse
     if (hitPulseFrac > 0 && this._lastHitWasCrit) {
@@ -2445,27 +2557,85 @@ class EnemyProjectile extends Entity {
             ctx.restore();
         }
 
+        const px = Number.isFinite(this.x) ? this.x : 0;
+        const py = Number.isFinite(this.y) ? this.y : 0;
+        const r = Math.max(4, Number.isFinite(this.radius) ? this.radius : 5);
+        const col = this.color || '#ff3344';
+        const vx = Number.isFinite(this.vx) ? this.vx : 0;
+        const vy = Number.isFinite(this.vy) ? this.vy : 0;
+        const speed = Math.hypot(vx, vy);
+
         ctx.save();
-        const r = Math.max(4, this.radius || 5);
-        ctx.beginPath();
-        ctx.arc(this.x, this.y, r + 4, 0, Math.PI * 2);
-        ctx.fillStyle = this.color || '#ff3344';
-        ctx.globalAlpha = 0.28;
-        ctx.fill();
+        ctx.shadowBlur = 0;
+        ctx.translate(px, py);
+        if (!this.isLobbed && speed >= 1) {
+            ctx.rotate(Math.atan2(vy, vx));
+            const tipX = r * 1.95;
+            const wingX = -r * 1.15;
+            const wingY = r * 1.05;
+            const notchX = -r * 0.42;
 
-        ctx.globalAlpha = 1;
-        ctx.beginPath();
-        ctx.arc(this.x, this.y, r, 0, Math.PI * 2);
-        ctx.fillStyle = this.color || '#ff3344';
-        ctx.fill();
-        ctx.strokeStyle = 'rgba(2, 6, 16, 0.85)';
-        ctx.lineWidth = 1.3;
-        ctx.stroke();
+            ctx.globalAlpha = 0.24;
+            ctx.beginPath();
+            ctx.moveTo(tipX + 2.5, 0);
+            ctx.lineTo(wingX - 1.5, -wingY - 1.8);
+            ctx.lineTo(notchX - 1.0, 0);
+            ctx.lineTo(wingX - 1.5, wingY + 1.8);
+            ctx.closePath();
+            ctx.fillStyle = col;
+            ctx.fill();
 
-        ctx.beginPath();
-        ctx.arc(this.x, this.y, Math.max(2, r * 0.45), 0, Math.PI * 2);
-        ctx.fillStyle = '#ffffff';
-        ctx.fill();
+            ctx.globalAlpha = 1;
+            ctx.beginPath();
+            ctx.moveTo(tipX, 0);
+            ctx.lineTo(wingX, -wingY);
+            ctx.lineTo(notchX, 0);
+            ctx.lineTo(wingX, wingY);
+            ctx.closePath();
+            ctx.strokeStyle = 'rgba(4, 8, 18, 0.92)';
+            ctx.lineWidth = 3.0;
+            ctx.stroke();
+            ctx.fillStyle = col;
+            ctx.fill();
+
+            ctx.beginPath();
+            ctx.moveTo(tipX * 0.72, 0);
+            ctx.lineTo(wingX * 0.42, -wingY * 0.42);
+            ctx.lineTo(notchX * 0.30, 0);
+            ctx.lineTo(wingX * 0.42, wingY * 0.42);
+            ctx.closePath();
+            ctx.fillStyle = '#ffffff';
+            ctx.fill();
+        } else {
+            ctx.beginPath();
+            ctx.arc(0, 0, r + 4, 0, Math.PI * 2);
+            ctx.fillStyle = col;
+            ctx.globalAlpha = 0.28;
+            ctx.fill();
+
+            ctx.globalAlpha = 1;
+            ctx.beginPath();
+            if (this.isLobbed) {
+                ctx.arc(0, 0, r, 0, Math.PI * 2);
+            } else {
+                const dr = r * 1.15;
+                ctx.moveTo(0, -dr);
+                ctx.lineTo(dr, 0);
+                ctx.lineTo(0, dr);
+                ctx.lineTo(-dr, 0);
+                ctx.closePath();
+            }
+            ctx.strokeStyle = 'rgba(4, 8, 18, 0.92)';
+            ctx.lineWidth = 2.4;
+            ctx.stroke();
+            ctx.fillStyle = col;
+            ctx.fill();
+
+            ctx.beginPath();
+            ctx.arc(0, 0, Math.max(2, r * 0.45), 0, Math.PI * 2);
+            ctx.fillStyle = '#ffffff';
+            ctx.fill();
+        }
         ctx.restore();
     }
 }
@@ -3181,15 +3351,25 @@ class Turret extends Entity {
               : (game && game.enemies ? game.enemies : []);
             let nearest = null;
             let minDist = Infinity;
+            let nearestWarmup = null;
+            let minWarmupDist = Infinity;
             for (const e of list) {
-                if (e.markedForDeletion || e.x < 0 || e.x > worldW || e.y < 0 || e.y > worldH) continue;
+                if (!e || e.markedForDeletion || e.x < 0 || e.x > worldW || e.y < 0 || e.y > worldH) continue;
                 if (e.aggroed === false && Math.hypot(e.x - game.player.x, e.y - game.player.y) > (e.aggroRadius || 430) + 25) continue;
                 const dist = Math.hypot(e.x - this.x, e.y - this.y);
-                if (dist < minDist && dist <= 780) {
-                    minDist = dist;
-                    nearest = e;
+                if (dist <= 780) {
+                    if ((e._spawnWarmupTimer || 0) > 0) {
+                        if (dist < minWarmupDist) {
+                            minWarmupDist = dist;
+                            nearestWarmup = e;
+                        }
+                    } else if (dist < minDist) {
+                        minDist = dist;
+                        nearest = e;
+                    }
                 }
             }
+            if (!nearest) nearest = nearestWarmup;
             if (nearest) {
                 const rate = (typeof game.getEffectiveFireRate === 'function') ? game.getEffectiveFireRate(stats) : stats.fireRate;
                 this.fireCooldown = 1 / Math.max(0.1, rate);

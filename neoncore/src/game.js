@@ -989,6 +989,7 @@ class Game {
       }
       en.aggroed = true;
       en.aggroAlertTimer = 2.0;
+      this._applySpawnMaterialize(en, 0.36);
       this.enemies.push(en);
       spawned++;
     }
@@ -1242,6 +1243,28 @@ class Game {
       }
     }
     return en;
+  }
+
+  /**
+   * Opt-in spawn materialization telegraph for dynamically spawned combat hostiles.
+   * @param {Enemy} enemy
+   * @param {number} [duration=0.34]
+   * @returns {Enemy}
+   */
+  _applySpawnMaterialize(enemy, duration = 0.34) {
+    if (!enemy || enemy.isBossPylon || enemy.retreatingForBoss) return enemy;
+    const raw = Number(duration);
+    const dur = Number.isFinite(raw) ? Math.max(0, raw) : 0;
+    if (dur <= 0) return enemy;
+    if (typeof enemy.beginSpawnWarmup === 'function') {
+      enemy.beginSpawnWarmup(dur);
+    } else {
+      enemy._spawnWarmupTimer = dur;
+      enemy._spawnWarmupMax = dur;
+      enemy.vx = 0;
+      enemy.vy = 0;
+    }
+    return enemy;
   }
 
   _pushShockwave(spec, priority = false) {
@@ -2542,7 +2565,7 @@ class Game {
         if (!e || e.retreatingForBoss || e.markedForDeletion || e._lodSkipThisTick) continue;
 
         // Medic and Commander abilities
-        if (!e.isBossPylon && e.type === 'medic' && e.status.frozen <= 0) {
+        if ((e._spawnWarmupTimer || 0) <= 0 && !e.isBossPylon && e.type === 'medic' && e.status.frozen <= 0) {
             const medicList = this._broadphase
               ? this._broadphase.queryRadiusInto(e.x, e.y, 200, auraScratch, false)
               : this.enemies;
@@ -2553,7 +2576,7 @@ class Game {
                     if (Math.random() < 0.1) this._pushParticle(oe.x, oe.y, '#00ff00', false);
                 }
             }
-        } else if (!e.isBossPylon && e.type === 'commander' && e.status.frozen <= 0) {
+        } else if ((e._spawnWarmupTimer || 0) <= 0 && !e.isBossPylon && e.type === 'commander' && e.status.frozen <= 0) {
             const cmdList = this._broadphase
               ? this._broadphase.queryRadiusInto(e.x, e.y, 250, auraScratch, false)
               : this.enemies;
@@ -3069,6 +3092,7 @@ class Game {
             warden.baseColor = v.color;
             warden.color = v.color;
             this.applyPhaseAndModifiersToEnemy(warden);
+            this._applySpawnMaterialize(warden, 0.34);
             this.enemies.push(warden);
             if (keyDef && keyDef.id === 'twin_wardens') {
               const twinW = new Enemy(Math.max(60, v.x - 90), v.y, hpScaling * 0.85, speedScaling * 0.9, false, true, 'sentinel');
@@ -3076,6 +3100,7 @@ class Game {
               twinW.baseColor = v.color;
               twinW.color = v.color;
               this.applyPhaseAndModifiersToEnemy(twinW, Math.max(1, phaseCfg.eliteMods || 1));
+              this._applySpawnMaterialize(twinW, 0.34);
               this.enemies.push(twinW);
             }
             if (typeof FloatingText !== 'undefined') {
@@ -3155,6 +3180,7 @@ class Game {
             warden.baseColor = rc.color;
             warden.color = rc.color;
             this.applyPhaseAndModifiersToEnemy(warden, Math.max(1, phaseCfg.eliteMods || 1));
+            this._applySpawnMaterialize(warden, 0.34);
             this.enemies.push(warden);
           }
           if (dist <= rc.radius + this.player.radius) {
@@ -3206,6 +3232,7 @@ class Game {
                 en.damage *= dmgMult;
                 en.aggroed = true;
                 this.applyPhaseAndModifiersToEnemy(en);
+                this._applySpawnMaterialize(en, 0.34);
                 this.enemies.push(en);
               }
               this.setBanner('VOLATILE PACT AMBUSH!', '12 KILLS WITHOUT HULL DAMAGE', '#ff3366', 3.4, 2, true);
@@ -3271,6 +3298,7 @@ class Game {
               this.applyPhaseAndModifiersToEnemy(guard);
               guard.aggroed = true;
               guard.poiGuardId = rig.id;
+              this._applySpawnMaterialize(guard, 0.34);
               this.enemies.push(guard);
             }
             this.setBanner('EXTRACTOR AMBUSH!', 'DEFENDERS CONVERGING ON RIG', rig.color, 3.0, 2, true);
@@ -3324,6 +3352,7 @@ class Game {
               guard.aggroed = true;
               guard.packId = packId;
               guard.poiGuardId = sh.id;
+              this._applySpawnMaterialize(guard, 0.34);
               this.enemies.push(guard);
             }
             this.setBanner('STRONGHOLD AMBUSH!', 'GARRISON & WARLORD CLOSING IN', sh.color, 3.6, 3, true);
@@ -3380,6 +3409,7 @@ class Game {
               en.damage *= dmgMult * (isWarden ? 1.15 : 1.0);
               this.applyPhaseAndModifiersToEnemy(en, isWarden ? Math.max(1, phaseCfg.eliteMods || 1) : 0);
               en.aggroed = true;
+              this._applySpawnMaterialize(en, 0.34);
               this.enemies.push(en);
             }
             this.setBanner('FORGE WARDEN AMBUSH!', 'ELITE PROTECTORS ACTIVATED', fg.color, 3.0, 2, true);
@@ -3429,6 +3459,7 @@ class Game {
               en.damage *= dmgMult * 1.18;
               this.applyPhaseAndModifiersToEnemy(en, k < 2 ? Math.max(1, phaseCfg.eliteMods || 1) : 0);
               en.aggroed = true;
+              this._applySpawnMaterialize(en, 0.34);
               this.enemies.push(en);
             }
             this.setBanner('MYTHIC VAULT AMBUSH!', 'VAULT GUARDIANS AWAKENED', '#ffcc33', 3.4, 3, true);
@@ -3516,6 +3547,7 @@ class Game {
               en.damage *= dmgMult * 1.08;
               this.applyPhaseAndModifiersToEnemy(en, Math.max(1, phaseCfg.eliteMods || 0));
               en.aggroed = true;
+              this._applySpawnMaterialize(en, 0.34);
               this.enemies.push(en);
             }
             if (typeof FloatingText !== 'undefined') {
@@ -3935,6 +3967,7 @@ class Game {
       if (this.world.resolveCircleChasms) this.world.resolveCircleChasms(mob, mob.type === 'wraith');
       if (this.world.resolveForceGates) this.world.resolveForceGates(mob);
     }
+    this._applySpawnMaterialize(mob, 0.36);
     this.enemies.push(mob);
     this.activeNemesisRef = mob;
     this.queueTransmission('encounter_nemesis');
@@ -4184,6 +4217,10 @@ class Game {
     let minDist = Infinity;
     let nearestLosEnemy = null;
     let minLosDist = Infinity;
+    let nearestWarmupEnemy = null;
+    let minWarmupDist = Infinity;
+    let nearestWarmupLosEnemy = null;
+    let minWarmupLosDist = Infinity;
     const checkLos = this.world && typeof this.world.hitWall === 'function' && !this.isDescentMode;
     const hasLineOfSight = (ex, ey, dist) => {
       if (!checkLos) return true;
@@ -4206,19 +4243,38 @@ class Game {
       const dist = Math.hypot(e.x - this.player.x, e.y - this.player.y);
       if (e.aggroed === false && dist > (e.aggroRadius || 430) + 25) continue;
       if (dist <= sightRange) {
-        if (dist < minDist) {
-          minDist = dist;
-          nearestEnemy = e;
-        }
-        if (dist < minLosDist && hasLineOfSight(e.x, e.y, dist)) {
-          minLosDist = dist;
-          nearestLosEnemy = e;
+        if ((e._spawnWarmupTimer || 0) > 0) {
+          if (dist < minWarmupDist) {
+            minWarmupDist = dist;
+            nearestWarmupEnemy = e;
+          }
+          if (dist < minWarmupLosDist && hasLineOfSight(e.x, e.y, dist)) {
+            minWarmupLosDist = dist;
+            nearestWarmupLosEnemy = e;
+          }
+        } else {
+          if (dist < minDist) {
+            minDist = dist;
+            nearestEnemy = e;
+          }
+          if (dist < minLosDist && hasLineOfSight(e.x, e.y, dist)) {
+            minLosDist = dist;
+            nearestLosEnemy = e;
+          }
         }
       }
     }
     if (nearestLosEnemy) {
       nearestEnemy = nearestLosEnemy;
       minDist = minLosDist;
+    } else if (!nearestEnemy) {
+      if (nearestWarmupLosEnemy) {
+        nearestEnemy = nearestWarmupLosEnemy;
+        minDist = minWarmupLosDist;
+      } else if (nearestWarmupEnemy) {
+        nearestEnemy = nearestWarmupEnemy;
+        minDist = minWarmupDist;
+      }
     }
 
     if (nearestEnemy) {
@@ -4852,6 +4908,7 @@ class Game {
                     this.applyPhaseAndModifiersToEnemy(en, phaseCfg.phase >= 3 && k === 0 ? 1 : 0);
                     this.applyPackPaceVariance(en);
                     en.aggroed = true;
+                    this._applySpawnMaterialize(en, 0.34);
                     this.enemies.push(en);
                     currentParticipants++;
                 }
@@ -4942,6 +4999,7 @@ class Game {
     }
     this.applyPhaseAndModifiersToEnemy(en, opts.forceEliteMods ?? null);
     this.applyPackPaceVariance(en);
+    this._applySpawnMaterialize(en, opts.warmupSec ?? 0.32);
     this.enemies.push(en);
     return en;
   }
@@ -5620,6 +5678,7 @@ class Game {
     }
 
     if ((e._phaseShiftTimer || 0) > 0) return;
+    if ((e._spawnWarmupTimer || 0) > 0) return;
     if (e.status.frozen > 0 || e.status.petrified > 0) return;
 
     const kit = e.bossKit || (e.isArchitectBoss ? 'architect' : (e.monolithElement || e.type || 'brute'));
@@ -5702,6 +5761,7 @@ class Game {
           construct.aggroed = true;
           this.applyPhaseAndModifiersToEnemy(construct, s === 0 ? 1 : 0);
           if (this.world && this.world.resolveCircleWalls) this.world.resolveCircleWalls(construct);
+          this._applySpawnMaterialize(construct, 0.32);
           this.enemies.push(construct);
         }
       }
@@ -6477,7 +6537,7 @@ class Game {
         : this.enemies;
       for (let ci = 0; ci < contactList.length; ci++) {
         const e = contactList[ci];
-        if (!e || e.markedForDeletion || e.retreatingForBoss) continue;
+        if (!e || e.markedForDeletion || e.retreatingForBoss || (e._spawnWarmupTimer || 0) > 0) continue;
         const dist = Math.hypot(this.player.x - e.x, this.player.y - e.y);
         if (dist < this.player.radius + e.radius) {
           const bloodEnrage = (e.biomeInfusion === 'blood' && e.hp < e.maxHp * 0.5) ? 1.18 : 1.0;
@@ -11872,6 +11932,7 @@ class Game {
         }
         elite.damage *= dmgMult;
         this.applyPhaseAndModifiersToEnemy(elite);
+        this._applySpawnMaterialize(elite, 0.34);
         this.enemies.push(elite);
     }
 
@@ -12199,6 +12260,7 @@ class Game {
               );
               frag.damage = Math.max(frag.damage, e.damage * 0.45);
               frag._isSplitFragment = true;
+              this._applySpawnMaterialize(frag, 0.18);
               this.enemies.push(frag);
           }
       }
@@ -12392,6 +12454,7 @@ class Game {
           for(let i=0; i<3; i++) {
               const ms = new Enemy(e.x + (Math.random()-0.5)*20, e.y + (Math.random()-0.5)*20, e.maxHp*0.3, e.baseSpeed*1.2, false, false, 'minislime');
               ms.damage = Math.max(ms.damage, e.damage * 0.6);
+              this._applySpawnMaterialize(ms, 0.18);
               this.enemies.push(ms);
           }
       }

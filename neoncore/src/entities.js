@@ -3741,13 +3741,13 @@ class VoidWorld {
         this.descentPolygon = [];
 
         this.sectorDefs = [
-            { id: 'fire', name: 'EMBER RIFT', baseZoneLevel: 1, levelLabel: 'LVL 1-12', color: '#ff4422', enemies: ['grunt', 'kamikaze'], enemyWeights: [0.75, 0.25], guardianType: 'brute', bossTitle: 'PYROCLAST COLOSSUS', traitDesc: 'VOLCANIC CALDERAS & LAVA RIFTS' },
-            { id: 'frost', name: 'CRYO SPIRE', baseZoneLevel: 11, levelLabel: 'LVL 11-22', color: '#44aaff', enemies: ['ranger', 'shieldbearer'], enemyWeights: [0.55, 0.45], guardianType: 'sentinel', bossTitle: 'GLACIAL SOVEREIGN', traitDesc: 'CRYSTAL PRISM MAZE & GLACIER SHEETS' },
-            { id: 'storm', name: 'STORM CONDUIT', baseZoneLevel: 21, levelLabel: 'LVL 21-32', color: '#00eeff', enemies: ['zergling', 'wraith'], enemyWeights: [0.65, 0.35], guardianType: 'wraith', bossTitle: 'TEMPEST ARCHON', traitDesc: 'CIRCUIT CORRIDORS & ACCELERATOR LANES' },
-            { id: 'toxin', name: 'BLIGHT BASIN', baseZoneLevel: 31, levelLabel: 'LVL 31-42', color: '#33ff66', enemies: ['slime', 'hive'], enemyWeights: [0.72, 0.28], guardianType: 'hive', bossTitle: 'PLAGUE BROODMOTHER', traitDesc: 'HONEYCOMB POCKETS & SPORE BASINS' },
-            { id: 'blood', name: 'CRIMSON ALTAR', baseZoneLevel: 41, levelLabel: 'LVL 41-52', color: '#ff0055', enemies: ['brute', 'rogue', 'commander'], enemyWeights: [0.45, 0.38, 0.17], guardianType: 'commander', bossTitle: 'SANGUINE WARLORD', traitDesc: 'CATHEDRAL COLONNADES & RITUAL COURTS' },
-            { id: 'holy', name: 'ASTRAL CHOIR', baseZoneLevel: 51, levelLabel: 'LVL 51-62', color: '#ffee88', enemies: ['sentinel', 'medic'], enemyWeights: [0.70, 0.30], guardianType: 'sentinel', bossTitle: 'SERAPHIC ARBITER', traitDesc: 'SKY ISLANDS OVER STARLIT CHASMS' },
-            { id: 'earth', name: 'TECTONIC VAULT', baseZoneLevel: 61, levelLabel: 'LVL 61-72', color: '#cc8844', enemies: ['golem', 'artillery'], enemyWeights: [0.62, 0.38], guardianType: 'golem', bossTitle: 'MONOLITH TITAN', traitDesc: 'STAGGERED BASTIONS & TECTONIC GORGES' }
+            { id: 'fire', name: 'EMBER RIFT', baseZoneLevel: 1, levelLabel: 'LVL 1-12', color: '#ff4422', enemies: ['grunt', 'kamikaze'], enemyWeights: [0.75, 0.25], guardianType: 'brute', bossTitle: 'PYROCLAST COLOSSUS', traitDesc: 'VOLCANIC CALDERAS & LAVA RIFTS', whisper: 'Ash remembers the first spark.' },
+            { id: 'frost', name: 'CRYO SPIRE', baseZoneLevel: 11, levelLabel: 'LVL 11-22', color: '#44aaff', enemies: ['ranger', 'shieldbearer'], enemyWeights: [0.55, 0.45], guardianType: 'sentinel', bossTitle: 'GLACIAL SOVEREIGN', traitDesc: 'CRYSTAL PRISM MAZE & GLACIER SHEETS', whisper: 'Sub-zero prisms keep old echoes still.' },
+            { id: 'storm', name: 'STORM CONDUIT', baseZoneLevel: 21, levelLabel: 'LVL 21-32', color: '#00eeff', enemies: ['zergling', 'wraith'], enemyWeights: [0.65, 0.35], guardianType: 'wraith', bossTitle: 'TEMPEST ARCHON', traitDesc: 'CIRCUIT CORRIDORS & ACCELERATOR LANES', whisper: 'Outpace the arc or burn in transit.' },
+            { id: 'toxin', name: 'BLIGHT BASIN', baseZoneLevel: 31, levelLabel: 'LVL 31-42', color: '#33ff66', enemies: ['slime', 'hive'], enemyWeights: [0.72, 0.28], guardianType: 'hive', bossTitle: 'PLAGUE BROODMOTHER', traitDesc: 'HONEYCOMB POCKETS & SPORE BASINS', whisper: 'Spores outlast every sealed hull.' },
+            { id: 'blood', name: 'CRIMSON ALTAR', baseZoneLevel: 41, levelLabel: 'LVL 41-52', color: '#ff0055', enemies: ['brute', 'rogue', 'commander'], enemyWeights: [0.45, 0.38, 0.17], guardianType: 'commander', bossTitle: 'SANGUINE WARLORD', traitDesc: 'CATHEDRAL COLONNADES & RITUAL COURTS', whisper: 'Only relentless vectors earn a pulse.' },
+            { id: 'holy', name: 'ASTRAL CHOIR', baseZoneLevel: 51, levelLabel: 'LVL 51-62', color: '#ffee88', enemies: ['sentinel', 'medic'], enemyWeights: [0.70, 0.30], guardianType: 'sentinel', bossTitle: 'SERAPHIC ARBITER', traitDesc: 'SKY ISLANDS OVER STARLIT CHASMS', whisper: 'High chords hum above open void.' },
+            { id: 'earth', name: 'TECTONIC VAULT', baseZoneLevel: 61, levelLabel: 'LVL 61-72', color: '#cc8844', enemies: ['golem', 'artillery'], enemyWeights: [0.62, 0.38], guardianType: 'golem', bossTitle: 'MONOLITH TITAN', traitDesc: 'STAGGERED BASTIONS & TECTONIC GORGES', whisper: 'Basalt holds where light fractures.' }
         ];
 
         this.dailyPad = this.isDescentMap
@@ -4119,7 +4119,7 @@ class VoidWorld {
         return { x, y };
     }
 
-    _addPerkVault(perkId, perkName, x, y, color, tierLabel, isKeystone = false) {
+    _addPerkVault(perkId, perkName, x, y, color, tierLabel, isKeystone = false, whisper = '') {
         const inAng = Math.atan2(this.center - y, this.center - x);
         const ar = 135;
         const pt = (offset) => ({
@@ -4144,6 +4144,7 @@ class VoidWorld {
             color,
             tierLabel,
             isKeystone,
+            whisper: typeof whisper === 'string' ? whisper : '',
             progress: 0,
             holdRequired: isKeystone ? 3.5 : 2.2,
             wardenSpawned: false,
@@ -4519,6 +4520,7 @@ class VoidWorld {
                 name: def.name,
                 bossTitle: def.bossTitle,
                 color: def.color,
+                whisper: def.whisper || '',
                 guardianType: def.guardianType,
                 x: monoPos.x,
                 y: monoPos.y,
@@ -4713,6 +4715,7 @@ class VoidWorld {
                 entityId: 'artificer',
                 label: 'ARTIFICER PRISON',
                 color: '#ff00ff',
+                whisper: 'Muted coils still wait for a spark.',
                 x: artPos.x,
                 y: artPos.y,
                 radius: 100,
@@ -4726,6 +4729,7 @@ class VoidWorld {
                 entityId: 'broker',
                 label: 'BROKER PRISON',
                 color: '#ffd700',
+                whisper: 'Unlisted stock locked behind wardens.',
                 x: brkPos.x,
                 y: brkPos.y,
                 radius: 100,
@@ -4738,9 +4742,9 @@ class VoidWorld {
 
         // 3 Volatile Pact Obelisks in Ring 2/3 (strictly inside sector wedges)
         const pactSpecs = [
-            { id: 'pact_ring2', r: 15500, ang: -1.36 },
-            { id: 'pact_ring3a', r: 28500, ang: 0.85 },
-            { id: 'pact_ring3b', r: 33000, ang: -2.5 }
+            { id: 'pact_ring2', r: 15500, ang: -1.36, whisper: 'Twelve clean kills, zero hull scars.' },
+            { id: 'pact_ring3a', r: 28500, ang: 0.85, whisper: 'Unbroken focus buys black-channel odds.' },
+            { id: 'pact_ring3b', r: 33000, ang: -2.5, whisper: 'Flawless violence settles the wager.' }
         ];
         for (const ps of pactSpecs) {
             const rawPp = this._polar(ps.r, ps.ang);
@@ -4749,6 +4753,7 @@ class VoidWorld {
                 id: ps.id,
                 label: 'VOLATILE PACT',
                 color: '#ff3366',
+                whisper: ps.whisper,
                 x: pp.x,
                 y: pp.y,
                 radius: 82,
@@ -4789,13 +4794,13 @@ class VoidWorld {
         }
 
         // 5 Outer Rim & Corner Keystone Vaults (kept clear of radial biome dividers)
-        this._addPerkVault('glass_cannon', 'Overclocked Core', 4200, 4200, '#ffd700', 'KEYSTONE VAULT', true);
-        this._addPerkVault('avatar_of_fire', 'Absolute Ignition', 91800, 4200, '#ff4422', 'KEYSTONE VAULT', true);
-        this._addPerkVault('chaos_inoculation', 'Synthetic Singularity', 91800, 91800, '#33ff66', 'KEYSTONE VAULT', true);
-        this._addPerkVault('crimson_dance', 'Hemorrhaging Nanobots', 4200, 91800, '#ff0055', 'KEYSTONE VAULT', true);
+        this._addPerkVault('glass_cannon', 'Overclocked Core', 4200, 4200, '#ffd700', 'KEYSTONE VAULT', true, 'Plating traded for pure lethal output.');
+        this._addPerkVault('avatar_of_fire', 'Absolute Ignition', 91800, 4200, '#ff4422', 'KEYSTONE VAULT', true, 'All wavelengths collapse into flame.');
+        this._addPerkVault('chaos_inoculation', 'Synthetic Singularity', 91800, 91800, '#33ff66', 'KEYSTONE VAULT', true, 'One frame anchored past mortal math.');
+        this._addPerkVault('crimson_dance', 'Hemorrhaging Nanobots', 4200, 91800, '#ff0055', 'KEYSTONE VAULT', true, 'Layered lacerations bleed past armor.');
         const southKRaw = this._polar(43600, this.sectorDefs[3].angle - 0.16);
         const southK = this._ensureClearWorldSpot(southKRaw.x, southKRaw.y, 180);
-        this._addPerkVault('ancestral_bond', 'Autonomous Architect', southK.x, southK.y, '#00eeff', 'KEYSTONE VAULT', true);
+        this._addPerkVault('ancestral_bond', 'Autonomous Architect', southK.x, southK.y, '#00eeff', 'KEYSTONE VAULT', true, 'Two sentinels speak in your stead.');
 
         // Great Abyssal Moat (r = 26500, halfWidth = 170, bridge gap ±0.032 rad, ForceGate halfSpan = 560)
         for (let i = 0; i < count; i++) {
@@ -4941,6 +4946,7 @@ class VoidWorld {
                 relicId: 'relic_aegis_starforge',
                 name: 'Aegis Starforge Core',
                 color: '#ffcc33',
+                whisper: 'Forged before the first sector split.',
                 r: 30800,
                 ang: this.sectorDefs[0].angle + 0.27
             },
@@ -4949,6 +4955,7 @@ class VoidWorld {
                 relicId: 'relic_chrono_singularity',
                 name: 'Chrono-Singularity Heart',
                 color: '#00eeff',
+                whisper: 'Captured instants loop inside the core.',
                 r: 32200,
                 ang: this.sectorDefs[4].angle - 0.26
             },
@@ -4957,6 +4964,7 @@ class VoidWorld {
                 relicId: 'relic_void_harvester',
                 name: 'Void Harvester Engine',
                 color: '#ff66cc',
+                whisper: 'Every felled wave feeds its aperture.',
                 r: 32800,
                 ang: this.sectorDefs[3].angle + 0.27
             }
@@ -4969,6 +4977,7 @@ class VoidWorld {
                 relicId: ms.relicId,
                 name: ms.name,
                 color: ms.color,
+                whisper: ms.whisper,
                 x: pt.x,
                 y: pt.y,
                 radius: 135,

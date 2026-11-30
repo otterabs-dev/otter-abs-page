@@ -3418,6 +3418,14 @@ class Game {
                   )
                 );
               }
+              const vaultFeats = this._evaluateRunAchievements({ stats, forceEvent: true });
+              if (!vaultFeats || vaultFeats.length === 0) {
+                this.queueSignalEcho('vault_unsealed', {
+                  keystoneId: v.isKeystone ? v.perkId : '',
+                  activeKeystoneIds: v.isKeystone ? [v.perkId] : [],
+                  stats
+                });
+              }
             }
           } else if (v.progress > 0) {
             v.progress = Math.max(0, v.progress - dt * 1.1);
@@ -4244,7 +4252,10 @@ class Game {
     this._applySpawnMaterialize(mob, 0.36);
     this.enemies.push(mob);
     this.activeNemesisRef = mob;
-    this.queueTransmission('encounter_nemesis');
+    const nemLoreQueued = this.queueTransmission('encounter_nemesis');
+    if (!nemLoreQueued && typeof FloatingText !== 'undefined' && this.floatingTexts) {
+      this.floatingTexts.push(new FloatingText(mob.x, mob.y - 36, `${mob.nemesisCallsign}: SIGNATURE LOCKED`, '#ff2266', 1.15, 2.0));
+    }
     this.setBanner(`NEMESIS INBOUND: ${mob.nemesisCallsign}`, 'VENGEANCE HUNT — SLAY FOR +2 CRYSTALS & HARMONIC LOOT', '#ff2266', 4.0, 3, true);
   }
 
@@ -7342,6 +7353,10 @@ class Game {
             : (m.state === 'guardian_active' ? 'DEFEAT GUARDIAN!' : `HOLD MONOLITH (${m.name})`);
           this._drawWorldLabel(ctx, statusTxt, m.x, m.y - 34, isConquered ? '#00ffff' : m.color);
           ctx.restore();
+          if (m.whisper) {
+            const distPx = this.player ? Math.hypot(this.player.x - m.x, this.player.y - m.y) : Infinity;
+            this._drawWorldWhisper(ctx, m.whisper, m.x, m.y + 38, isConquered ? '#00ffff' : m.color, distPx);
+          }
         }
       }
 
@@ -7447,6 +7462,10 @@ class Game {
             : `${foundMeta ? 'CACHE' : 'BLUEPRINT'}: ${v.perkName.toUpperCase()}`;
           this._drawWorldLabel(ctx, vLabel, v.x, v.y - 32, v.color);
           ctx.restore();
+          if (v.isKeystone && v.whisper && !v.collectedThisRun) {
+            const distPx = this.player ? Math.hypot(this.player.x - v.x, this.player.y - v.y) : Infinity;
+            this._drawWorldWhisper(ctx, v.whisper, v.x, v.y + 32, v.color, distPx);
+          }
         }
       }
 
@@ -7544,6 +7563,10 @@ class Game {
           ctx.textAlign = 'center';
           ctx.fillText(rescued ? `${rc.label} [FREED]` : `RESCUE ${rc.entityId.toUpperCase()}`, rc.x, rc.y - 16);
           ctx.restore();
+          if (rc.whisper && !rescued) {
+            const distPx = this.player ? Math.hypot(this.player.x - rc.x, this.player.y - rc.y) : Infinity;
+            this._drawWorldWhisper(ctx, rc.whisper, rc.x, rc.y + 32, rc.color, distPx);
+          }
         }
       }
 
@@ -7576,6 +7599,10 @@ class Game {
           ctx.textAlign = 'center';
           ctx.fillText('VOLATILE PACT [NO HULL DMG]', pact.x, pact.y - 30);
           ctx.restore();
+          if (pact.whisper) {
+            const distPx = this.player ? Math.hypot(this.player.x - pact.x, this.player.y - pact.y) : Infinity;
+            this._drawWorldWhisper(ctx, pact.whisper, pact.x, pact.y + 32, pact.color, distPx);
+          }
         }
       }
 
@@ -7736,6 +7763,10 @@ class Game {
           }
           this._drawWorldLabel(ctx, mv.collectedThisRun ? `${mv.name.toUpperCase()} [CLAIMED]` : `MYTHIC VAULT // ${mv.name.toUpperCase()}`, mv.x, mv.y - 38, mv.collectedThisRun ? '#446677' : mv.color);
           ctx.restore();
+          if (mv.whisper && !mv.collectedThisRun) {
+            const distPx = this.player ? Math.hypot(this.player.x - mv.x, this.player.y - mv.y) : Infinity;
+            this._drawWorldWhisper(ctx, mv.whisper, mv.x, mv.y + 38, mv.color, distPx);
+          }
         }
       }
 
@@ -9041,6 +9072,46 @@ class Game {
     ctx.fillStyle = color;
     ctx.fillText(text, x, y + 1);
     ctx.restore();
+  }
+
+  /** Renders a subtle diegetic 1-line landmark inscription below center with proximity fade & zero shadowBlur. */
+  _drawWorldWhisper(ctx, text, x, y, color = '#99ddff', distPx = Infinity, maxRange = 540) {
+    if (!ctx || !text || this.isDescentMode) return false;
+    if (this.activeBossEncounter || this.bossPrelude) return false;
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(distPx) || !Number.isFinite(maxRange) || maxRange <= 0) {
+      return false;
+    }
+    if (distPx > maxRange) return false;
+    const nearR = Math.min(200, maxRange * 0.4);
+    const clampedDist = Math.max(0, distPx);
+    const fade = clampedDist <= nearR
+      ? 1
+      : Math.max(0, Math.min(1, 1 - (clampedDist - nearR) / Math.max(1, maxRange - nearR)));
+    const alpha = 0.85 * fade;
+    if (alpha <= 0.005) return false;
+
+    const msg = String(text);
+    const maxW = 280;
+    ctx.save();
+    ctx.shadowBlur = 0;
+    ctx.font = 'italic 11px system-ui, -apple-system, sans-serif';
+    ctx.textAlign = 'center';
+    const rawW = typeof ctx.measureText === 'function' ? ctx.measureText(msg)?.width : null;
+    const textW = Math.min(maxW, Number.isFinite(rawW) && rawW > 0 ? rawW : msg.length * 6.0);
+    const pw = textW + 14;
+    ctx.globalAlpha = alpha * 0.58;
+    ctx.fillStyle = 'rgba(3, 7, 18, 0.88)';
+    ctx.fillRect(x - pw / 2, y - 10, pw, 15);
+    ctx.globalAlpha = alpha;
+    if (typeof ctx.strokeText === 'function') {
+      ctx.strokeStyle = 'rgba(3, 7, 18, 0.9)';
+      ctx.lineWidth = 2.5;
+      ctx.strokeText(msg, x, y + 1, maxW);
+    }
+    ctx.fillStyle = color || '#99ddff';
+    ctx.fillText(msg, x, y + 1, maxW);
+    ctx.restore();
+    return true;
   }
 
   getHudSafeTop(vh = 900) {
@@ -12541,6 +12612,7 @@ class Game {
       let citadelElementThisDeath = null;
       let citadelLoreQueued = false;
       let architectLoreQueued = false;
+      let nemesisKillsThisDeath = 0;
       this.enemiesKilled++;
       this.recentKills = (this.recentKills || 0) + 1;
       this.killStreak = (this.killStreak || 0) + 1;
@@ -12698,6 +12770,11 @@ class Game {
           baseXp += Math.round(140 * sectorLootMult * zoneXpMult);
           const nemMatter = Math.round(65 * matterMult);
           this.currencyCollected += nemMatter;
+          if (typeof Meta !== 'undefined' && typeof Meta.recordLifetimeStat === 'function') {
+              nemesisKillsThisDeath = Meta.recordLifetimeStat('nemesisSlain', 1, 'inc', true) || (Meta?.data?.lifetimeStats?.nemesisSlain) || 1;
+          } else {
+              nemesisKillsThisDeath = (typeof Meta !== 'undefined' && Meta?.data?.lifetimeStats?.nemesisSlain) || 1;
+          }
           if (typeof Meta !== 'undefined') {
               if (typeof Meta.clearNemesis === 'function') Meta.clearNemesis();
               if (typeof Meta.addPremium === 'function') Meta.addPremium(2);
@@ -12710,11 +12787,7 @@ class Game {
           }
           this.activeNemesisRef = null;
           this._runNemesisOrCourier = true;
-          if (typeof Meta !== 'undefined' && typeof Meta.recordLifetimeStat === 'function') {
-              Meta.recordLifetimeStat('nemesisSlain', 1, 'inc', true);
-          }
           shouldEvalAchievements = true;
-          this.queueTransmission('encounter_nemesis');
           this.setBanner('VENDETTA COMPLETE!', `NEMESIS SHATTERED +${nemMatter} MATTER & +2 CRYSTALS`, '#ffd700', 3.6, 3, true);
       }
       if (e.isCourier) {
@@ -13208,6 +13281,10 @@ class Game {
               this.queueSignalEcho('architect_clear', { stats });
           } else if (citadelElementThisDeath && !citadelLoreQueued) {
               this.queueSignalEcho('citadel_clear', { element: citadelElementThisDeath, stats });
+          } else if (e.isNemesis) {
+              this.queueSignalEcho('nemesis_slain', { callsign: e.nemesisCallsign, nemesisKills: nemesisKillsThisDeath, stats });
+          } else if (e.isCourier) {
+              this.queueSignalEcho('courier_intercepted', { stats });
           } else if (pactFulfilledThisDeath) {
               this.queueSignalEcho('pact_fulfilled', { stats });
           }

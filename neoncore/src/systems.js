@@ -3049,6 +3049,202 @@ const NeonSystems = (() => {
         text: 'Octagon containment seals around a fresh Crucible Warden. Break its guard before the wave timer closes.',
         priority: 1,
         conditions: { minDepth: 5 }
+      },
+      // Vault Unsealed (6)
+      {
+        id: 'echo_vault_glass_cannon',
+        trigger: 'vault_unsealed',
+        modeScope: 'overworld',
+        speaker: 'ARTIFICER',
+        channelTag: '[FORGE-SIGNAL]',
+        color: '#ff00ff',
+        title: 'Overclocked Blueprint',
+        text: 'That core strips every safety limiter in the blueprint. Socket it when speed outruns incoming fire.',
+        priority: 8,
+        conditions: { keystoneId: 'glass_cannon' }
+      },
+      {
+        id: 'echo_vault_avatar_of_fire',
+        trigger: 'vault_unsealed',
+        modeScope: 'overworld',
+        speaker: 'ARTIFICER',
+        channelTag: '[FORGE-SIGNAL]',
+        color: '#ff00ff',
+        title: 'Thermal Convergence',
+        text: 'Every secondary wavelength locks into pure flame here. My forge coils hum louder just reading it.',
+        priority: 8,
+        conditions: { keystoneId: 'avatar_of_fire' }
+      },
+      {
+        id: 'echo_vault_chaos_inoculation',
+        trigger: 'vault_unsealed',
+        modeScope: 'overworld',
+        speaker: 'ARCHIVIST',
+        channelTag: '[ARCHIVE-ECHO]',
+        color: '#00eeff',
+        title: 'Barrier Axiom',
+        text: 'Pre-fracture engineers wrote that cipher for one-unit hulls. Pure barrier math rejects poison outright.',
+        priority: 8,
+        conditions: { keystoneId: 'chaos_inoculation' }
+      },
+      {
+        id: 'echo_vault_crimson_dance',
+        trigger: 'vault_unsealed',
+        modeScope: 'overworld',
+        speaker: 'BROKER',
+        channelTag: '[BLACK-CHANNEL]',
+        color: '#ffd700',
+        title: 'Sanguine Ledger',
+        text: 'Layered nanobot bleeds turn prolonged duels profitable. Keep firing until armor buckles under interest.',
+        priority: 8,
+        conditions: { keystoneId: 'crimson_dance' }
+      },
+      {
+        id: 'echo_vault_ancestral_bond',
+        trigger: 'vault_unsealed',
+        modeScope: 'overworld',
+        speaker: 'ARCHIVIST',
+        channelTag: '[ARCHIVE-ECHO]',
+        color: '#00eeff',
+        title: 'Silent Emitter',
+        text: 'Two autonomous turrets inherit your trigger cadence. Even archived wardens struggle against crossfire.',
+        priority: 8,
+        conditions: { keystoneId: 'ancestral_bond' }
+      },
+      {
+        id: 'echo_vault_base',
+        trigger: 'vault_unsealed',
+        modeScope: 'overworld',
+        speaker: 'ARCHIVIST',
+        channelTag: '[ARCHIVE-ECHO]',
+        color: '#00eeff',
+        title: 'Blueprint Decoded',
+        text: 'Vault seals open and write fresh harmonics into your ledger. Every recovered schematic sharpens future runs.',
+        priority: 1,
+        conditions: {}
+      },
+      // Nemesis Slain (2)
+      {
+        id: 'echo_nemesis_repeat',
+        trigger: 'nemesis_slain',
+        modeScope: 'overworld',
+        speaker: 'BROKER',
+        channelTag: '[BLACK-CHANNEL]',
+        color: '#ffd700',
+        title: 'Repeat Vendetta',
+        text: 'Another hunter scrubbed off the board. {callsign} learned too late that your hull pattern adapts faster.',
+        priority: 8,
+        conditions: { minNemesisKills: 2 }
+      },
+      {
+        id: 'echo_nemesis_base',
+        trigger: 'nemesis_slain',
+        modeScope: 'overworld',
+        speaker: 'BROKER',
+        channelTag: '[BLACK-CHANNEL]',
+        color: '#ffd700',
+        title: 'Bounty Settled',
+        text: 'Clean erase on {callsign}. Two crystals and a harmonic drop clear your tab on the black channel.',
+        priority: 1,
+        conditions: {}
+      },
+      // Courier Intercepted (1)
+      {
+        id: 'echo_courier_base',
+        trigger: 'courier_intercepted',
+        modeScope: 'overworld',
+        speaker: 'BROKER',
+        channelTag: '[BLACK-CHANNEL]',
+        color: '#ffd700',
+        title: 'Cargo Hijacked',
+        text: 'That runner carried unlisted shards past sector checkpoints. Nice intercept before its beacon jumped.',
+        priority: 1,
+        conditions: {}
+      },
+      // Citadel Clear Element-Specific (7)
+      {
+        id: 'echo_citadel_fire',
+        trigger: 'citadel_clear',
+        modeScope: 'overworld',
+        speaker: 'ARTIFICER',
+        channelTag: '[FORGE-SIGNAL]',
+        color: '#ff00ff',
+        title: 'Caldera Venting',
+        text: 'Pyroclast static drops out of the spire grid. Keep that residual ash heat feeding your next ignition build.',
+        priority: 9,
+        conditions: { element: 'fire' }
+      },
+      {
+        id: 'echo_citadel_storm',
+        trigger: 'citadel_clear',
+        modeScope: 'overworld',
+        speaker: 'ARTIFICER',
+        channelTag: '[FORGE-SIGNAL]',
+        color: '#ff00ff',
+        title: 'Relay Grounded',
+        text: 'Storm Conduit voltage arcs straight into your relay coils. That frequency cuts cooldown lag clean in half.',
+        priority: 9,
+        conditions: { element: 'storm' }
+      },
+      {
+        id: 'echo_citadel_earth',
+        trigger: 'citadel_clear',
+        modeScope: 'overworld',
+        speaker: 'ARTIFICER',
+        channelTag: '[FORGE-SIGNAL]',
+        color: '#ff00ff',
+        title: 'Bastion Fractured',
+        text: 'Tectonic armor yields under sustained impact kinetics. Salvage those basalt harmonics for heavy plating.',
+        priority: 9,
+        conditions: { element: 'earth' }
+      },
+      {
+        id: 'echo_citadel_frost',
+        trigger: 'citadel_clear',
+        modeScope: 'overworld',
+        speaker: 'ARCHIVIST',
+        channelTag: '[ARCHIVE-ECHO]',
+        color: '#00eeff',
+        title: 'Prisms Unfrozen',
+        text: 'Cryo Spire time-drift unwinds as its guardian shatters. Archived lattice routes open along the frozen span.',
+        priority: 9,
+        conditions: { element: 'frost' }
+      },
+      {
+        id: 'echo_citadel_holy',
+        trigger: 'citadel_clear',
+        modeScope: 'overworld',
+        speaker: 'ARCHIVIST',
+        channelTag: '[ARCHIVE-ECHO]',
+        color: '#00eeff',
+        title: 'Choir Silenced',
+        text: 'High-band Astral Choir tones settle into clear telemetry. Your barrier channels align with the starlit grid.',
+        priority: 9,
+        conditions: { element: 'holy' }
+      },
+      {
+        id: 'echo_citadel_toxin',
+        trigger: 'citadel_clear',
+        modeScope: 'overworld',
+        speaker: 'BROKER',
+        channelTag: '[BLACK-CHANNEL]',
+        color: '#ffd700',
+        title: 'Spore Cache Cleared',
+        text: 'Blight Basin containment pops open right on schedule. Smugglers pay double for pure toxin resonance.',
+        priority: 9,
+        conditions: { element: 'toxin' }
+      },
+      {
+        id: 'echo_citadel_blood',
+        trigger: 'citadel_clear',
+        modeScope: 'overworld',
+        speaker: 'BROKER',
+        channelTag: '[BLACK-CHANNEL]',
+        color: '#ffd700',
+        title: 'Altar Ledger Settled',
+        text: 'Crimson Altar pulses go quiet under your fire. High-risk siphon hardware always trades at peak margin.',
+        priority: 9,
+        conditions: { element: 'blood' }
       }
     ].map(entry => Object.freeze({
       ...entry,
@@ -3064,6 +3260,7 @@ const NeonSystems = (() => {
       if (cond.minStreak !== undefined && norm.streak < cond.minStreak) return false;
       if (cond.minPhase !== undefined && norm.phase < cond.minPhase) return false;
       if (cond.minDepth !== undefined && norm.depth < cond.minDepth) return false;
+      if (cond.minNemesisKills !== undefined && norm.nemesisKills < cond.minNemesisKills) return false;
       if (cond.element !== undefined && cond.element !== norm.element) return false;
       return true;
     }
@@ -3094,6 +3291,7 @@ const NeonSystems = (() => {
         streak: Math.max(0, Math.floor(Number(ctx.streak ?? ctx.extractionStreak) || 0)),
         phase: Math.max(1, Math.floor(Number(ctx.phase) || 1)),
         depth: Math.max(1, Math.floor(Number(ctx.depth ?? ctx.descentDepth) || 1)),
+        nemesisKills: Math.max(0, Math.floor(Number(ctx.nemesisKills) || 0)),
         element: typeof ctx.element === 'string' ? ctx.element.trim().toLowerCase() : ''
       };
 
@@ -3126,7 +3324,21 @@ const NeonSystems = (() => {
       }
       const topTier = pool.filter(e => (Number(e.priority) || 0) === maxPriority);
       const runCount = Math.max(0, Math.floor(Number(ctx.runCount) || 0));
-      return topTier[runCount % topTier.length] || null;
+      const picked = topTier[runCount % topTier.length] || null;
+      if (picked && typeof picked.text === 'string' && picked.text.includes('{callsign}')) {
+        const rawCs = typeof ctx.callsign === 'string' ? ctx.callsign : '';
+        const safeCallsign = rawCs
+          .replace(/[.!?]+/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim()
+          .slice(0, 24)
+          .trim() || 'RIVAL';
+        return Object.freeze({
+          ...picked,
+          text: picked.text.replace(/\{callsign\}/g, () => safeCallsign)
+        });
+      }
+      return picked;
     }
 
     return Object.freeze({

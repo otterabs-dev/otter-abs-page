@@ -383,6 +383,9 @@ const NeonAds = {
     if (shouldSuspend) {
       if (this._adPlaybackSuspended) return;
       this._adPlaybackSuspended = true;
+      if (typeof NeonMusic !== 'undefined' && NeonMusic && typeof NeonMusic.pause === 'function') {
+        NeonMusic.pause();
+      }
       if (typeof NeonAudio !== 'undefined') {
         if (NeonAudio.master && NeonAudio.master.gain) {
           this._savedMasterGain = NeonAudio.master.gain.value;
@@ -417,6 +420,9 @@ const NeonAds = {
     }
     if (typeof performance !== 'undefined') {
       lastTime = performance.now();
+    }
+    if (typeof NeonMusic !== 'undefined' && NeonMusic && typeof NeonMusic.syncPlayback === 'function') {
+      NeonMusic.syncPlayback();
     }
   },
 
@@ -804,6 +810,9 @@ const NeonAudio = {
 
   unlock() {
     this._ensureCtx();
+    if (typeof NeonMusic !== 'undefined' && NeonMusic && typeof NeonMusic.syncPlayback === 'function') {
+      NeonMusic.syncPlayback();
+    }
   },
 
   _tone(freqStart, freqEnd, durationSec, type = 'sine', gainPeak = 0.25, delaySec = 0, targetBus = 'combat', pitchJitter = 0.02) {
@@ -1023,6 +1032,9 @@ const NeonAudio = {
     this.lastDropTime = now;
     const q = quality === 'mythic' ? 'mythic' : (quality === 'harmonic' ? 'harmonic' : 'signature');
     this.duckCombat(0.35, 0.55);
+    if (!this._isMuted() && typeof NeonMusic !== 'undefined' && NeonMusic && typeof NeonMusic.duck === 'function') {
+      NeonMusic.duck(0.62, 0.55);
+    }
     this._tone(146.83, 73.42, 0.34, 'triangle', q === 'mythic' ? 0.28 : 0.24, 0, 'priority', 0);
     const notes = q === 'mythic'
       ? [293.66, 349.23, 440.0, 587.33, 1174.66]
@@ -1037,6 +1049,9 @@ const NeonAudio = {
     if (this._isMuted()) return;
     const p = Math.max(1, Number(phase) || 2);
     this.duckCombat(0.24, 0.60);
+    if (typeof NeonMusic !== 'undefined' && NeonMusic && typeof NeonMusic.duck === 'function') {
+      NeonMusic.duck(0.62, 0.60);
+    }
     this._tone(p >= 3 ? 130 : 110, 42, 0.55, 'sawtooth', 0.24, 0, 'priority', 0.01);
     this._noiseBurst('bandpass', 420, 1600, 4.5, 0.32, 0.14, 'priority', 0);
     const chord = p >= 3 ? [293.66, 415.30, 587.33] : [293.66, 349.23, 440.0];
@@ -1090,6 +1105,9 @@ const NeonAudio = {
 
   playBossPrelude() {
     this.duckCombat(0.22, 0.70);
+    if ((typeof this._isMuted !== 'function' || !this._isMuted()) && typeof NeonMusic !== 'undefined' && NeonMusic && typeof NeonMusic.duck === 'function') {
+      NeonMusic.duck(0.62, 0.70);
+    }
     this._tone(110, 52, 0.65, 'sawtooth', 0.22, 0, 'priority', 0.01);
     this._tone(165, 82, 0.55, 'triangle', 0.14, 0.12, 'priority', 0.01);
     this.haptic('heavy');
@@ -1180,6 +1198,860 @@ const NeonAudio = {
   }
 };
 
+const NeonMusic = (() => {
+  const MAX_MUSIC_VOICES = 10;
+  const BPM = 173;
+  const STEP_DUR = 60 / BPM / 4;
+  const LOOKAHEAD_SEC = 0.12;
+  const SCHEDULER_INTERVAL_MS = 40;
+  const DEFAULT_PROFILE = {
+    rootHz: 293.66,
+    scale: [1, 1.1892, 1.3348, 1.4983, 1.7818],
+    cutoffHz: 950
+  };
+  const HARMONIC_MARKOV = [
+    [0.20, 0.25, 0.25, 0.20, 0.10],
+    [0.30, 0.10, 0.30, 0.15, 0.15],
+    [0.20, 0.20, 0.15, 0.30, 0.15],
+    [0.35, 0.10, 0.20, 0.15, 0.20],
+    [0.45, 0.15, 0.15, 0.15, 0.10]
+  ];
+  const ARP_MARKOV = [
+    [0.10, 0.30, 0.25, 0.25, 0.10],
+    [0.25, 0.10, 0.35, 0.20, 0.10],
+    [0.20, 0.20, 0.10, 0.30, 0.20],
+    [0.25, 0.15, 0.20, 0.10, 0.30],
+    [0.40, 0.15, 0.20, 0.15, 0.10]
+  ];
+  const RHYTHM_MARKOV = [
+    [0.30, 0.35, 0.25, 0.10],
+    [0.30, 0.20, 0.35, 0.15],
+    [0.25, 0.30, 0.20, 0.25],
+    [0.45, 0.25, 0.20, 0.10]
+  ];
+  const RHYTHM_PATTERNS = [
+    { kicks: [0, 10], ghosts: [7, 9, 15], hatProb: 0.72 },
+    { kicks: [0, 6, 10], ghosts: [7, 11, 15], hatProb: 0.80 },
+    { kicks: [0, 3, 10], ghosts: [7, 9, 14, 15], hatProb: 0.86 },
+    { kicks: [0, 10, 14], ghosts: [7, 9, 11, 13, 15], hatProb: 0.92 }
+  ];
+
+  let _graphCtx = null;
+  let _graphMaster = null;
+  let _musicBus = null;
+  let _musicFilter = null;
+  let _duckGain = null;
+  let _reeseFilter = null;
+  let _stems = { sub: null, pad: null, arp: null, drums: null, reese: null };
+  let _stemTargets = { sub: 0.0001, pad: 0.0001, arp: 0.0001, drums: 0.0001, reese: 0.0001 };
+  let _drumBuffersCtx = null;
+  let _drumBuffers = null;
+  let _musicVoices = [];
+
+  let _schedulerId = null;
+  let _paused = false;
+  let _nextStepTime = 0;
+  let _currentStep = 0;
+  let _barIndex = 0;
+  let _harmonicDeg = 0;
+  let _arpDeg = 0;
+  let _rhythmPattern = 0;
+
+  let _scene = 'sanctum';
+  let _biomeId = 'void';
+  let _intensity = 0.1;
+  let _bossPhase = 1;
+  let _descentDepth = 1;
+  let _bossDropPending = false;
+  let _bossDropReady = false;
+  let _bossRiserActive = false;
+
+  const _getAudio = () => (
+    (typeof window !== 'undefined' && window.NeonAudio)
+      ? window.NeonAudio
+      : (typeof NeonAudio !== 'undefined' ? NeonAudio : null)
+  );
+
+  const _isMuted = () => {
+    const na = _getAudio();
+    if (na && typeof na._isMuted === 'function') return Boolean(na._isMuted());
+    return typeof Meta !== 'undefined' && Boolean(Meta && Meta.isSoundMuted && Meta.isSoundMuted());
+  };
+
+  const _isPlayableState = () => {
+    if (_isMuted()) return false;
+    if (typeof currentState === 'undefined' || typeof STATE === 'undefined' || currentState !== STATE.PLAYING) return false;
+    if (typeof NeonAds !== 'undefined' && NeonAds && NeonAds._adPlaybackSuspended) return false;
+    if (typeof document !== 'undefined' && document && document.visibilityState === 'hidden') return false;
+    return true;
+  };
+
+  const _clampGain = (v) => Math.max(0.0001, Math.min(1.0, Number.isFinite(v) ? v : 0.0001));
+  const _clampFreq = (v) => Math.max(25, Math.min(18000, Number.isFinite(v) ? v : 440));
+  const _clampQ = (v) => Math.max(0.1, Math.min(20, Number.isFinite(v) ? v : 1));
+
+  const _setParam = (param, val, t, minFloor = 0.0001) => {
+    if (!param) return;
+    const safeVal = Math.max(minFloor, Number.isFinite(val) ? val : minFloor);
+    const safeT = Number.isFinite(t) ? t : 0;
+    if (typeof param.setValueAtTime === 'function') param.setValueAtTime(safeVal, safeT);
+    else param.value = safeVal;
+  };
+
+  const _rampLinear = (param, target, dur, t0, minFloor = 0.0001) => {
+    if (!param) return;
+    const safeT0 = Number.isFinite(t0) ? t0 : 0;
+    const safeDur = Math.max(0.01, Number.isFinite(dur) ? dur : 0.04);
+    const safeTarget = Math.max(minFloor, Number.isFinite(target) ? target : minFloor);
+    const curVal = Math.max(minFloor, Number.isFinite(param.value) ? param.value : safeTarget);
+    if (typeof param.cancelScheduledValues === 'function') param.cancelScheduledValues(safeT0);
+    _setParam(param, curVal, safeT0, minFloor);
+    if (typeof param.linearRampToValueAtTime === 'function') {
+      param.linearRampToValueAtTime(safeTarget, safeT0 + safeDur);
+    } else {
+      param.value = safeTarget;
+    }
+  };
+
+  const _pickMarkov = (matrix, stateIdx) => {
+    const row = matrix[stateIdx] || matrix[0];
+    const r = Math.random();
+    let acc = 0;
+    for (let i = 0; i < row.length; i++) {
+      acc += row[i];
+      if (r <= acc) return i;
+    }
+    return row.length - 1;
+  };
+
+  const _resolveBiomeProfile = (rawBiomeId) => {
+    const na = _getAudio();
+    const targetId = _scene === 'descent' ? 'singularity_descent' : (rawBiomeId || 'void');
+    let resolved = targetId;
+    if (na && typeof na._resolveBiomeId === 'function') {
+      resolved = na._resolveBiomeId(targetId);
+    } else if (typeof targetId === 'string') {
+      const s = targetId.trim().toLowerCase();
+      resolved = s === 'ice' ? 'frost' : (s === 'lightning' ? 'storm' : (s === 'poison' ? 'toxin' : (s || 'void')));
+    }
+    const profiles = na && na.BIOME_AUDIO_PROFILES ? na.BIOME_AUDIO_PROFILES : null;
+    const p = (profiles && profiles[resolved]) || (profiles && profiles.void) || DEFAULT_PROFILE;
+    const rootHz = Number.isFinite(p.rootHz) && p.rootHz > 0 ? p.rootHz : DEFAULT_PROFILE.rootHz;
+    const scale = Array.isArray(p.scale) && p.scale.length >= 4 ? p.scale : DEFAULT_PROFILE.scale;
+    const cutoffHz = Number.isFinite(p.cutoffHz) && p.cutoffHz > 0 ? p.cutoffHz : DEFAULT_PROFILE.cutoffHz;
+    return { biomeId: resolved, rootHz, scale, cutoffHz };
+  };
+
+  const _normalizeBassHz = (rootHz) => {
+    let f = Number.isFinite(rootHz) && rootHz > 0 ? rootHz : 110;
+    while (f > 130) f *= 0.5;
+    while (f < 65) f *= 2;
+    return f;
+  };
+
+  const _pruneMusicVoices = (nowTime) => {
+    const t = Number.isFinite(nowTime) ? nowTime : 0;
+    let write = 0;
+    for (let i = 0; i < _musicVoices.length; i++) {
+      const entry = _musicVoices[i];
+      if (!entry || entry.released || entry.endTime <= t) continue;
+      _musicVoices[write++] = entry;
+    }
+    _musicVoices.length = write;
+  };
+
+  const _acquireMusicVoice = (endTime, ctx) => {
+    const now = ctx && Number.isFinite(ctx.currentTime) ? ctx.currentTime : 0;
+    _pruneMusicVoices(now);
+    if (_musicVoices.length >= MAX_MUSIC_VOICES) return null;
+    const entry = {
+      endTime: Number.isFinite(endTime) ? endTime : (now + 0.25),
+      released: false
+    };
+    _musicVoices.push(entry);
+    return () => {
+      if (entry.released) return;
+      entry.released = true;
+      const curNow = ctx && Number.isFinite(ctx.currentTime) ? ctx.currentTime : now;
+      _pruneMusicVoices(curNow);
+    };
+  };
+
+  const _ensureDrumBuffers = (ctx) => {
+    if (_drumBuffers && _drumBuffersCtx === ctx) return _drumBuffers;
+    if (!ctx || typeof ctx.createBuffer !== 'function') return null;
+    try {
+      const sr = Math.max(8000, Number(ctx.sampleRate) || 44100);
+      let seed = 0x9e3779b9;
+      const nextRand = () => {
+        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+        return (seed / 4294967296) * 2 - 1;
+      };
+
+      const makeBuf = (durSec, fillFn) => {
+        const len = Math.max(1, Math.floor(sr * durSec));
+        const buf = ctx.createBuffer(1, len, sr);
+        if (buf && typeof buf.getChannelData === 'function') {
+          const data = buf.getChannelData(0);
+          if (data) fillFn(data, len, sr);
+        }
+        return buf;
+      };
+
+      const kick = makeBuf(0.14, (data, len, rate) => {
+        let phase = 0;
+        for (let i = 0; i < len; i++) {
+          const t = i / rate;
+          const freq = 44 + 98 * Math.exp(-t * 36);
+          phase += (2 * Math.PI * freq) / rate;
+          const env = Math.exp(-t * 22);
+          const click = i < rate * 0.004 ? (1 - i / (rate * 0.004)) * 0.35 : 0;
+          data[i] = Math.max(-1, Math.min(1, Math.sin(phase) * env * 0.92 + click));
+        }
+      });
+
+      const snare = makeBuf(0.15, (data, len, rate) => {
+        let lp = 0;
+        for (let i = 0; i < len; i++) {
+          const t = i / rate;
+          const body = Math.sin(2 * Math.PI * (185 - t * 220) * t) * Math.exp(-t * 32) * 0.55;
+          const white = nextRand();
+          lp = lp * 0.35 + white * 0.65;
+          const snap = (white - lp * 0.4) * Math.exp(-t * 18) * 0.72;
+          data[i] = Math.max(-1, Math.min(1, body + snap));
+        }
+      });
+
+      const hat = makeBuf(0.055, (data, len, rate) => {
+        let prev = 0;
+        for (let i = 0; i < len; i++) {
+          const t = i / rate;
+          const white = nextRand();
+          const hp = white - prev * 0.78;
+          prev = white;
+          const metal = Math.sin(2 * Math.PI * 6400 * t) * 0.22;
+          data[i] = Math.max(-1, Math.min(1, (hp * 0.78 + metal) * Math.exp(-t * 68)));
+        }
+      });
+
+      _drumBuffers = { kick, snare, hat };
+      _drumBuffersCtx = ctx;
+      return _drumBuffers;
+    } catch (_) {
+      return null;
+    }
+  };
+
+  const _syncExposedRefs = () => {
+    api.musicBus = _musicBus;
+    api.musicFilter = _musicFilter;
+    api.duckGain = _duckGain;
+    api.reeseFilter = _reeseFilter;
+    api.stems = _stems;
+  };
+
+  const _ensureGraph = () => {
+    if (_isMuted()) return false;
+    const na = _getAudio();
+    if (!na || !na.ctx || !na.master || typeof na.ctx.createGain !== 'function') return false;
+    const ctx = na.ctx;
+    const master = na.master;
+    if (_graphCtx === ctx && _graphMaster === master && _musicBus && _duckGain) {
+      return true;
+    }
+    if (_graphCtx !== ctx) {
+      _musicVoices.length = 0;
+      _nextStepTime = 0;
+      _drumBuffers = null;
+      _drumBuffersCtx = null;
+    }
+    try {
+      const now = Number.isFinite(ctx.currentTime) ? ctx.currentTime : 0;
+      const musicBus = ctx.createGain();
+      _setParam(musicBus.gain, 0.30, now);
+
+      let musicFilter = null;
+      if (typeof ctx.createBiquadFilter === 'function') {
+        musicFilter = ctx.createBiquadFilter();
+        musicFilter.type = 'lowpass';
+        _setParam(musicFilter.frequency, 4800, now, 30);
+        _setParam(musicFilter.Q, 0.85, now, 0.1);
+        musicBus.connect(musicFilter);
+        musicFilter.connect(master);
+      } else {
+        musicBus.connect(master);
+      }
+
+      const duckGain = ctx.createGain();
+      _setParam(duckGain.gain, 1.0, now);
+      duckGain.connect(musicBus);
+
+      const makeStem = () => {
+        const g = ctx.createGain();
+        _setParam(g.gain, 0.0001, now);
+        g.connect(duckGain);
+        return g;
+      };
+
+      const sub = makeStem();
+      const pad = makeStem();
+      const arp = makeStem();
+      const drums = makeStem();
+      const reese = makeStem();
+
+      let reeseFilter = null;
+      if (typeof ctx.createBiquadFilter === 'function') {
+        reeseFilter = ctx.createBiquadFilter();
+        reeseFilter.type = 'lowpass';
+        _setParam(reeseFilter.frequency, 650, now, 30);
+        _setParam(reeseFilter.Q, 4.5, now, 0.1);
+        reeseFilter.connect(reese);
+      }
+
+      _graphCtx = ctx;
+      _graphMaster = master;
+      _musicBus = musicBus;
+      _musicFilter = musicFilter;
+      _duckGain = duckGain;
+      _reeseFilter = reeseFilter;
+      _stems = { sub, pad, arp, drums, reese };
+      _syncExposedRefs();
+      return true;
+    } catch (_) {
+      return false;
+    }
+  };
+
+  const _computeSceneMix = () => {
+    const depthNorm = Math.min(1, Math.max(0, (_descentDepth - 1) / 14));
+    const inten = Math.max(0, Math.min(1, _intensity));
+    if (_scene === 'sanctum') {
+      return {
+        stems: { sub: 0.38, pad: 0.24, arp: 0.42, drums: 0.0001, reese: 0.0001 },
+        musicCutoff: 450,
+        reeseCutoff: 400,
+        reeseQ: 4.5,
+        fadeSec: 1.5
+      };
+    }
+    if (_scene === 'exploration') {
+      return {
+        stems: { sub: 0.34, pad: 0.46, arp: 0.34, drums: 0.22, reese: 0.0001 },
+        musicCutoff: 1900,
+        reeseCutoff: 500,
+        reeseQ: 4.5,
+        fadeSec: 1.5
+      };
+    }
+    if (_scene === 'boss') {
+      if (_bossPhase === 0 || (_bossDropPending && !_bossDropReady)) {
+        return {
+          stems: { sub: 0.36, pad: 0.30, arp: 0.44, drums: 0.16, reese: 0.16 },
+          musicCutoff: _bossRiserActive ? 3400 : 1200,
+          reeseCutoff: 950,
+          reeseQ: 5.5,
+          fadeSec: 0.45
+        };
+      }
+      const pBoost = _bossPhase >= 3 ? 1.0 : (_bossPhase === 2 ? 0.55 : 0.15);
+      return {
+        stems: {
+          sub: 0.74,
+          pad: 0.18,
+          arp: _bossPhase >= 3 ? 0.70 : (_bossPhase === 2 ? 0.56 : 0.42),
+          drums: _bossPhase >= 3 ? 0.90 : 0.84,
+          reese: _bossPhase >= 3 ? 0.78 : 0.70
+        },
+        musicCutoff: 5600 + pBoost * 2400,
+        reeseCutoff: 980 + pBoost * 1100,
+        reeseQ: _bossPhase >= 3 ? 8.5 : (_bossPhase === 2 ? 6.8 : 5.0),
+        fadeSec: 0.12
+      };
+    }
+    if (_scene === 'descent') {
+      return {
+        stems: {
+          sub: 0.72,
+          pad: 0.22,
+          arp: 0.36 + depthNorm * 0.28,
+          drums: 0.80 + depthNorm * 0.08,
+          reese: 0.64 + depthNorm * 0.12
+        },
+        musicCutoff: 2400 + depthNorm * 3800,
+        reeseCutoff: 540 + depthNorm * 1350,
+        reeseQ: 4.4 + depthNorm * 3.4,
+        fadeSec: 1.4
+      };
+    }
+    // combat
+    return {
+      stems: {
+        sub: 0.68,
+        pad: 0.20,
+        arp: 0.30 + inten * 0.20,
+        drums: 0.78,
+        reese: 0.64
+      },
+      musicCutoff: 4400 + inten * 2200,
+      reeseCutoff: 760 + inten * 620,
+      reeseQ: 4.5 + inten * 1.2,
+      fadeSec: 1.4
+    };
+  };
+
+  const _applySceneMix = (immediate = false, fadeOverride = null) => {
+    const mix = _computeSceneMix();
+    _stemTargets = { ...mix.stems };
+    if (!_graphCtx || !_musicBus) return;
+    const ctx = _graphCtx;
+    const now = Number.isFinite(ctx.currentTime) ? ctx.currentTime : 0;
+    const fade = immediate ? 0.025 : (Number.isFinite(fadeOverride) ? fadeOverride : mix.fadeSec);
+    for (const key of Object.keys(_stems)) {
+      const node = _stems[key];
+      if (node && node.gain) {
+        _rampLinear(node.gain, _clampGain(mix.stems[key]), fade, now, 0.0001);
+      }
+    }
+    if (_musicFilter && _musicFilter.frequency) {
+      _rampLinear(_musicFilter.frequency, _clampFreq(mix.musicCutoff), Math.min(fade, 0.8), now, 30);
+    }
+    if (_reeseFilter) {
+      if (_reeseFilter.frequency && mix.stems.reese <= 0.01) {
+        _rampLinear(_reeseFilter.frequency, _clampFreq(mix.reeseCutoff), Math.min(fade, 0.6), now, 30);
+      }
+      if (_reeseFilter.Q) _setParam(_reeseFilter.Q, _clampQ(mix.reeseQ), now, 0.1);
+    }
+  };
+
+  const _silenceStems = () => {
+    if (!_graphCtx) return;
+    const now = Number.isFinite(_graphCtx.currentTime) ? _graphCtx.currentTime : 0;
+    for (const key of Object.keys(_stems)) {
+      const node = _stems[key];
+      if (node && node.gain) {
+        _rampLinear(node.gain, 0.0001, 0.035, now, 0.0001);
+      }
+    }
+  };
+
+  const _scheduleOscVoice = (ctx, freqStart, freqEnd, type, destNode, t0, dur, gainPeak, attackSec = 0.01, sustainRatio = 0) => {
+    if (!ctx || !destNode || typeof ctx.createOscillator !== 'function') return false;
+    const safeDur = Math.max(0.025, Number.isFinite(dur) ? dur : 0.15);
+    const stopAt = t0 + safeDur + 0.02;
+    const release = _acquireMusicVoice(stopAt, ctx);
+    if (!release) return false;
+    try {
+      const f0 = _clampFreq(freqStart);
+      const f1 = _clampFreq(freqEnd);
+      const peak = _clampGain(gainPeak);
+      const atk = Math.max(0.003, Math.min(attackSec, safeDur * 0.4));
+
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = type || 'sine';
+      _setParam(osc.frequency, f0, t0, 25);
+      if (f1 !== f0 && typeof osc.frequency.exponentialRampToValueAtTime === 'function') {
+        osc.frequency.exponentialRampToValueAtTime(f1, t0 + safeDur);
+      }
+      _setParam(gain.gain, 0.0001, t0, 0.0001);
+      if (typeof gain.gain.linearRampToValueAtTime === 'function') {
+        gain.gain.linearRampToValueAtTime(peak, t0 + atk);
+      } else {
+        gain.gain.value = peak;
+      }
+      const hasSustain = Number.isFinite(sustainRatio) && sustainRatio > 0 && safeDur > atk + 0.04;
+      if (hasSustain && typeof gain.gain.linearRampToValueAtTime === 'function') {
+        const sustainLevel = Math.max(0.0001, Math.min(peak, peak * sustainRatio));
+        const sustainEnd = Math.max(t0 + atk + 0.01, t0 + safeDur * 0.72);
+        gain.gain.linearRampToValueAtTime(sustainLevel, sustainEnd);
+      }
+      if (typeof gain.gain.exponentialRampToValueAtTime === 'function') {
+        gain.gain.exponentialRampToValueAtTime(0.0001, t0 + safeDur);
+      } else if (typeof gain.gain.linearRampToValueAtTime === 'function') {
+        gain.gain.linearRampToValueAtTime(0.0001, t0 + safeDur);
+      }
+      osc.connect(gain);
+      gain.connect(destNode);
+      osc.onended = release;
+      osc.start(t0);
+      osc.stop(stopAt);
+      return true;
+    } catch (_) {
+      release();
+      return false;
+    }
+  };
+
+  const _scheduleBufferHit = (ctx, buffer, destNode, t0, dur, gainPeak, filterType = null, filterFreq = 0, filterQ = 1) => {
+    if (!ctx || !buffer || !destNode || typeof ctx.createBufferSource !== 'function') return false;
+    const safeDur = Math.max(0.02, Number.isFinite(dur) ? dur : 0.1);
+    const stopAt = t0 + safeDur + 0.02;
+    const release = _acquireMusicVoice(stopAt, ctx);
+    if (!release) return false;
+    try {
+      const src = ctx.createBufferSource();
+      src.buffer = buffer;
+      const gain = ctx.createGain();
+      const peak = _clampGain(gainPeak);
+      _setParam(gain.gain, 0.0001, t0, 0.0001);
+      if (typeof gain.gain.linearRampToValueAtTime === 'function') {
+        gain.gain.linearRampToValueAtTime(peak, t0 + 0.003);
+      } else {
+        gain.gain.value = peak;
+      }
+      if (typeof gain.gain.exponentialRampToValueAtTime === 'function') {
+        gain.gain.exponentialRampToValueAtTime(0.0001, t0 + safeDur);
+      }
+
+      if (filterType && typeof ctx.createBiquadFilter === 'function') {
+        const filter = ctx.createBiquadFilter();
+        filter.type = filterType;
+        _setParam(filter.frequency, _clampFreq(filterFreq), t0, 30);
+        _setParam(filter.Q, _clampQ(filterQ), t0, 0.1);
+        src.connect(filter);
+        filter.connect(gain);
+      } else {
+        src.connect(gain);
+      }
+      gain.connect(destNode);
+      src.onended = release;
+      src.start(t0);
+      src.stop(stopAt);
+      return true;
+    } catch (_) {
+      release();
+      return false;
+    }
+  };
+
+  const _scheduleReeseAndSub = (ctx, reeseFreq, t0, dur, subLevel, reeseLevel) => {
+    const subFreq = Math.max(25, reeseFreq * 0.5);
+    if (subLevel > 0.01 && _stems.sub) {
+      _scheduleOscVoice(ctx, subFreq, subFreq, 'sine', _stems.sub, t0, dur, 0.42, 0.015);
+    }
+    if (reeseLevel > 0.01 && _stems.reese) {
+      const now = Number.isFinite(ctx.currentTime) ? ctx.currentTime : t0;
+      _pruneMusicVoices(now);
+      if (_musicVoices.length + 2 > MAX_MUSIC_VOICES) return;
+      const ratioPos = Math.pow(2, 9 / 1200);
+      const ratioNeg = Math.pow(2, -9 / 1200);
+      const reeseTarget = _reeseFilter || _stems.reese;
+      _scheduleOscVoice(ctx, reeseFreq * ratioNeg, reeseFreq * ratioNeg, 'sawtooth', reeseTarget, t0, dur, 0.24, 0.02);
+      _scheduleOscVoice(ctx, reeseFreq * ratioPos, reeseFreq * ratioPos, 'sawtooth', reeseTarget, t0, dur, 0.24, 0.02);
+      if (_reeseFilter && _reeseFilter.frequency) {
+        const mix = _computeSceneMix();
+        const peakCut = _clampFreq(mix.reeseCutoff * (_bossPhase >= 2 && _scene === 'boss' ? 1.55 : 1.32));
+        if (typeof _reeseFilter.frequency.cancelScheduledValues === 'function') {
+          _reeseFilter.frequency.cancelScheduledValues(t0);
+        }
+        _setParam(_reeseFilter.frequency, _clampFreq(mix.reeseCutoff * 0.65), t0, 30);
+        if (typeof _reeseFilter.frequency.exponentialRampToValueAtTime === 'function') {
+          _reeseFilter.frequency.exponentialRampToValueAtTime(peakCut, t0 + dur * 0.45);
+          _reeseFilter.frequency.exponentialRampToValueAtTime(_clampFreq(mix.reeseCutoff * 0.72), t0 + dur);
+        }
+      }
+    }
+  };
+
+  const _scheduleStep = (ctx, step, t0) => {
+    const profile = _resolveBiomeProfile(_biomeId);
+    const scale = profile.scale;
+    const bassRoot = _normalizeBassHz(profile.rootHz);
+    const degRatio = scale[_harmonicDeg % scale.length] || 1;
+    const activeBassFreq = bassRoot * degRatio;
+    const halfBarDur = STEP_DUR * 6.4;
+
+    if (step === 0) {
+      _barIndex += 1;
+      if (_scene === 'boss' && _bossPhase >= 1 && _bossDropPending) {
+        _bossDropPending = false;
+        _bossRiserActive = false;
+        _bossDropReady = true;
+        _applySceneMix(false, 0.08);
+      }
+      _harmonicDeg = _pickMarkov(HARMONIC_MARKOV, _harmonicDeg);
+      _rhythmPattern = _pickMarkov(RHYTHM_MARKOV, _rhythmPattern);
+    }
+
+    if (_scene === 'sanctum') {
+      if (step === 0) {
+        _scheduleOscVoice(ctx, Math.max(25, activeBassFreq * 0.5), Math.max(25, activeBassFreq * 0.5), 'sine', _stems.sub, t0, STEP_DUR * 14, 0.28, 0.08, 0.60);
+        _scheduleOscVoice(ctx, activeBassFreq * 2, activeBassFreq * 2, 'triangle', _stems.pad, t0, STEP_DUR * 14, 0.16, 0.18, 0.60);
+      }
+      if (step % 4 === 0 || (step % 2 === 0 && Math.random() < 0.35)) {
+        _arpDeg = _pickMarkov(ARP_MARKOV, _arpDeg);
+        const arpHz = bassRoot * 4 * (scale[_arpDeg % scale.length] || 1);
+        _scheduleOscVoice(ctx, arpHz, arpHz, 'sine', _stems.arp, t0, STEP_DUR * 3.4, 0.18, 0.02);
+      }
+      return;
+    }
+
+    if (_scene === 'exploration') {
+      if (step === 0) {
+        _scheduleOscVoice(ctx, Math.max(25, activeBassFreq * 0.5), Math.max(25, activeBassFreq * 0.5), 'sine', _stems.sub, t0, STEP_DUR * 14, 0.26, 0.06, 0.60);
+        _scheduleOscVoice(ctx, activeBassFreq * 2, activeBassFreq * 2, 'triangle', _stems.pad, t0, STEP_DUR * 14, 0.18, 0.15, 0.60);
+      }
+      if (step === 0 || step === 6 || step === 10 || (step === 12 && Math.random() < 0.65)) {
+        _arpDeg = _pickMarkov(ARP_MARKOV, _arpDeg);
+        const pingHz = bassRoot * 4 * (scale[_arpDeg % scale.length] || 1);
+        _scheduleOscVoice(ctx, pingHz, pingHz * 1.005, 'triangle', _stems.arp, t0, STEP_DUR * 2.8, 0.16, 0.015);
+      }
+      if ((step === 6 || step === 14) && _stemTargets.drums > 0.02) {
+        const bufs = _ensureDrumBuffers(ctx);
+        if (bufs) {
+          _scheduleBufferHit(ctx, bufs.hat, _stems.drums, t0, 0.045, 0.12, 'highpass', 3600, 1.2);
+        }
+      }
+      return;
+    }
+
+    const bufs = _ensureDrumBuffers(ctx);
+    const inPreludeRiser = _scene === 'boss' && (_bossPhase === 0 || (_bossDropPending && !_bossDropReady));
+
+    if (inPreludeRiser) {
+      if (step === 0 || step === 8) {
+        const riseF = bassRoot * (1 + step * 0.02);
+        _scheduleOscVoice(ctx, riseF * 0.5, riseF * 0.65, 'sine', _stems.sub, t0, halfBarDur, 0.28, 0.04);
+      }
+      if (step % 2 === 0 && bufs) {
+        const cut = 700 + (step / 14) * 3800;
+        _scheduleBufferHit(ctx, bufs.hat, _stems.drums, t0, 0.04, 0.16, 'bandpass', cut, 2.4);
+      }
+      if (step % 4 === 0) {
+        _arpDeg = _pickMarkov(ARP_MARKOV, _arpDeg);
+        const riserHz = bassRoot * 4 * (scale[_arpDeg % scale.length] || 1) * (1 + step * 0.015);
+        _scheduleOscVoice(ctx, riserHz, riserHz * 1.08, 'triangle', _stems.arp, t0, STEP_DUR * 2.4, 0.16, 0.01);
+      }
+      return;
+    }
+
+    // Active high-energy groove: combat, boss (phase >= 1), or descent
+    if (step === 0 || step === 8) {
+      const slideFactor = step === 8 ? (scale[(_harmonicDeg + 1) % scale.length] / degRatio) : 1;
+      _scheduleReeseAndSub(ctx, activeBassFreq * slideFactor, t0, halfBarDur, _stemTargets.sub, _stemTargets.reese);
+    }
+
+    if (bufs && _stemTargets.drums > 0.02) {
+      const pat = RHYTHM_PATTERNS[_rhythmPattern] || RHYTHM_PATTERNS[0];
+      const depthNorm = _scene === 'descent' ? Math.min(1, Math.max(0, (_descentDepth - 1) / 14)) : 0;
+      const ghostBoost = _scene === 'boss'
+        ? (_bossPhase >= 3 ? 0.35 : (_bossPhase === 2 ? 0.20 : 0.08))
+        : depthNorm * 0.28;
+
+      if (pat.kicks.includes(step)) {
+        _scheduleBufferHit(ctx, bufs.kick, _stems.drums, t0, 0.13, 0.62);
+      }
+      if (step === 4 || step === 12) {
+        _scheduleBufferHit(ctx, bufs.snare, _stems.drums, t0, 0.14, 0.48);
+      } else if ((pat.ghosts.includes(step) || (_bossPhase >= 3 && step % 2 === 1)) && Math.random() < (0.45 + ghostBoost)) {
+        _scheduleBufferHit(ctx, bufs.snare, _stems.drums, t0, 0.085, 0.18, 'bandpass', 2100, 1.8);
+      }
+      const isFill = step >= 13 && Math.random() < (0.35 + ghostBoost);
+      if (isFill || step % 2 === 0 || Math.random() < (pat.hatProb - 0.35 + ghostBoost)) {
+        _scheduleBufferHit(ctx, bufs.hat, _stems.drums, t0, 0.045, step % 4 === 0 ? 0.19 : 0.12);
+      }
+    }
+
+    const arpTrigger = (_scene === 'boss' && _bossPhase >= 2)
+      ? (step === 0 || step === 3 || step === 6 || step === 8 || step === 11 || step === 14)
+      : (step === 0 || step === 4 || step === 8 || step === 12);
+    if (arpTrigger && _stemTargets.arp > 0.02) {
+      _arpDeg = _pickMarkov(ARP_MARKOV, _arpDeg);
+      const octMult = (_scene === 'boss' && _bossPhase >= 3 && (step === 3 || step === 11)) ? 8 : 4;
+      const leadHz = bassRoot * octMult * (scale[_arpDeg % scale.length] || 1);
+      const leadWave = (_scene === 'boss' && _bossPhase >= 2) ? 'sawtooth' : 'triangle';
+      _scheduleOscVoice(ctx, leadHz, leadHz, leadWave, _stems.arp, t0, STEP_DUR * 1.5, 0.16, 0.008);
+    }
+  };
+
+  const _stepScheduler = () => {
+    if (!_isPlayableState()) {
+      if (_isMuted() || (typeof currentState !== 'undefined' && typeof STATE !== 'undefined' && (currentState === STATE.MENU || currentState === STATE.GAME_OVER))) {
+        api.stop();
+      } else {
+        api.pause();
+      }
+      return false;
+    }
+    if (!_ensureGraph() || !_graphCtx) return false;
+    const ctx = _graphCtx;
+    const now = Number.isFinite(ctx.currentTime) ? ctx.currentTime : 0;
+    if (_nextStepTime <= 0 || _nextStepTime < now - 0.15) {
+      _nextStepTime = now + 0.015;
+    }
+    let stepsScheduled = 0;
+    while (_nextStepTime < now + LOOKAHEAD_SEC && stepsScheduled < 16) {
+      _scheduleStep(ctx, _currentStep, _nextStepTime);
+      _nextStepTime += STEP_DUR;
+      _currentStep = (_currentStep + 1) & 15;
+      stepsScheduled += 1;
+    }
+    return stepsScheduled > 0;
+  };
+
+  const api = {
+    maxMusicVoices: MAX_MUSIC_VOICES,
+    musicBus: null,
+    musicFilter: null,
+    duckGain: null,
+    reeseFilter: null,
+    stems: _stems,
+
+    _ensureGraph() {
+      return _ensureGraph();
+    },
+
+    _stepScheduler() {
+      return _stepScheduler();
+    },
+
+    setContext(ctxObj = {}) {
+      if (!ctxObj || typeof ctxObj !== 'object') return;
+      const nextScene = typeof ctxObj.scene === 'string' && ctxObj.scene ? ctxObj.scene : _scene;
+      const prevScene = _scene;
+      const prevBossPhase = _bossPhase;
+      const prevDepth = _descentDepth;
+      const prevBiome = _biomeId;
+
+      _scene = nextScene;
+      if (typeof ctxObj.biomeId === 'string' && ctxObj.biomeId) _biomeId = ctxObj.biomeId;
+      if (Number.isFinite(ctxObj.intensity)) _intensity = Math.max(0, Math.min(1, ctxObj.intensity));
+      if (Number.isFinite(ctxObj.bossPhase)) _bossPhase = Math.max(0, Math.min(3, Math.floor(ctxObj.bossPhase)));
+      if (Number.isFinite(ctxObj.descentDepth)) _descentDepth = Math.max(1, Math.floor(ctxObj.descentDepth));
+
+      if (_scene === 'boss') {
+        if (_bossPhase === 0) {
+          _bossDropPending = true;
+          _bossDropReady = false;
+          _bossRiserActive = true;
+        } else if (prevScene !== 'boss' && !_bossDropPending) {
+          _bossDropReady = true;
+          _bossRiserActive = false;
+        } else if (prevScene === 'boss' && prevBossPhase === 0 && _bossPhase >= 1) {
+          _bossDropPending = true;
+          _bossRiserActive = true;
+        }
+      } else {
+        _bossDropPending = false;
+        _bossDropReady = false;
+        _bossRiserActive = false;
+      }
+
+      if (_schedulerId !== null && _graphCtx && (
+        prevScene !== _scene ||
+        prevBossPhase !== _bossPhase ||
+        prevDepth !== _descentDepth ||
+        prevBiome !== _biomeId
+      )) {
+        _applySceneMix(false);
+      }
+    },
+
+    syncPlayback() {
+      if (!_isPlayableState()) {
+        if (_isMuted() || (typeof currentState !== 'undefined' && typeof STATE !== 'undefined' && (currentState === STATE.MENU || currentState === STATE.GAME_OVER))) {
+          this.stop();
+        } else {
+          this.pause();
+        }
+        return false;
+      }
+      if (!_ensureGraph()) return false;
+      _paused = false;
+      _applySceneMix(true);
+      if (_schedulerId === null) {
+        _nextStepTime = (Number.isFinite(_graphCtx.currentTime) ? _graphCtx.currentTime : 0) + 0.015;
+        _schedulerId = setInterval(_stepScheduler, SCHEDULER_INTERVAL_MS);
+      }
+      _stepScheduler();
+      return true;
+    },
+
+    pause() {
+      _paused = true;
+      if (_schedulerId !== null) {
+        clearInterval(_schedulerId);
+        _schedulerId = null;
+      }
+      _nextStepTime = 0;
+      _silenceStems();
+    },
+
+    stop() {
+      _paused = false;
+      if (_schedulerId !== null) {
+        clearInterval(_schedulerId);
+        _schedulerId = null;
+      }
+      _nextStepTime = 0;
+      _currentStep = 0;
+      _barIndex = 0;
+      _bossDropPending = false;
+      _bossDropReady = false;
+      _bossRiserActive = false;
+      _silenceStems();
+    },
+
+    duck(level = 0.62, durationSec = 0.55) {
+      if (_isMuted() || !_ensureGraph() || !_duckGain || !_duckGain.gain || !_graphCtx) return;
+      try {
+        const t0 = Number.isFinite(_graphCtx.currentTime) ? _graphCtx.currentTime : 0;
+        const target = Math.max(0.05, Math.min(1.0, Number.isFinite(level) ? level : 0.62));
+        const dur = Math.max(0.08, Number.isFinite(durationSec) ? durationSec : 0.55);
+        const dipAt = t0 + Math.min(0.03, dur * 0.15);
+        const g = _duckGain.gain;
+        const curVal = Math.max(0.05, Number.isFinite(g.value) ? g.value : 1.0);
+        if (typeof g.cancelScheduledValues === 'function') g.cancelScheduledValues(t0);
+        _setParam(g, curVal, t0, 0.0001);
+        if (typeof g.linearRampToValueAtTime === 'function') {
+          g.linearRampToValueAtTime(target, dipAt);
+        } else {
+          g.value = target;
+        }
+        if (typeof g.exponentialRampToValueAtTime === 'function') {
+          g.exponentialRampToValueAtTime(1.0, t0 + dur);
+        } else if (typeof g.linearRampToValueAtTime === 'function') {
+          g.linearRampToValueAtTime(1.0, t0 + dur);
+        }
+      } catch (_) {}
+    },
+
+    isRunning() {
+      return _schedulerId !== null && !_paused;
+    },
+
+    getActiveVoiceCount() {
+      if (_graphCtx) {
+        _pruneMusicVoices(Number.isFinite(_graphCtx.currentTime) ? _graphCtx.currentTime : 0);
+      }
+      return _musicVoices.length;
+    },
+
+    getState() {
+      return {
+        scene: _scene,
+        biomeId: _biomeId,
+        intensity: _intensity,
+        bossPhase: _bossPhase,
+        descentDepth: _descentDepth,
+        running: _schedulerId !== null,
+        paused: _paused,
+        currentStep: _currentStep,
+        barIndex: _barIndex,
+        harmonicDeg: _harmonicDeg,
+        rhythmPattern: _rhythmPattern,
+        bossDropPending: _bossDropPending,
+        bossDropReady: _bossDropReady,
+        activeVoices: this.getActiveVoiceCount(),
+        maxMusicVoices: MAX_MUSIC_VOICES,
+        stems: { ..._stemTargets }
+      };
+    }
+  };
+
+  return api;
+})();
+
 const NeonAnalytics = {
   track(eventName, params = {}) {
     if (typeof window === 'undefined' || !eventName) return;
@@ -1198,6 +2070,7 @@ if (typeof window !== 'undefined') {
   window.NeonAds = NeonAds;
   window.NeonAnalytics = NeonAnalytics;
   window.NeonAudio = NeonAudio;
+  window.NeonMusic = NeonMusic;
   window.__onOtterBridgeReady = () => {
     _applyNativeShellSafeAreaFix(true);
     NeonAds.syncAdButtonsUI();
@@ -1671,6 +2544,9 @@ function handleSynthesizeCrystals(crystalGainOrCost, optionalGain) {
 
 function pauseGameWithOverlay() {
   currentState = STATE.PAUSED;
+  if (typeof NeonMusic !== 'undefined' && NeonMusic && typeof NeonMusic.pause === 'function') {
+    NeonMusic.pause();
+  }
   lastPauseOpenedAt = Date.now();
   resetExtractButton();
   if (uiInGameHud && uiInGameHud.classList) uiInGameHud.classList.add('hidden');
@@ -2062,6 +2938,16 @@ function init() {
       }
     } else if (e.code === 'KeyM') {
       const muted = Meta.toggleSoundMuted();
+      if (muted) {
+        if (typeof NeonMusic !== 'undefined' && NeonMusic && typeof NeonMusic.stop === 'function') {
+          NeonMusic.stop();
+        }
+      } else if (currentState === STATE.PLAYING) {
+        NeonAudio.unlock();
+        if (typeof NeonMusic !== 'undefined' && NeonMusic && typeof NeonMusic.syncPlayback === 'function') {
+          NeonMusic.syncPlayback();
+        }
+      }
       if (game && game.floatingTexts && game.player && typeof FloatingText !== 'undefined') {
         game.floatingTexts.push(
           new FloatingText(game.player.x, game.player.y - 36, muted ? 'AUDIO: MUTED' : 'AUDIO: ON', '#aaddff', 1.1, 1.2)
@@ -2251,9 +3137,22 @@ function init() {
   if (typeof document !== 'undefined' && document.addEventListener) {
     document.addEventListener('pointerdown', () => NeonAudio.unlock());
     document.addEventListener('touchstart', () => NeonAudio.unlock(), { passive: true });
+    document.addEventListener('visibilitychange', () => {
+      if (typeof NeonMusic === 'undefined' || !NeonMusic) return;
+      if (document.visibilityState === 'hidden') {
+        if (typeof NeonMusic.pause === 'function') NeonMusic.pause();
+      } else if (typeof NeonMusic.syncPlayback === 'function') {
+        NeonMusic.syncPlayback();
+      }
+    });
   }
 
   if (typeof window !== 'undefined' && window.addEventListener) {
+    window.addEventListener('pagehide', () => {
+      if (typeof NeonMusic !== 'undefined' && NeonMusic && typeof NeonMusic.stop === 'function') {
+        NeonMusic.stop();
+      }
+    });
     window.addEventListener('load', () => {
       NeonAds.syncWebAdConfig();
       NeonAds.syncAdButtonsUI();
@@ -2276,6 +3175,9 @@ function executeRevive() {
 function showMenu() {
   window.menuEntryTime = Date.now();
   currentState = STATE.MENU;
+  if (typeof NeonMusic !== 'undefined' && NeonMusic && typeof NeonMusic.stop === 'function') {
+    NeonMusic.stop();
+  }
   resetExtractButton();
   if (pauseOverlayBar && pauseOverlayBar.classList) pauseOverlayBar.classList.add('hidden');
   stopOverclockLoop();
@@ -3076,6 +3978,12 @@ function startGame(options = {}) {
   });
   currentState = STATE.PLAYING;
   lastTime = performance.now();
+  if (!NeonAudio._isMuted()) {
+    NeonAudio.unlock();
+  }
+  if (typeof NeonMusic !== 'undefined' && NeonMusic && typeof NeonMusic.syncPlayback === 'function') {
+    NeonMusic.syncPlayback();
+  }
 
   if (uiMainMenu && uiMainMenu.classList) uiMainMenu.classList.add('hidden');
   if (uiGameOver && uiGameOver.classList) uiGameOver.classList.add('hidden');
@@ -3111,6 +4019,9 @@ function showLevelUp(choices = 3, rerolls = 0, ignoreMinLevel = false) {
   }
   
   currentState = STATE.LEVEL_UP;
+  if (typeof NeonMusic !== 'undefined' && NeonMusic && typeof NeonMusic.pause === 'function') {
+    NeonMusic.pause();
+  }
   if (pauseOverlayBar && pauseOverlayBar.classList) pauseOverlayBar.classList.add('hidden');
   if (typeof Input !== 'undefined' && Input.reset) Input.reset();
   if (typeof game !== 'undefined' && game && typeof game.resetLoiterState === 'function') {
@@ -3190,10 +4101,19 @@ function resumeGame() {
   uiGameOver.classList.add('hidden');
   uiInGameHud.classList.remove('hidden');
   lastTime = performance.now();
+  if (!NeonAudio._isMuted() && !NeonAudio.ctx) {
+    NeonAudio.unlock();
+  }
+  if (typeof NeonMusic !== 'undefined' && NeonMusic && typeof NeonMusic.syncPlayback === 'function') {
+    NeonMusic.syncPlayback();
+  }
 }
 
 function showGameOver(extracted = false) {
   currentState = STATE.GAME_OVER;
+  if (typeof NeonMusic !== 'undefined' && NeonMusic && typeof NeonMusic.stop === 'function') {
+    NeonMusic.stop();
+  }
   sanctumReturnToGame = false;
   arsenalReturnToGame = false;
   resetExtractButton();
@@ -3443,6 +4363,10 @@ function renderGameOverQuickBar() {
 
 function openCommandHub(tab = 'core', returnTarget = null) {
   const fromGame = (currentState === STATE.PLAYING || currentState === STATE.PAUSED);
+  if (typeof NeonMusic !== 'undefined' && NeonMusic) {
+    if (fromGame && typeof NeonMusic.pause === 'function') NeonMusic.pause();
+    else if (!fromGame && typeof NeonMusic.stop === 'function') NeonMusic.stop();
+  }
   if (returnTarget) hubReturnTarget = returnTarget;
   else if (fromGame) hubReturnTarget = 'game';
   else if (currentState === STATE.GAME_OVER) hubReturnTarget = 'gameover';
@@ -3532,6 +4456,9 @@ function closeCommandHub() {
     resumeGame();
   } else if (hubReturnTarget === 'gameover' && uiGameOver) {
     currentState = STATE.GAME_OVER;
+    if (typeof NeonMusic !== 'undefined' && NeonMusic && typeof NeonMusic.stop === 'function') {
+      NeonMusic.stop();
+    }
     uiGameOver.classList.remove('hidden');
     renderGameOverQuickBar();
     updateHubBadges();

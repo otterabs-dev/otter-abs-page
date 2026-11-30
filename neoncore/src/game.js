@@ -358,6 +358,135 @@ class Game {
     } else {
       this.queueTransmission(`phase_${phaseCfg.phase}`);
     }
+
+    this._musicScene = this.isDescentMode ? 'descent' : 'sanctum';
+    this._musicCombatHoldTimer = 0;
+    this._musicCtxCache = {
+      scene: this._musicScene,
+      biomeId: this.currentSectorId || 'void',
+      intensity: this.isDescentMode ? 0.58 : 0.10,
+      bossPhase: 1,
+      descentDepth: Math.max(1, Number(this.descentDepth) || 1)
+    };
+    this._syncMusicContext(0);
+  }
+
+  _syncMusicContext(dt = 0) {
+    const safeDt = Math.max(0, Number.isFinite(dt) ? dt : 0);
+    const enemies = this.enemies;
+    const px = this.player ? this.player.x : 0;
+    const py = this.player ? this.player.y : 0;
+    const maxDistSq = 780 * 780;
+
+    let hasActiveBossEnemy = false;
+    let scanBossRef = null;
+    let hasNearAggroEnemy = false;
+    let nearAggroCount = 0;
+
+    if (Array.isArray(enemies)) {
+      for (let i = 0; i < enemies.length; i++) {
+        const e = enemies[i];
+        if (!e || e.markedForDeletion) continue;
+        if (e.hp !== undefined && e.hp <= 0) continue;
+        if (e.isBoss) {
+          hasActiveBossEnemy = true;
+          if (!scanBossRef) scanBossRef = e;
+          continue;
+        }
+        if (e.isBossPylon || e.retreatingForBoss) continue;
+        if (e.aggroed !== false) {
+          const dx = e.x - px;
+          const dy = e.y - py;
+          if (dx * dx + dy * dy <= maxDistSq) {
+            hasNearAggroEnemy = true;
+            nearAggroCount++;
+          }
+        }
+      }
+    }
+
+    const hasBossSignal = Boolean(
+      this.bossPrelude ||
+      this.activeBossEncounter ||
+      this.activeBossArena ||
+      hasActiveBossEnemy
+    );
+
+    let scene = 'exploration';
+    if (hasBossSignal) {
+      scene = 'boss';
+      this._musicCombatHoldTimer = 0;
+    } else if (this.isDescentMode) {
+      scene = 'descent';
+      this._musicCombatHoldTimer = 0;
+    } else if (this.currentSectorId === 'void') {
+      scene = 'sanctum';
+      this._musicCombatHoldTimer = 0;
+    } else {
+      const combatRaw = Boolean(
+        (this.ambushActiveTimer || 0) > 0 ||
+        this.activeSectorBounty ||
+        (this.killStreak || 0) >= 4 ||
+        hasNearAggroEnemy
+      );
+      if (combatRaw) {
+        this._musicCombatHoldTimer = 2.2;
+        scene = 'combat';
+      } else if (this._musicScene === 'combat' && (this._musicCombatHoldTimer || 0) > 0) {
+        this._musicCombatHoldTimer = Math.max(0, this._musicCombatHoldTimer - safeDt);
+        scene = this._musicCombatHoldTimer > 0 ? 'combat' : 'exploration';
+      } else {
+        this._musicCombatHoldTimer = 0;
+        scene = 'exploration';
+      }
+    }
+    this._musicScene = scene;
+
+    let bossPhase = 1;
+    if (this.bossPrelude) {
+      bossPhase = 0;
+    } else {
+      const activeBoss = (this.activeBossEncounter && this.activeBossEncounter.bossRef && !this.activeBossEncounter.bossRef.markedForDeletion)
+        ? this.activeBossEncounter.bossRef
+        : ((this.activeBossArena && this.activeBossArena.bossRef && !this.activeBossArena.bossRef.markedForDeletion)
+          ? this.activeBossArena.bossRef
+          : scanBossRef);
+      if (activeBoss) {
+        if (activeBoss.isArchitectBoss && activeBoss._bossEnraged) bossPhase = 3;
+        else if (activeBoss._enteredPhase2 || activeBoss._bossEnraged) bossPhase = 2;
+        else bossPhase = 1;
+      }
+    }
+
+    const depth = Math.max(1, Number(this.descentDepth) || 1);
+    let intensity = 0.25;
+    if (scene === 'boss') {
+      intensity = bossPhase === 0 ? 0.35 : Math.min(1, 0.72 + (bossPhase - 1) * 0.14);
+    } else if (scene === 'descent') {
+      intensity = Math.min(1, 0.58 + Math.max(0, depth - 1) * 0.04 + Math.min(0.18, nearAggroCount * 0.02));
+    } else if (scene === 'combat') {
+      intensity = Math.min(1, 0.55 + Math.min(0.25, nearAggroCount * 0.03) + Math.min(0.20, (this.killStreak || 0) * 0.01));
+    } else if (scene === 'sanctum') {
+      intensity = 0.10;
+    }
+
+    const cache = this._musicCtxCache || (this._musicCtxCache = {
+      scene: 'sanctum',
+      biomeId: 'void',
+      intensity: 0.1,
+      bossPhase: 1,
+      descentDepth: 1
+    });
+    cache.scene = scene;
+    cache.biomeId = this.isDescentMode ? 'singularity_descent' : (this.currentSectorId || 'void');
+    cache.intensity = intensity;
+    cache.bossPhase = bossPhase;
+    cache.descentDepth = depth;
+
+    if (typeof NeonMusic !== 'undefined' && NeonMusic && typeof NeonMusic.setContext === 'function') {
+      NeonMusic.setContext(cache);
+    }
+    return cache;
   }
 
   getActiveArenaBounds() {
@@ -2283,6 +2412,7 @@ class Game {
           NeonSystems.compactInPlace(this.floatingTexts, _isMarkedForDeletion);
         }
       }
+      this._syncMusicContext(dt);
       return true;
     }
     
@@ -2721,6 +2851,7 @@ class Game {
       }
     }
 
+    this._syncMusicContext(dt);
     return this.player.hp > 0;
     } finally {
       this._inUpdateLoop = false;
@@ -4012,6 +4143,7 @@ class Game {
     if (typeof NeonAudio !== 'undefined' && typeof NeonAudio.playBossPrelude === 'function') {
       NeonAudio.playBossPrelude();
     }
+    this._syncMusicContext(0);
   }
 
   _completeBossPrelude() {
@@ -4167,6 +4299,7 @@ class Game {
     if (bp.kind === 'architect') {
       this.queueSignalEcho('architect_summon', { stats: this.statManager ? this.statManager.getCurrentStats() : null });
     }
+    this._syncMusicContext(0);
   }
 
   spawnArchitectBoss(x, y) {

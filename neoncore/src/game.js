@@ -281,6 +281,9 @@ class Game {
     this.warpArrivalPulse = null;
     this._lastSectorCutAt = -10;
     this._lastRevealRect = null;
+    this.bossShatter = null;
+    this.warpChannel = null;
+    this._lastShatterRect = null;
 
     // Ecology, Patrols, Chasms/Gates & Hazards (v1.3)
     this.populatedCells = new Map();
@@ -637,6 +640,53 @@ class Game {
       seed: ((this.runTime || 0) * 13.7 + (this.enemiesKilled || 0) * 0.7) % 100
     };
     return this.signalCut;
+  }
+
+  /**
+   * Triggers a non-blocking run-entry continuity cut without RNG, audio, or DOM side effects.
+   */
+  triggerDeploymentTransition() {
+    if (!this.player) return null;
+    const isDescent = Boolean(this.isDescentMode);
+    const isDaily = !isDescent && Boolean(this.isDailyRun);
+    const col = isDescent ? '#ff22ee' : (isDaily ? '#ffd700' : '#00ffff');
+    const label = isDescent ? 'CRUCIBLE ENTRY' : (isDaily ? 'DAILY RIFT ENTRY' : 'SANCTUM DEPLOY');
+    const cutKind = isDescent ? 'depth' : 'warp';
+    const cutDur = isDescent ? 0.32 : 0.34;
+    const pulseDur = isDescent ? 0.55 : 0.85;
+    const px = this.player.x;
+    const py = this.player.y;
+
+    this.phasingTimer = Math.max(this.phasingTimer || 0, isDescent ? 0.85 : 1.0);
+    this.warpArrivalPulse = {
+      x: px,
+      y: py,
+      color: col,
+      timer: pulseDur,
+      maxTimer: pulseDur,
+      isThreat: false
+    };
+    this._pushShockwave({
+      x: px,
+      y: py,
+      r: 16,
+      maxR: isDescent ? 145 : 155,
+      color: col,
+      life: isDescent ? 0.38 : 0.42,
+      maxLife: isDescent ? 0.38 : 0.42
+    }, true);
+    if (!isDescent) {
+      this._pushShockwave({
+        x: px,
+        y: py,
+        r: 10,
+        maxR: 235,
+        color: '#ffffff',
+        life: 0.56,
+        maxLife: 0.56
+      }, true);
+    }
+    return this.triggerSignalCut(cutKind, col, cutDur, label);
   }
 
   queueTransmission(id) {
@@ -2031,6 +2081,12 @@ class Game {
         this.warpArrivalPulse = null;
       }
     }
+    if (this.bossShatter) {
+      this.bossShatter.timer = Math.max(0, (Number.isFinite(this.bossShatter.timer) ? this.bossShatter.timer : 0) - dt);
+      if (this.bossShatter.timer <= 0) {
+        this.bossShatter = null;
+      }
+    }
     if (this.ambushActiveTimer > 0) this.ambushActiveTimer = Math.max(0, this.ambushActiveTimer - dt);
     if (this._campAmbushCooldown > 0) this._campAmbushCooldown = Math.max(0, this._campAmbushCooldown - dt);
 
@@ -2265,6 +2321,29 @@ class Game {
         }
         const dx = bp.x - this.player.x;
         const dy = bp.y - this.player.y;
+        const dist = Math.hypot(dx, dy);
+        const clampedScale = (dist > maxPan && dist > 0) ? (maxPan / dist) : 1;
+        targetX = this.player.x + dx * clampedScale * focusWeight;
+        targetY = this.player.y + dy * clampedScale * focusWeight;
+      } else if (!this.bossPrelude && !this.isDescentMode && this.bossShatter && Number.isFinite(this.bossShatter.x) && Number.isFinite(this.bossShatter.y)) {
+        const bs = this.bossShatter;
+        const vw = (this.canvas && this.canvas.width) || 1280;
+        const vh = (this.canvas && this.canvas.height) || 720;
+        maxPan = Math.min(vw * 0.16, vh * 0.15, 190);
+        const maxT = Math.max(0.08, bs.maxTimer || 0.95);
+        const prog = 1 - Math.max(0, Math.min(1, (bs.timer || 0) / maxT));
+        const smooth = (t) => {
+          const u = Math.max(0, Math.min(1, t));
+          return u * u * (3 - 2 * u);
+        };
+        let focusWeight = 1;
+        if (prog < 0.22) {
+          focusWeight = smooth(prog / 0.22);
+        } else if (prog > 0.62) {
+          focusWeight = 1 - smooth((prog - 0.62) / 0.38);
+        }
+        const dx = bs.x - this.player.x;
+        const dy = bs.y - this.player.y;
         const dist = Math.hypot(dx, dy);
         const clampedScale = (dist > maxPan && dist > 0) ? (maxPan / dist) : 1;
         targetX = this.player.x + dx * clampedScale * focusWeight;
@@ -2860,6 +2939,7 @@ class Game {
 
   handleWorldInteractions(dt, stats) {
     this._holdingObjectiveThisTick = false;
+    this.warpChannel = null;
     if (!this.world) return;
 
     const RING_LOOT_CURVE = [1.0, 1.18, 1.35, 1.52, 1.70];
@@ -2942,10 +3022,21 @@ class Game {
                 continue;
               }
               ent.progress += dt;
-              if (ent.progress >= ent.holdRequired) {
+              const holdReq = ent.holdRequired || 2.0;
+              if (ent.progress >= holdReq) {
                 ent.progress = 0;
                 ent.summonedThisRun = true;
+                this.warpChannel = null;
                 this.spawnArchitectBoss(ent.x, ent.y - 240);
+              } else if (ent.progress > 0) {
+                this.warpChannel = {
+                  x: ent.x,
+                  y: ent.y,
+                  frac: Math.max(0, Math.min(1, ent.progress / Math.max(0.05, holdReq))),
+                  color: ent.color || '#ffffff',
+                  label: ent.label || 'ARCHITECT CONDUIT',
+                  kind: 'architect_conduit'
+                };
               }
             } else {
               const rescued = typeof Meta !== 'undefined' && Meta.isEntityRescued ? (Meta.isEntityRescued(ent.id) || ent.id === 'arsenalConduit') : (ent.id === 'archivist' || ent.id === 'arsenalConduit');
@@ -2991,11 +3082,13 @@ class Game {
         if (dist <= pad.radius + this.player.radius) {
           this._holdingObjectiveThisTick = true;
           pad.progress += dt;
-          if (pad.progress >= pad.holdRequired) {
+          const holdReq = pad.holdRequired || 1.2;
+          if (pad.progress >= holdReq) {
             const firstUse = !pad.usedThisRun;
             pad.usedThisRun = true;
             pad.progress = 0;
             pad._cooldown = 2.0;
+            this.warpChannel = null;
             this.teleportPlayerTo(pad.targetX, pad.targetY, `WARPED: ${pad.name}`, pad.color);
             if (firstUse) {
               const orbCount = pad.kind === 'deep' ? 10 : (pad.kind === 'citadel' ? 6 : 4);
@@ -3006,6 +3099,15 @@ class Game {
               }
             }
             break;
+          } else if (pad.progress > 0) {
+            this.warpChannel = {
+              x: pad.x,
+              y: pad.y,
+              frac: Math.max(0, Math.min(1, pad.progress / Math.max(0.05, holdReq))),
+              color: pad.color || '#00ffff',
+              label: pad.name || 'ECHO WARP',
+              kind: pad.kind ? `echo_${pad.kind}` : 'echo_pad'
+            };
           }
         } else if (pad.progress > 0) {
           pad.progress = Math.max(0, pad.progress - dt * 1.5);
@@ -3046,8 +3148,18 @@ class Game {
               b.returnProgress = (b.returnProgress || 0) + dt;
               if (b.returnProgress >= 1.6) {
                 b.returnProgress = 0;
+                this.warpChannel = null;
                 this.teleportPlayerTo(this.world.center, this.world.center, 'WARPED TO VOID SANCTUM', '#00ffff');
                 break;
+              } else if (b.returnProgress > 0) {
+                this.warpChannel = {
+                  x: b.x,
+                  y: b.y,
+                  frac: Math.max(0, Math.min(1, b.returnProgress / 1.6)),
+                  color: b.color || '#00ffff',
+                  label: b.name || 'OUTPOST RETURN',
+                  kind: 'outpost_return'
+                };
               }
             } else if ((b.returnProgress || 0) > 0) {
               b.returnProgress = Math.max(0, b.returnProgress - dt * 1.4);
@@ -3089,8 +3201,18 @@ class Game {
               b.returnProgress = (b.returnProgress || 0) + dt;
               if (b.returnProgress >= 1.6) {
                 b.returnProgress = 0;
+                this.warpChannel = null;
                 this.teleportPlayerTo(this.world.center, this.world.center, 'WARPED TO VOID SANCTUM', '#00ffff');
                 break;
+              } else if (b.returnProgress > 0) {
+                this.warpChannel = {
+                  x: b.x,
+                  y: b.y,
+                  frac: Math.max(0, Math.min(1, b.returnProgress / 1.6)),
+                  color: b.color || '#00ffff',
+                  label: b.name || 'DEEP BEACON RETURN',
+                  kind: 'deep_return'
+                };
               }
             } else if ((b.returnProgress || 0) > 0) {
               b.returnProgress = Math.max(0, b.returnProgress - dt * 1.4);
@@ -3126,8 +3248,18 @@ class Game {
               m.returnProgress = (m.returnProgress || 0) + dt;
               if (m.returnProgress >= 1.6) {
                 m.returnProgress = 0;
+                this.warpChannel = null;
                 this.teleportPlayerTo(this.world.center, this.world.center, 'WARPED TO VOID SANCTUM', '#00ffff');
                 break;
+              } else if (m.returnProgress > 0) {
+                this.warpChannel = {
+                  x: m.x,
+                  y: m.y,
+                  frac: Math.max(0, Math.min(1, m.returnProgress / 1.6)),
+                  color: m.color || '#00ffff',
+                  label: m.name || `${String(m.element || 'CITADEL').toUpperCase()} CITADEL`,
+                  kind: 'citadel_return'
+                };
               }
             } else if ((m.returnProgress || 0) > 0) {
               m.returnProgress = Math.max(0, m.returnProgress - dt * 1.4);
@@ -3884,11 +4016,13 @@ class Game {
       const portal = allPortals[i];
       if (!portal || portal.consumed) continue;
       if (portal === bestPortal) {
+        const holdReq = portal.holdRequired || 1.6;
         portal.progress = (portal.progress || 0) + dt;
-        if (portal.progress >= (portal.holdRequired || 1.6)) {
+        if (portal.progress >= holdReq) {
           portal.progress = 0;
           portal._isFocused = false;
           this._activePortalId = null;
+          this.warpChannel = null;
           if (!portal.id || !String(portal.id).startsWith('rim_portal_')) {
             portal.consumed = true;
           }
@@ -3927,6 +4061,15 @@ class Game {
           this.teleportPlayerTo(this.world.center, this.world.center, 'SANCTUM RETURN PORTAL (+20% HULL)', '#00ffff');
           this.setBanner('RETURNED TO SANCTUM', 'OPEN PAUSE MENU TO EXTRACT (+20% BONUS) OR WARP OUT', '#00ffff', 4.0, 2, false);
           break;
+        } else if (portal.progress > 0) {
+          this.warpChannel = {
+            x: portal.x,
+            y: portal.y,
+            frac: Math.max(0, Math.min(1, portal.progress / Math.max(0.05, holdReq))),
+            color: portal.portalKind === 'overdrive' ? '#ff44ff' : (portal.color || '#00ffff'),
+            label: portal.name || (portal.portalKind === 'overdrive' ? 'OVERDRIVE JUMP' : 'RETURN PORTAL'),
+            kind: portal.portalKind === 'overdrive' ? 'overdrive' : 'return_portal'
+          };
         }
       } else if (portal.progress > 0) {
         portal.progress = Math.max(0, portal.progress - dt * 1.8);
@@ -5656,6 +5799,103 @@ class Game {
       ));
     }
     return true;
+  }
+
+  /**
+   * Triggers non-blocking Boss-Shatter climax effects (cleanup, shockwaves, phasing, overlay state).
+   * Pure of Math.random(), NeonAudio, and DOM mutations.
+   */
+  _triggerBossShatter(boss, spec = {}) {
+    if (!boss) return null;
+    const isWarden = Boolean(this.isDescentMode || boss.isCrucibleWarden);
+    let dur = 0.95;
+    if (isWarden) {
+      dur = 0.55;
+    } else if (boss.isArchitectBoss) {
+      dur = 1.35;
+    } else if (boss.monolithElement) {
+      dur = 1.15;
+    }
+    if (Number.isFinite(spec.duration) && spec.duration > 0) {
+      dur = spec.duration;
+    }
+    if (this.isDescentMode) {
+      dur = Math.min(0.55, dur);
+    }
+
+    this.phasingTimer = Math.max(this.phasingTimer || 0, this.isDescentMode ? 0.85 : 1.35);
+
+    if (Array.isArray(this.enemyProjectiles) && this.player && Number.isFinite(this.player.x) && Number.isFinite(this.player.y)) {
+      const px = this.player.x;
+      const py = this.player.y;
+      for (let i = 0; i < this.enemyProjectiles.length; i++) {
+        const ep = this.enemyProjectiles[i];
+        if (!ep || ep.markedForDeletion) continue;
+        if (Math.hypot((ep.x || 0) - px, (ep.y || 0) - py) <= 360) {
+          ep.markedForDeletion = true;
+        }
+      }
+    }
+
+    if (Array.isArray(this.bossTelegraphs)) {
+      for (let i = this.bossTelegraphs.length - 1; i >= 0; i--) {
+        const tg = this.bossTelegraphs[i];
+        if (!tg || tg.boss === boss) {
+          this.bossTelegraphs.splice(i, 1);
+        }
+      }
+    }
+
+    const col = spec.color || boss.baseColor || boss.color || (boss.isArchitectBoss ? '#ffd700' : '#ff3366');
+    const baseR = Math.max(22, boss.radius || 30);
+    this._pushShockwave({
+      x: boss.x,
+      y: boss.y,
+      r: baseR,
+      maxR: baseR + (boss.isArchitectBoss ? 300 : 230),
+      color: col,
+      life: 0.46,
+      maxLife: 0.46
+    }, true);
+    this._pushShockwave({
+      x: boss.x,
+      y: boss.y,
+      r: Math.max(14, baseR * 0.65),
+      maxR: baseR + (boss.isArchitectBoss ? 410 : 320),
+      color: '#ffffff',
+      life: 0.62,
+      maxLife: 0.62
+    }, true);
+
+    const kind = spec.kind || (
+      isWarden ? 'warden'
+        : (boss.isArchitectBoss ? 'architect'
+          : (boss.monolithElement ? 'citadel' : 'overlord'))
+    );
+    const label = spec.label || (
+      kind === 'architect' ? 'ARCHITECT SHATTERED'
+        : (kind === 'citadel' ? 'CITADEL CLEARED'
+          : (kind === 'warden' ? 'WARDEN NEUTRALIZED' : 'APEX NEUTRALIZED'))
+    );
+    const sub = spec.sub || (
+      kind === 'architect' ? 'LATTICE COLLAPSE // REWARDS DEPLOYED'
+        : (kind === 'citadel' ? 'RETURN PORTAL & SANCTUM WARP READY'
+          : (kind === 'warden' ? 'CRUCIBLE BREACH SECURED' : 'PORTAL HANDOVER ONLINE'))
+    );
+
+    this.bossShatter = {
+      x: boss.x,
+      y: boss.y,
+      targetX: Number.isFinite(spec.targetX) ? spec.targetX : null,
+      targetY: Number.isFinite(spec.targetY) ? spec.targetY : null,
+      kind,
+      color: col,
+      label,
+      sub,
+      timer: dur,
+      maxTimer: dur
+    };
+    return this.bossShatter;
   }
 
   updateBossMechanics(dt, e, stats) {
@@ -7923,6 +8163,97 @@ class Game {
       ctx.restore();
     }
 
+    // World-space Boss-Shatter Collapsing Lattice, 4-Way Fracture Rays & Target Handover Vector
+    if (this.bossShatter && (this.bossShatter.timer || 0) > 0 && Number.isFinite(this.bossShatter.x) && Number.isFinite(this.bossShatter.y)) {
+      const bs = this.bossShatter;
+      const frac = Math.max(0, Math.min(1, bs.timer / Math.max(0.08, bs.maxTimer || 0.95)));
+      const prog = 1 - frac;
+      const bsCol = bs.color || '#ffd700';
+      const outerR = 26 + 86 * frac;
+      const innerR = 14 + 44 * frac;
+      const octRot = prog * 0.45;
+      const diaRot = Math.PI * 0.25 - prog * 0.6;
+
+      ctx.save();
+      ctx.strokeStyle = bsCol;
+      ctx.globalAlpha = 0.85 * frac;
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      for (let i = 0; i < 8; i++) {
+        const a = octRot + (Math.PI * 2 * i) / 8;
+        const vx = bs.x + Math.cos(a) * outerR;
+        const vy = bs.y + Math.sin(a) * outerR;
+        if (i === 0) ctx.moveTo(vx, vy);
+        else ctx.lineTo(vx, vy);
+      }
+      ctx.closePath();
+      ctx.stroke();
+
+      ctx.strokeStyle = '#ffffff';
+      ctx.globalAlpha = 0.72 * frac;
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      for (let i = 0; i < 4; i++) {
+        const a = diaRot + (Math.PI * 2 * i) / 4;
+        const vx = bs.x + Math.cos(a) * innerR;
+        const vy = bs.y + Math.sin(a) * innerR;
+        if (i === 0) ctx.moveTo(vx, vy);
+        else ctx.lineTo(vx, vy);
+      }
+      ctx.closePath();
+      ctx.stroke();
+
+      // 4-way fracture lines
+      const rayInner = 10 + 18 * prog;
+      const rayOuter = 54 + 78 * (1 - frac * 0.4);
+      ctx.strokeStyle = bsCol;
+      ctx.globalAlpha = 0.78 * frac;
+      ctx.lineWidth = 2.0;
+      ctx.beginPath();
+      for (let i = 0; i < 4; i++) {
+        const a = Math.PI * 0.25 + (Math.PI * 0.5) * i;
+        ctx.moveTo(bs.x + Math.cos(a) * rayInner, bs.y + Math.sin(a) * rayInner);
+        ctx.lineTo(bs.x + Math.cos(a) * rayOuter, bs.y + Math.sin(a) * rayOuter);
+      }
+      ctx.stroke();
+
+      // Subtle target handover vector line (e.g. to spawned Return Portal / Citadel Monolith)
+      if (Number.isFinite(bs.targetX) && Number.isFinite(bs.targetY)) {
+        const tdx = bs.targetX - bs.x;
+        const tdy = bs.targetY - bs.y;
+        const tDist = Math.hypot(tdx, tdy);
+        if (tDist > 24) {
+          const ux = tdx / tDist;
+          const uy = tdy / tDist;
+          const drawLen = Math.min(tDist, 480);
+          const endX = bs.x + ux * drawLen;
+          const endY = bs.y + uy * drawLen;
+          if (typeof ctx.setLineDash === 'function') ctx.setLineDash([7, 6]);
+          ctx.strokeStyle = bsCol;
+          ctx.globalAlpha = 0.42 * frac;
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.moveTo(bs.x + ux * 28, bs.y + uy * 28);
+          ctx.lineTo(endX, endY);
+          ctx.stroke();
+          if (typeof ctx.setLineDash === 'function') ctx.setLineDash([]);
+
+          if (tDist <= 480) {
+            ctx.globalAlpha = 0.65 * frac;
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            ctx.moveTo(endX, endY - 8);
+            ctx.lineTo(endX + 8, endY);
+            ctx.lineTo(endX, endY + 8);
+            ctx.lineTo(endX - 8, endY);
+            ctx.closePath();
+            ctx.stroke();
+          }
+        }
+      }
+      ctx.restore();
+    }
+
     // Momentum Streak ring around player when >= 15 kills
     if ((this.killStreak || 0) >= 15 && this.player) {
       ctx.save();
@@ -10058,6 +10389,98 @@ class Game {
     }
 
     const bannerBottom = this._lastBannerRect ? (this._lastBannerRect.y + this._lastBannerRect.h) : 0;
+    const tagFontPx = Math.max(10, Math.min(13, Math.round(11 * fontScale)));
+    const hasSignalCutTag = Boolean(
+      this.signalCut && (this.signalCut.timer || 0) > 0 && this.signalCut.label && !this.bossPrelude && !this.activeBossEncounter
+    );
+    const sigTagReserve = hasSignalCutTag ? (16 + tagFontPx + 4) : 28;
+    const bossBarReserve = hasActiveBossBar ? Math.round(74 * Math.min(1.55, hs)) : 28;
+    const bottomReserve = Math.max(bossBarReserve, sigTagReserve);
+
+    // Non-blocking Victory-Crest Strip during Boss-Shatter Climax (0 shadowBlur, auto-compacts/skips on tight viewports)
+    if (!isBossPrelude && this.bossShatter && (this.bossShatter.timer || 0) > 0) {
+      const bs = this.bossShatter;
+      const topFloorY = Math.max(safeTop, leftColBottom, radarBottom, bannerBottom);
+      const hasActiveTicker = Boolean(this.activeTransmission && (this.activeTransmission.timer || 0) > 0);
+      const tickerMinReserve = hasActiveTicker ? 44 : 0;
+      const minCrestY = topFloorY + 6;
+      const maxBottomY = vh - bottomReserve - tickerMinReserve - (hasActiveTicker ? 0 : 6);
+      const availCrestH = Math.max(0, maxBottomY - minCrestY);
+      if (availCrestH >= 22) {
+        const isCompactCrest = availCrestH < 34;
+        const crestW = Math.max(120, Math.min(vw - 24, vw < 780 ? vw - 24 : 420));
+        const crestH = isCompactCrest
+          ? Math.min(33, availCrestH)
+          : Math.min(Math.round(Math.max(36, Math.min(54, vh * 0.078))), availCrestH);
+        const crestX = Math.round(textCenterX - crestW / 2);
+        const crestY = minCrestY;
+        this._lastShatterRect = { x: crestX, y: crestY, w: crestW, h: crestH };
+
+        const maxT = Math.max(0.08, bs.maxTimer || 0.95);
+        const prog = 1 - Math.max(0, Math.min(1, bs.timer / maxT));
+        const fadeIn = Math.min(1, prog / 0.14);
+        const fadeOut = prog > 0.78 ? Math.max(0, (1 - prog) / 0.22) : 1;
+        const crestAlpha = Math.max(0.18, Math.min(fadeIn, fadeOut));
+        const bCol = bs.color || '#ffd700';
+        const titleText = String(bs.label || 'APEX NEUTRALIZED').toUpperCase();
+        const subText = String(bs.sub || '').toUpperCase();
+
+        ctx.save();
+        ctx.globalAlpha = crestAlpha;
+        ctx.fillStyle = 'rgba(4, 10, 22, 0.88)';
+        ctx.fillRect(crestX, crestY, crestW, crestH);
+        ctx.strokeStyle = bCol;
+        ctx.lineWidth = 1.8;
+        ctx.strokeRect(crestX, crestY, crestW, crestH);
+
+        ctx.fillStyle = bCol;
+        ctx.fillRect(crestX, crestY, 4, crestH);
+        ctx.fillRect(crestX + crestW - 4, crestY, 4, crestH);
+
+        ctx.textAlign = 'center';
+        if (isCompactCrest) {
+          const singleTxt = subText ? `${titleText} // ${subText}` : titleText;
+          const titlePx = Math.max(9, Math.min(13, Math.round(crestH * 0.46)));
+          const maxTextW = Math.max(60, crestW - 24);
+          const titleY = Math.round(crestY + crestH * 0.66);
+          ctx.font = `bold ${titlePx}px ${uiFont}`;
+          if (typeof ctx.strokeText === 'function') {
+            ctx.lineWidth = 2.5;
+            ctx.strokeStyle = 'rgba(2, 6, 16, 0.90)';
+            ctx.strokeText(singleTxt, textCenterX, titleY, maxTextW);
+          }
+          ctx.fillStyle = bCol;
+          ctx.fillText(singleTxt, textCenterX, titleY, maxTextW);
+        } else {
+          const hasSub = Boolean(subText);
+          const titlePx = Math.max(11, Math.min(17, Math.round(crestH * (hasSub ? 0.34 : 0.48))));
+          const subPx = Math.max(8, Math.min(11, Math.round(crestH * 0.22)));
+          const maxTextW = Math.max(60, crestW - 28);
+          const titleY = hasSub ? Math.round(crestY + crestH * 0.46) : Math.round(crestY + crestH * 0.65);
+          ctx.font = `bold ${titlePx}px ${uiFont}`;
+          if (typeof ctx.strokeText === 'function') {
+            ctx.lineWidth = 2.5;
+            ctx.strokeStyle = 'rgba(2, 6, 16, 0.90)';
+            ctx.strokeText(titleText, textCenterX, titleY, maxTextW);
+          }
+          ctx.fillStyle = bCol;
+          ctx.fillText(titleText, textCenterX, titleY, maxTextW);
+          if (hasSub) {
+            ctx.font = `bold ${subPx}px ${uiFont}`;
+            ctx.fillStyle = '#e8f7ff';
+            ctx.fillText(subText, textCenterX, Math.round(crestY + crestH * 0.80), maxTextW);
+          }
+        }
+        ctx.globalAlpha = 1;
+        ctx.restore();
+      } else {
+        this._lastShatterRect = null;
+      }
+    } else {
+      this._lastShatterRect = null;
+    }
+
+    const shatterBottom = this._lastShatterRect ? (this._lastShatterRect.y + this._lastShatterRect.h) : 0;
     this._drawTransmissionTicker(ctx, vw, vh, {
       hs,
       uiFont,
@@ -10065,9 +10488,43 @@ class Game {
       safeTop,
       leftColBottom,
       radarBottom,
-      bannerBottom,
-      hasActiveBossBar
+      bannerBottom: Math.max(bannerBottom, shatterBottom),
+      shatterBottom,
+      hasActiveBossBar,
+      signalCutReserve: hasSignalCutTag ? sigTagReserve : 0
     });
+
+    // Peripheral Aperture Corner Brackets closing inward during active Warp/Conduit Channeling (0 shadowBlur, strokes only)
+    if (this.warpChannel && Number.isFinite(this.warpChannel.frac) && this.warpChannel.frac > 0) {
+      const wc = this.warpChannel;
+      const wcFrac = Math.max(0, Math.min(1, wc.frac));
+      const wcCol = wc.color || '#00ffff';
+      const wcInsetX = Math.round(10 + wcFrac * 22);
+      const wcInsetTop = Math.max(safeTop + 4, Math.round(safeTop + 4 + wcFrac * 18));
+      const wcInsetBot = Math.min(vh - 8, vh - Math.round(8 + wcFrac * 18));
+      const wcArm = Math.max(12, Math.min(32, Math.round(Math.min(vw, vh) * 0.042)));
+      if (vw - wcInsetX * 2 > wcArm * 2 + 8 && wcInsetBot - wcInsetTop > wcArm * 2 + 8) {
+        ctx.save();
+        ctx.strokeStyle = wcCol;
+        ctx.lineWidth = 2.0;
+        ctx.globalAlpha = 0.35 + 0.52 * wcFrac;
+        ctx.beginPath();
+        ctx.moveTo(wcInsetX, wcInsetTop + wcArm);
+        ctx.lineTo(wcInsetX, wcInsetTop);
+        ctx.lineTo(wcInsetX + wcArm, wcInsetTop);
+        ctx.moveTo(vw - wcInsetX - wcArm, wcInsetTop);
+        ctx.lineTo(vw - wcInsetX, wcInsetTop);
+        ctx.lineTo(vw - wcInsetX, wcInsetTop + wcArm);
+        ctx.moveTo(wcInsetX, wcInsetBot - wcArm);
+        ctx.lineTo(wcInsetX, wcInsetBot);
+        ctx.lineTo(wcInsetX + wcArm, wcInsetBot);
+        ctx.moveTo(vw - wcInsetX - wcArm, wcInsetBot);
+        ctx.lineTo(vw - wcInsetX, wcInsetBot);
+        ctx.lineTo(vw - wcInsetX, wcInsetBot - wcArm);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
 
     // Non-blocking Katana-ZERO-inspired horizontal Signal-Cut scanlines / split-bars
     if (this.signalCut && (this.signalCut.timer || 0) > 0) {
@@ -10167,10 +10624,13 @@ class Game {
       return;
     }
 
-    const { hs, uiFont, textCenterX, safeTop, leftColBottom, radarBottom, bannerBottom, hasActiveBossBar } = layout;
-    const topBound = Math.max(safeTop, leftColBottom, radarBottom, bannerBottom) + 8;
+    const { hs, uiFont, textCenterX, safeTop, leftColBottom, radarBottom, bannerBottom, shatterBottom, hasActiveBossBar, signalCutReserve } = layout;
+    const topBound = Math.max(safeTop, leftColBottom, radarBottom, bannerBottom, shatterBottom || 0) + 8;
     const bossBarReserve = hasActiveBossBar ? Math.round(74 * Math.min(1.55, hs)) : 28;
-    const bottomLimit = vh - bossBarReserve;
+    const effectiveReserve = (Number.isFinite(signalCutReserve) && signalCutReserve > 0)
+      ? Math.max(bossBarReserve, signalCutReserve)
+      : bossBarReserve;
+    const bottomLimit = vh - effectiveReserve;
     const availH = bottomLimit - topBound;
     if (availH < 36) {
       this._lastTransmissionRect = null;
@@ -12345,6 +12805,8 @@ class Game {
               this.activeBossEncounter = null;
               this.wavePauseTimer = Math.max(this.wavePauseTimer || 0, 2.5);
           }
+          let shatterTargetX = null;
+          let shatterTargetY = null;
           if (!this.isDescentMode && this.world && Math.hypot(e.x - this.world.center, e.y - this.world.center) > (this.world.sanctumRadius || 1300) + 300) {
               const baseAng = (this.player && (Math.abs(e.x - this.player.x) > 1 || Math.abs(e.y - this.player.y) > 1))
                 ? (Math.atan2(e.y - this.player.y, e.x - this.player.x) + Math.PI * 0.5)
@@ -12352,15 +12814,58 @@ class Game {
               const extraAvoid = [{ x: e.x, y: e.y, minDist: 160 }];
               const retPt = this._findSafePortalSpot(e.x, e.y, baseAng + Math.PI, extraAvoid);
               this.spawnReturnPortal(retPt.x, retPt.y, 'SANCTUM RETURN PORTAL', '#00ffff', sec ? sec.color : '#00ffff', { portalKind: 'return', holdRequired: 1.5, spawnGrace: 0.30 });
+              shatterTargetX = retPt.x;
+              shatterTargetY = retPt.y;
               if (this.world.sectorDefs && this.world.sectorDefs.length > 1) {
                 const curIdx = sec ? this.world.sectorDefs.findIndex(s => s.id === sec.id) : -1;
                 const nextSec = this.world.sectorDefs[(curIdx >= 0 ? curIdx + 1 : 0) % this.world.sectorDefs.length];
                 if (nextSec) {
                   const odPt = this._findSafePortalSpot(e.x, e.y, baseAng, extraAvoid);
                   this.spawnOverdrivePortal(odPt.x, odPt.y, nextSec, { holdRequired: 1.5, spawnGrace: 0.30 });
+                  if (!Number.isFinite(shatterTargetX)) {
+                    shatterTargetX = odPt.x;
+                    shatterTargetY = odPt.y;
+                  }
                 }
               }
+          } else if (e.monolithElement && this.world && Array.isArray(this.world.monoliths)) {
+              const monoRef = this.world.monoliths.find(m => m.element === e.monolithElement);
+              if (monoRef) {
+                shatterTargetX = monoRef.x;
+                shatterTargetY = monoRef.y;
+              }
+          } else if (e.isArchitectBoss && this.world) {
+              shatterTargetX = this.world.center;
+              shatterTargetY = this.world.center;
           }
+          const monoRef = (e.monolithElement && this.world && Array.isArray(this.world.monoliths))
+            ? this.world.monoliths.find(m => m.element === e.monolithElement)
+            : null;
+          const isWardenBoss = Boolean(this.isDescentMode || e.isCrucibleWarden);
+          const shatterColor = e.isArchitectBoss
+            ? '#ffd700'
+            : (e.monolithElement
+                ? ((monoRef && monoRef.color) || e.baseColor || '#ffd700')
+                : (isWardenBoss
+                    ? (e.baseColor || '#ff22ee')
+                    : (e.baseColor || (sec ? sec.color : '#ffd700'))));
+          const shatterLabel = e.isArchitectBoss
+            ? 'ARCHITECT SHATTERED'
+            : (e.monolithElement
+                ? `${String(e.monolithElement).toUpperCase()} CITADEL CLEARED`
+                : (isWardenBoss ? 'WARDEN NEUTRALIZED' : 'APEX NEUTRALIZED'));
+          const shatterSub = e.isArchitectBoss
+            ? 'LATTICE COLLAPSE // REWARDS DEPLOYED'
+            : (e.monolithElement
+                ? 'RETURN PORTAL & SANCTUM WARP READY'
+                : (isWardenBoss ? 'CRUCIBLE BREACH SECURED' : 'PORTAL HANDOVER ONLINE'));
+          this._triggerBossShatter(e, {
+            targetX: shatterTargetX,
+            targetY: shatterTargetY,
+            color: shatterColor,
+            label: shatterLabel,
+            sub: shatterSub
+          });
       }
 
       // Cross-Biome Leakage Infusion death effects

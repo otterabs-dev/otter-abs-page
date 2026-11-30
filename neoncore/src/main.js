@@ -3972,6 +3972,7 @@ function startGame(options = {}) {
     Input.paused = false;
   }
   game.reset({ ...options, consumeFractureKey: true });
+  if (game && typeof game.triggerDeploymentTransition === 'function') game.triggerDeploymentTransition();
   if (game) game._analyticsEndTracked = false;
   NeonAnalytics.track('neoncore_run_start', {
     mode: options && options.isAI ? 'ai' : (game && game.isDailyRun ? 'daily' : 'standard')

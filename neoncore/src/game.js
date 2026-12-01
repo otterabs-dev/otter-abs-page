@@ -184,6 +184,16 @@ class Game {
     this._thunderstrikeCd = 0;
     this._thornsPulseCd = 0;
     this.slipstreamTimer = 0;
+    this.grazeFlowTimer = 0;
+    this.grazeCount = 0;
+    this.grazeStreak = 0;
+    this.grazeStreakTimer = 0;
+    this._grazeShieldTrimCd = 0;
+    this._tookDamageThisTick = false;
+    this._grazeArcCursor = 0;
+    this._grazeArcs = Array.from({ length: 8 }, () => ({
+      active: false, x: 0, y: 0, angle: 0, color: '#00ffff', timer: 0, maxTimer: 0.24, tier: 1
+    }));
     this.igniteHitCounter = 0;
     this.freezeHitCounter = 0;
     this.overchargeTimer = 0;
@@ -1719,6 +1729,9 @@ class Game {
       if ((stats.damageMitigation || 0) > 0) {
           mitigated *= (1 - Math.min(0.52, stats.damageMitigation));
       }
+      if (mitigated > 0) {
+          this._tookDamageThisTick = true;
+      }
 
       const preShield = this.player.energyShield || 0;
       let dmg = mitigated;
@@ -1763,6 +1776,9 @@ class Game {
       
       const shieldBroken = preShield > 0 && (this.player.energyShield || 0) <= 0;
       if (shieldBroken || dmg > 0) {
+          this.grazeStreak = 0;
+          this.grazeStreakTimer = 0;
+          this.grazeFlowTimer = 0;
           if (shieldBroken && typeof NeonAudio !== 'undefined' && NeonAudio && typeof NeonAudio.playPlayerShieldBreak === 'function') {
               NeonAudio.playPlayerShieldBreak();
           }
@@ -2102,6 +2118,24 @@ class Game {
     }
     this.runTime += dt;
     this.shattersThisFrame = 0;
+    this._tookDamageThisTick = false;
+    if (this.grazeFlowTimer > 0) this.grazeFlowTimer = Math.max(0, this.grazeFlowTimer - dt);
+    if (this._grazeShieldTrimCd > 0) this._grazeShieldTrimCd = Math.max(0, this._grazeShieldTrimCd - dt);
+    if (this.grazeStreakTimer > 0) {
+      this.grazeStreakTimer = Math.max(0, this.grazeStreakTimer - dt);
+      if (this.grazeStreakTimer <= 0) this.grazeStreak = 0;
+    }
+    if (this._grazeArcs) {
+      for (let gi = 0; gi < this._grazeArcs.length; gi++) {
+        const arc = this._grazeArcs[gi];
+        if (!arc || !arc.active) continue;
+        arc.timer -= dt;
+        if (arc.timer <= 0) {
+          arc.timer = 0;
+          arc.active = false;
+        }
+      }
+    }
     const stats = this.statManager.getCurrentStats();
 
     if (this.overchargeTimer > 0) this.overchargeTimer = Math.max(0, this.overchargeTimer - dt);
@@ -2315,6 +2349,7 @@ class Game {
       * (1 + streakSpd)
       * (this.overchargeTimer > 0 ? 1.28 : 1.0)
       * (this.evasiveBurstTimer > 0 ? 1.30 : 1.0)
+      * (this.grazeFlowTimer > 0 ? 1.12 : 1.0)
       * (this.playerInCryo ? 1.28 : 1.0)
       * (this.playerOnBoost ? (this.playerBoostMult || 1.55) : 1.0)
       * (this.harmonicBlessingTimer > 0 ? 1.20 : 1.0)
@@ -2824,6 +2859,7 @@ class Game {
             e._chargeTelegraphProg = 0;
             e._chargeLockAngle = null;
             e._novaTelegraphProg = 0;
+            e._isDashing = false;
             e._bossDash = null;
             e._activeDashMeta = null;
             e._bossLockHeading = 0;
@@ -5849,6 +5885,7 @@ class Game {
         boss.y = tg.ty;
         boss.kbX = 0;
         boss.kbY = 0;
+        boss._isDashing = false;
         boss._bossDash = null;
         boss._activeDashMeta = null;
         boss._bossLockHeading = 0;
@@ -5969,6 +6006,7 @@ class Game {
 
     const haltDur = Math.max(0.35, Math.min(0.45, Number(spec.haltDur) || 0.38));
     boss._phaseShiftTimer = Math.max(boss._phaseShiftTimer || 0, haltDur);
+    boss._isDashing = false;
     boss._bossDash = null;
     boss._activeDashMeta = null;
     boss._bossLockHeading = 0;
@@ -6172,6 +6210,7 @@ class Game {
         this.world.resolveCircleChasms(e, false);
       }
       if (slammedWall) {
+        e._isDashing = false;
         e._bossDash = null;
         e._activeDashMeta = null;
         e._bossLockHeading = 0;
@@ -6210,6 +6249,7 @@ class Game {
           this._emitCounterplayShockwave(e, 155, 0.36);
           this._playAudio('playCounterplayCue', 'expose_dodge');
         }
+        e._isDashing = false;
         e._bossDash = null;
         e._activeDashMeta = null;
         e._bossLockHeading = 0;
@@ -6229,6 +6269,7 @@ class Game {
         this._emitCounterplayShockwave(e, 155, 0.36);
         this._playAudio('playCounterplayCue', 'expose_dodge');
       }
+      e._isDashing = false;
       e._activeDashMeta = null;
       e._bossLockHeading = 0;
     }
@@ -7411,6 +7452,8 @@ class Game {
       }
     }
 
+    this._checkSignalGraze(stats, bp);
+
     // XP Pickups & Magnetism Vacuum
     const currentPickupRange = this.vacuumTimer > 0 ? 5000 : stats.pickupRange;
     if (this.vacuumTimer > 0) this.vacuumTimer -= dt;
@@ -7459,6 +7502,169 @@ class Game {
         for (let i = 0; i < 15; i++) this._pushParticle(orb.x, orb.y, '#c424ff', false);
       }
     }
+  }
+
+  /**
+   * Detects closest-approach near-misses against direct enemy projectiles and dashing enemies.
+   */
+  _checkSignalGraze(stats, bp) {
+    if (
+      !this.player ||
+      this.player.hp <= 0 ||
+      this.gameOver ||
+      this.bossPrelude ||
+      this.phasingTimer > 0 ||
+      this.postReviveTimer > 0 ||
+      this._tookDamageThisTick
+    ) {
+      return;
+    }
+    if (!this.isDescentMode && this.currentSectorId === 'void' && !this.activeBossEncounter) {
+      return;
+    }
+
+    const pRadius = this.player.radius || 15;
+    if (this.enemyProjectiles) {
+      for (let gi = 0; gi < this.enemyProjectiles.length; gi++) {
+        const ep = this.enemyProjectiles[gi];
+        if (!ep || ep.markedForDeletion || ep.isLobbed || ep._grazed) continue;
+        const vx = Number.isFinite(ep.vx) ? ep.vx : 0;
+        const vy = Number.isFinite(ep.vy) ? ep.vy : 0;
+        const speedSq = vx * vx + vy * vy;
+        if (speedSq <= 1) continue;
+        const dx = ep.x - this.player.x;
+        const dy = ep.y - this.player.y;
+        const dist = Math.hypot(dx, dy);
+        const threatRadius = Number.isFinite(ep.radius) ? ep.radius : 5;
+        const hitRadius = pRadius + threatRadius;
+        if (dist > hitRadius && dist <= hitRadius + 28 && (dx * vx + dy * vy) >= 0) {
+          ep._grazed = true;
+          this._triggerSignalGraze(ep, Math.atan2(dy, dx), ep.color, vx, vy);
+        }
+      }
+    }
+
+    const grazeList = bp
+      ? bp.queryRadiusInto(this.player.x, this.player.y, pRadius + 28, this._broadphaseEntityScratch, true)
+      : this.enemies;
+    if (grazeList) {
+      for (let gi = 0; gi < grazeList.length; gi++) {
+        const e = grazeList[gi];
+        if (!e || e.markedForDeletion || e.retreatingForBoss || e._sectorSuspended || (e._spawnWarmupTimer || 0) > 0) continue;
+        const isBossDashing = Boolean(e._bossDash && e._bossDash.timer > 0);
+        if (e.isBoss && !isBossDashing) continue;
+        if (!e._isDashing && !isBossDashing) continue;
+        if (isBossDashing && e._bossDash.hitPlayer) continue;
+        if ((this.runTime - (e._lastGrazeAt ?? -999)) < 0.45) continue;
+
+        const vx = (isBossDashing && Number.isFinite(e._bossDash.vx)) ? e._bossDash.vx : (Number.isFinite(e.vx) ? e.vx : 0);
+        const vy = (isBossDashing && Number.isFinite(e._bossDash.vy)) ? e._bossDash.vy : (Number.isFinite(e.vy) ? e.vy : 0);
+        const speedSq = vx * vx + vy * vy;
+        if (speedSq <= 1) continue;
+
+        const dx = e.x - this.player.x;
+        const dy = e.y - this.player.y;
+        const dist = Math.hypot(dx, dy);
+        const threatRadius = Number.isFinite(e.radius) ? e.radius : 14;
+        const hitRadius = pRadius + threatRadius;
+        if (isBossDashing && dist <= hitRadius + 8) continue;
+        if (dist > hitRadius && dist <= hitRadius + 28 && (dx * vx + dy * vy) >= 0) {
+          e._lastGrazeAt = this.runTime;
+          this._triggerSignalGraze(e, Math.atan2(dy, dx), e.baseColor || e.color, vx, vy);
+        }
+      }
+    }
+  }
+
+  /**
+   * Grants slipstream momentum, shield recharge trim, pooled tangent arc VFX, and harmonic audio cue.
+   */
+  _triggerSignalGraze(threat, angle, color, vx, vy) {
+    if (!this.player) return;
+    this.grazeCount = (this.grazeCount || 0) + 1;
+    this.grazeStreak = Math.min(6, (this.grazeStreak || 0) + 1);
+    this.grazeStreakTimer = 2.2;
+    this.grazeFlowTimer = 0.55;
+
+    if (this.player.shieldRechargeTimer > 0 && (this._grazeShieldTrimCd || 0) <= 0) {
+      this.player.shieldRechargeTimer = Math.max(0, this.player.shieldRechargeTimer - 0.28);
+      this._grazeShieldTrimCd = 0.35;
+    }
+
+    const arcColor = this.grazeStreak >= 3 ? '#ffd700' : '#00ffff';
+    const safeAngle = Number.isFinite(angle) ? angle : 0;
+    if (Array.isArray(this._grazeArcs) && this._grazeArcs.length > 0) {
+      const idx = (this._grazeArcCursor || 0) & 7;
+      this._grazeArcCursor = (idx + 1) & 7;
+      const slot = this._grazeArcs[idx];
+      if (slot) {
+        slot.active = true;
+        slot.x = this.player.x;
+        slot.y = this.player.y;
+        slot.angle = safeAngle;
+        slot.color = arcColor;
+        slot.timer = 0.24;
+        slot.maxTimer = 0.24;
+        slot.tier = this.grazeStreak;
+      }
+    }
+
+    const pRadius = this.player.radius || 15;
+    const edgeX = this.player.x + Math.cos(safeAngle) * (pRadius + 2);
+    const edgeY = this.player.y + Math.sin(safeAngle) * (pRadius + 2);
+    const speed = Math.hypot(vx || 0, vy || 0);
+    const ux = speed > 1e-6 ? vx / speed : -Math.sin(safeAngle);
+    const uy = speed > 1e-6 ? vy / speed : Math.cos(safeAngle);
+    const sparkColor = (typeof color === 'string' && color) ? color : arcColor;
+    this._pushParticle(edgeX, edgeY, arcColor, false, {
+      vx: ux * 145,
+      vy: uy * 145,
+      radius: 2.2,
+      life: 0.22
+    });
+    this._pushParticle(edgeX, edgeY, sparkColor, false, {
+      vx: ux * 115 + Math.cos(safeAngle) * 55,
+      vy: uy * 115 + Math.sin(safeAngle) * 55,
+      radius: 2.2,
+      life: 0.22
+    });
+
+    this._playAudio('playGrazeCue', this.grazeStreak);
+  }
+
+  /**
+   * Renders active pre-allocated graze vector arcs around the player core with zero shadowBlur.
+   */
+  _drawGrazeArcs(ctx) {
+    if (!ctx || !this.player || !Array.isArray(this._grazeArcs) || this._grazeArcs.length === 0) return;
+    let hasActive = false;
+    for (let i = 0; i < this._grazeArcs.length; i++) {
+      const arc = this._grazeArcs[i];
+      if (arc && arc.active && arc.timer > 0) {
+        hasActive = true;
+        break;
+      }
+    }
+    if (!hasActive) return;
+
+    const r = (this.player.radius || 15) + 10;
+    ctx.save();
+    for (let i = 0; i < this._grazeArcs.length; i++) {
+      const arc = this._grazeArcs[i];
+      if (!arc || !arc.active || arc.timer <= 0) continue;
+      const maxT = arc.maxTimer > 0 ? arc.maxTimer : 0.24;
+      const frac = Math.max(0, Math.min(1, arc.timer / maxT));
+      const tier = Math.max(1, Math.min(6, Number(arc.tier) || 1));
+      const halfSpan = 0.42 + tier * 0.05;
+      const ang = Number.isFinite(arc.angle) ? arc.angle : 0;
+      ctx.globalAlpha = 0.88 * frac;
+      ctx.strokeStyle = arc.color || '#00ffff';
+      ctx.lineWidth = tier >= 3 ? 2.6 : 2.0;
+      ctx.beginPath();
+      ctx.arc(this.player.x, this.player.y, r, ang - halfSpan, ang + halfSpan);
+      ctx.stroke();
+    }
+    ctx.restore();
   }
 
   draw() {
@@ -8800,6 +9006,7 @@ class Game {
 
     this.player.draw(ctx);
     ctx.globalAlpha = 1.0;
+    this._drawGrazeArcs(ctx);
 
     if (this.floatingTexts) {
       for (let i = 0; i < this.floatingTexts.length; i++) {

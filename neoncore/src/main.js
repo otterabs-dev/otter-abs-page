@@ -650,6 +650,7 @@ const NeonAudio = {
   _lastTelegraphTime: -10000,
   _lastShieldBreakTime: -10000,
   _lastWarpTickTime: -10000,
+  _lastGrazeCueTime: -10000,
   _procLastTimes: null,
   _cueLastTimes: null,
 
@@ -1354,6 +1355,21 @@ const NeonAudio = {
     this._tone(base * deg5, base * 2.0, 0.24, 'triangle', 0.13, 0.085, 'priority', 0);
     this._noiseBurst(profile.filterType, Math.max(120, profile.cutoffHz * 0.8), Math.max(240, profile.cutoffHz * 1.55), 2.4, 0.16, 0.075, 'priority', 0.03);
     this.haptic('medium');
+  },
+
+  playGrazeCue(streak = 1) {
+    if (this._isMuted() || !this._hasCombatHeadroom()) return;
+    const now = this._nowMs();
+    const last = Number.isFinite(this._lastGrazeCueTime) ? this._lastGrazeCueTime : -10000;
+    if (now - last < 105) return;
+    this._lastGrazeCueTime = now;
+
+    const profile = this._getBiomeProfile();
+    const scale = Array.isArray(profile.scale) && profile.scale.length >= 5 ? profile.scale : this.BIOME_AUDIO_PROFILES.void.scale;
+    const clampedStreak = Math.max(1, Math.min(5, Math.floor(Number(streak) || 1)));
+    const ratio = scale[clampedStreak - 1] || 1;
+    const fStart = Math.max(120, this._normalizeCueRoot(profile.rootHz) * ratio * 1.5);
+    this._tone(fStart, fStart * 1.06, 0.045, clampedStreak >= 3 ? 'triangle' : 'sine', 0.075 + clampedStreak * 0.008, 0, 'combat', 0);
   }
 };
 

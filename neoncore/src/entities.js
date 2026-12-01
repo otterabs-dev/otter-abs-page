@@ -315,6 +315,8 @@ class Enemy extends Entity {
     this.parentBoss = null;
     this.exposedTimer = 0;
     this.biomeElement = null;
+    this.homeSectorId = null;
+    this._resumeAggroOnReturn = false;
     this.resistShredTimer = 0;
     this.resistShredAmount = 0;
     this.holyMarkedTimer = 0;
@@ -424,13 +426,36 @@ class Enemy extends Entity {
 
   triggerAggro(activeGame, chain = true) {
     if (this.aggroed) return;
+    const checkWorld = Boolean(activeGame && !activeGame.isDescentMode && activeGame.world && activeGame.player);
+    let playerSec = null;
+    if (checkWorld) {
+      playerSec = activeGame.world.getSectorAt(activeGame.player.x, activeGame.player.y);
+      if (this.homeSectorId && this.homeSectorId !== 'void' && playerSec && playerSec.id !== this.homeSectorId) {
+        return;
+      }
+      if (!this.isBoss && !this.isBossRetinue && typeof activeGame.world.crossesSectorDivider === 'function') {
+        if (activeGame.world.crossesSectorDivider(this.x, this.y, activeGame.player.x, activeGame.player.y)) {
+          return;
+        }
+      }
+    }
     this.aggroed = true;
     this.aggroAlertTimer = 0.85;
     if (chain && activeGame && activeGame.enemies) {
+      const canCheckDivider = Boolean(checkWorld && typeof activeGame.world.crossesSectorDivider === 'function');
       for (const oe of activeGame.enemies) {
         if (!oe || oe === this || oe.markedForDeletion || oe.aggroed) continue;
+        if (checkWorld && oe.homeSectorId && oe.homeSectorId !== 'void' && playerSec && playerSec.id !== oe.homeSectorId) {
+          continue;
+        }
+        if (checkWorld && this.homeSectorId && this.homeSectorId !== 'void' && oe.homeSectorId && oe.homeSectorId !== 'void' && oe.homeSectorId !== this.homeSectorId) {
+          continue;
+        }
         const d = Math.hypot(oe.x - this.x, oe.y - this.y);
         if ((this.packId > 0 && oe.packId === this.packId && d <= 520) || d <= 260) {
+          if (canCheckDivider && activeGame.world.crossesSectorDivider(this.x, this.y, oe.x, oe.y)) {
+            continue;
+          }
           oe.triggerAggro(activeGame, false);
         }
       }
@@ -453,6 +478,23 @@ class Enemy extends Entity {
     if (activeGame && activeGame.activeBossArena && typeof activeGame._resolveActiveBossArenaBoundary === 'function') {
       activeGame._resolveActiveBossArenaBoundary(tmp, Boolean(this.isBoss));
     }
+    if (activeGame && !activeGame.isDescentMode && activeGame.world && this.homeSectorId && this.homeSectorId !== 'void') {
+      const w = activeGame.world;
+      const blinkSec = w.getSectorAt(tmp.x, tmp.y);
+      const crosses = typeof w.crossesSectorDivider === 'function' && w.crossesSectorDivider(this.x, this.y, tmp.x, tmp.y);
+      if (!blinkSec || blinkSec.id !== this.homeSectorId || crosses) {
+        if (typeof w.clampPointToSector === 'function') {
+          const clamped = w.clampPointToSector(tmp.x, tmp.y, this.homeSectorId, this.x, this.y, Math.max(24, this.radius + 8));
+          tmp.x = clamped.x;
+          tmp.y = clamped.y;
+        }
+        const postSec = w.getSectorAt(tmp.x, tmp.y);
+        const stillCrosses = typeof w.crossesSectorDivider === 'function' && w.crossesSectorDivider(this.x, this.y, tmp.x, tmp.y);
+        if (!postSec || postSec.id !== this.homeSectorId || stillCrosses) {
+          return;
+        }
+      }
+    }
     this._pendingBlink = {
       tx: tmp.x,
       ty: tmp.y,
@@ -465,6 +507,17 @@ class Enemy extends Entity {
 
   _updatePendingBlink(dt, activeGame) {
     if (!this._pendingBlink) return;
+    const checkWorldBiome = Boolean(activeGame && !activeGame.isDescentMode && activeGame.world && activeGame.player);
+    let playerSec = null;
+    if (checkWorldBiome) {
+      playerSec = (activeGame._framePlayerSec && activeGame._framePlayerSecX === activeGame.player.x && activeGame._framePlayerSecY === activeGame.player.y)
+        ? activeGame._framePlayerSec
+        : activeGame.world.getSectorAt(activeGame.player.x, activeGame.player.y);
+      if (this.homeSectorId && this.homeSectorId !== 'void' && playerSec && playerSec.id !== this.homeSectorId) {
+        this._pendingBlink = null;
+        return;
+      }
+    }
     if (this.retreatingForBoss || !this.aggroed || this.status.frozen > 0 || this.status.petrified > 0) {
       this._pendingBlink = null;
       return;
@@ -496,25 +549,30 @@ class Enemy extends Entity {
       }
     }
     if (this.type === 'wraith' && activeGame && activeGame.player && activeGame.enemyProjectiles && typeof EnemyProjectile !== 'undefined') {
-      const dxP = activeGame.player.x - this.x;
-      const dyP = activeGame.player.y - this.y;
-      const distP = Math.hypot(dxP, dyP);
-      if (distP > 1 && distP < 480) {
-        const bSpd = 380;
-        const ep = new EnemyProjectile(
-          this.x,
-          this.y,
-          (dxP / distP) * bSpd,
-          (dyP / distP) * bSpd,
-          this.damage * 1.45 * (this.buffs && this.buffs.damageTimer > 0 ? 1.25 : 1),
-          false,
-          0,
-          0,
-          6.5,
-          '#aa88ff'
-        );
-        ep.biomeInfusion = this.biomeInfusion;
-        activeGame.enemyProjectiles.push(ep);
+      const sameSector = !(checkWorldBiome && this.homeSectorId && this.homeSectorId !== 'void' && playerSec && playerSec.id !== this.homeSectorId);
+      const clearOfDivider = !(checkWorldBiome && typeof activeGame.world.crossesSectorDivider === 'function' && activeGame.world.crossesSectorDivider(this.x, this.y, activeGame.player.x, activeGame.player.y));
+      if (sameSector && clearOfDivider) {
+        const dxP = activeGame.player.x - this.x;
+        const dyP = activeGame.player.y - this.y;
+        const distP = Math.hypot(dxP, dyP);
+        if (distP > 1 && distP < 480) {
+          const bSpd = 380;
+          const ep = new EnemyProjectile(
+            this.x,
+            this.y,
+            (dxP / distP) * bSpd,
+            (dyP / distP) * bSpd,
+            this.damage * 1.45 * (this.buffs && this.buffs.damageTimer > 0 ? 1.25 : 1),
+            false,
+            0,
+            0,
+            6.5,
+            '#aa88ff'
+          );
+          ep.biomeInfusion = this.biomeInfusion;
+          ep.sourceSectorId = this.homeSectorId || (checkWorldBiome ? (activeGame.world.getSectorAt(this.x, this.y)?.id || null) : null);
+          activeGame.enemyProjectiles.push(ep);
+        }
       }
     }
   }
@@ -661,7 +719,11 @@ class Enemy extends Entity {
       if (this.retreatTimer <= 0) {
         this.markedForDeletion = true;
         if (activeGame && this.cellKey && activeGame.populatedCells) {
-          activeGame.populatedCells.delete(this.cellKey);
+          if (typeof activeGame._releasePopulatedCellIfEmpty === 'function') {
+            activeGame._releasePopulatedCellIfEmpty(this.cellKey);
+          } else {
+            activeGame.populatedCells.delete(this.cellKey);
+          }
         }
       }
       return;
@@ -675,6 +737,16 @@ class Enemy extends Entity {
       }
     }
     const isWarmingUp = this._spawnWarmupTimer > 0;
+
+    const checkWorldBiome = Boolean(activeGame && !activeGame.isDescentMode && activeGame.world);
+    const targetSec = checkWorldBiome
+      ? ((activeGame._framePlayerSec && activeGame._framePlayerSecX === playerX && activeGame._framePlayerSecY === playerY)
+          ? activeGame._framePlayerSec
+          : activeGame.world.getSectorAt(playerX, playerY))
+      : null;
+    const hasNativeBiome = Boolean(this.homeSectorId && this.homeSectorId !== 'void');
+    const isCrossSectorTarget = Boolean(hasNativeBiome && targetSec && targetSec.id !== this.homeSectorId);
+    const hasDividerApi = Boolean(checkWorldBiome && typeof activeGame.world.crossesSectorDivider === 'function');
 
     if (isWarmingUp) {
       this.vx = 0;
@@ -710,8 +782,16 @@ class Enemy extends Entity {
     }
 
     const rawPlayerDist = Math.hypot(playerX - this.x, playerY - this.y);
-    if (!this.aggroed && rawPlayerDist <= (this.aggroRadius || 430)) {
-      this.triggerAggro(activeGame, true);
+    if (!this.aggroed && !isCrossSectorTarget && rawPlayerDist <= (this.aggroRadius || 430)) {
+      const blockedByDivider = Boolean(
+        hasDividerApi &&
+        !this.isBoss &&
+        !this.isBossRetinue &&
+        activeGame.world.crossesSectorDivider(this.x, this.y, playerX, playerY)
+      );
+      if (!blockedByDivider) {
+        this.triggerAggro(activeGame, true);
+      }
     }
 
     if (!this.aggroed) {
@@ -1122,12 +1202,14 @@ class Enemy extends Entity {
                 }
             } else if (this.type === 'wraith') {
                 this.teleportCooldown -= dt;
-                if (this.teleportCooldown <= 0 && playerDist > 140 && !this._pendingBlink) {
-                    // Queue 0.40s arrival rift around player before warping
-                    const tAngle = Math.random() * Math.PI * 2;
-                    const tDist = 140 + Math.random() * 80;
-                    this._queueBlink(playerX + Math.cos(tAngle) * tDist, playerY + Math.sin(tAngle) * tDist, '#aaaaff', activeGame);
-                    this.teleportCooldown = 2.8 + Math.random() * 2.2;
+                if (this.teleportCooldown <= 0 && !isCrossSectorTarget && playerDist > 140 && !this._pendingBlink) {
+                    if (!hasDividerApi || !activeGame.world.crossesSectorDivider(this.x, this.y, playerX, playerY)) {
+                        // Queue 0.40s arrival rift around player before warping
+                        const tAngle = Math.random() * Math.PI * 2;
+                        const tDist = 140 + Math.random() * 80;
+                        this._queueBlink(playerX + Math.cos(tAngle) * tDist, playerY + Math.sin(tAngle) * tDist, '#aaaaff', activeGame);
+                        this.teleportCooldown = 2.8 + Math.random() * 2.2;
+                    }
                 }
             }
         }
@@ -1241,7 +1323,12 @@ class Enemy extends Entity {
 
     // Interactions from behaviors that spawn things
     if (currentSpeed > 0 && this.status.frozen <= 0) {
-        if (this.type === 'kamikaze') {
+        const canEngageSameSector = !isCrossSectorTarget && (
+            !hasDividerApi ||
+            (this.type !== 'kamikaze' && this.type !== 'ranger' && this.type !== 'artillery' && this.type !== 'sentinel' && this.type !== 'commander' && this._burstRemaining <= 0 && !(this.eliteModifiers && this.eliteModifiers.length > 0)) ||
+            !activeGame.world.crossesSectorDivider(this.x, this.y, playerX, playerY)
+        );
+        if (this.type === 'kamikaze' && canEngageSameSector) {
             const armDist = this.radius + pRadius + 20;
             if (playerDist < armDist && activeGame) {
                 this._fuseWarningFrac = 0;
@@ -1267,7 +1354,7 @@ class Enemy extends Entity {
         }
 
         // Staggered burst follow-up shots (e.g., Ranger 3-round pulse burst)
-        if (!this.isBoss && activeGame && this.status.petrified <= 0 && this.aggroed && !this.retreatingForBoss && this._burstRemaining > 0) {
+        if (!this.isBoss && activeGame && this.status.petrified <= 0 && this.aggroed && !this.retreatingForBoss && canEngageSameSector && this._burstRemaining > 0) {
             this._burstTimer -= dt;
             if (this._burstTimer <= 0) {
                 const spread = this._burstRemaining === 2 ? 0.045 : -0.045;
@@ -1285,21 +1372,24 @@ class Enemy extends Entity {
                     '#ffee44'
                 );
                 ep.biomeInfusion = this.biomeInfusion;
+                ep.sourceSectorId = this.homeSectorId || (checkWorldBiome ? (activeGame.world.getSectorAt(this.x, this.y)?.id || null) : null);
                 activeGame.enemyProjectiles.push(ep);
                 this._burstRemaining--;
                 this._burstTimer = 0.13;
             }
-        } else if (this.status.petrified > 0 || !this.aggroed || this.retreatingForBoss) {
+        } else if (this.status.petrified > 0 || !this.aggroed || this.retreatingForBoss || !canEngageSameSector) {
             this._burstRemaining = 0;
         }
         
         // Firing logic
         this.fireTimer -= dt;
         if (!this.isBoss && activeGame && this.status.petrified <= 0) {
-            const canFireThisType = (this.type === 'ranger')
-                || (this.type === 'artillery')
+            const enforceBiomeRangeCap = hasNativeBiome;
+            const inRangeForType = (this.type === 'ranger' && (!enforceBiomeRangeCap || playerDist <= 780))
+                || (this.type === 'artillery' && (!enforceBiomeRangeCap || playerDist <= 820))
                 || (this.type === 'sentinel' && playerDist < 480)
                 || (this.type === 'commander' && playerDist < 620);
+            const canFireThisType = inRangeForType && canEngageSameSector;
 
             if (!canFireThisType) {
                 this._resetFireTelegraph();
@@ -1351,6 +1441,7 @@ class Enemy extends Entity {
                     const fireDirX = Math.cos(finalAngle);
                     const fireDirY = Math.sin(finalAngle);
                     const dmgBuff = this.buffs.damageTimer > 0 ? 1.25 : 1;
+                    const projSourceSectorId = this.homeSectorId || (checkWorldBiome ? (activeGame.world.getSectorAt(this.x, this.y)?.id || null) : null);
 
                     if (this.type === 'ranger') {
                         const ep = new EnemyProjectile(
@@ -1366,6 +1457,7 @@ class Enemy extends Entity {
                             '#ffee44'
                         );
                         ep.biomeInfusion = this.biomeInfusion;
+                        ep.sourceSectorId = projSourceSectorId;
                         activeGame.enemyProjectiles.push(ep);
                         this._burstRemaining = 2;
                         this._burstTimer = 0.13;
@@ -1389,6 +1481,7 @@ class Enemy extends Entity {
                                 '#ff5577'
                             );
                             ep.biomeInfusion = this.biomeInfusion;
+                            ep.sourceSectorId = projSourceSectorId;
                             activeGame.enemyProjectiles.push(ep);
                         }
                         this.fireTimer = 2.3;
@@ -1408,6 +1501,7 @@ class Enemy extends Entity {
                             '#ff7722'
                         );
                         ep.biomeInfusion = this.biomeInfusion;
+                        ep.sourceSectorId = projSourceSectorId;
                         activeGame.enemyProjectiles.push(ep);
                         this.fireTimer = 2.3;
                     } else if (this.type === 'commander') {
@@ -1425,6 +1519,7 @@ class Enemy extends Entity {
                             1600
                         );
                         ep.biomeInfusion = this.biomeInfusion;
+                        ep.sourceSectorId = projSourceSectorId;
                         activeGame.enemyProjectiles.push(ep);
                         this.fireTimer = 2.6;
                     }
@@ -1439,10 +1534,11 @@ class Enemy extends Entity {
         
         // Summoning logic
         this.spawnTimer -= dt;
-        if (!this.isBoss && this.spawnTimer <= 0 && this.type === 'hive' && activeGame && activeGame.enemies.length < 150) {
+        if (!this.isBoss && !isCrossSectorTarget && this.spawnTimer <= 0 && this.type === 'hive' && activeGame && activeGame.enemies.length < 150) {
             for(let i=0; i<2; i++) {
                 const zg = new Enemy(this.x + (Math.random()-0.5)*50, this.y + (Math.random()-0.5)*50, Math.max(10, this.maxHp * 0.05), Math.max(95, this.baseSpeed * 3), false, false, 'zergling');
                 zg.damage = Math.max(zg.damage, this.damage * 0.35);
+                zg.homeSectorId = this.homeSectorId || null;
                 activeGame.enemies.push(zg);
             }
             this.spawnTimer = 5.8;
@@ -1466,12 +1562,12 @@ class Enemy extends Entity {
     }
 
     // Biome Elemental Infusion periodic abilities (Phase II+ Cross-Biome Leakage)
-    if (this.biomeInfusion && this.aggroed && this.status.frozen <= 0 && this.status.petrified <= 0) {
+    if (this.biomeInfusion && this.aggroed && !isCrossSectorTarget && this.status.frozen <= 0 && this.status.petrified <= 0) {
         if (this.biomeInfusion === 'storm') {
             this._infusionSurgeTimer -= dt;
             if (this._infusionSurgeTimer <= 0) {
                 this._infusionSurgeTimer = 4.5;
-                if (playerDist > 110 && mode === 'HUNT') {
+                if (playerDist > 110 && mode === 'HUNT' && (!hasDividerApi || !activeGame.world.crossesSectorDivider(this.x, this.y, playerX, playerY))) {
                     const stepD = Math.min(75, playerDist - 65);
                     const sAng = Math.atan2(playerY - this.y, playerX - this.x);
                     this.x += Math.cos(sAng) * stepD;
@@ -1489,6 +1585,7 @@ class Enemy extends Entity {
                 let bestDeficit = 0;
                 for (const oe of activeGame.enemies) {
                     if (!oe || oe === this || oe.markedForDeletion || oe.retreatingForBoss || oe.hp >= oe.maxHp) continue;
+                    if (hasNativeBiome && oe.homeSectorId && oe.homeSectorId !== 'void' && oe.homeSectorId !== this.homeSectorId) continue;
                     if (Math.hypot(oe.x - this.x, oe.y - this.y) <= 220) {
                         const def = oe.maxHp - oe.hp;
                         if (def > bestDeficit) {
@@ -1508,8 +1605,9 @@ class Enemy extends Entity {
     }
 
     // Elite Modifier behaviors (only when aggroed and not frozen/petrified)
-    if (this.eliteModifiers && this.eliteModifiers.length > 0 && this.aggroed && this.status.frozen <= 0 && this.status.petrified <= 0) {
-        if (this.eliteModifiers.includes('thermal_nova')) {
+    if (this.eliteModifiers && this.eliteModifiers.length > 0 && this.aggroed && !isCrossSectorTarget && this.status.frozen <= 0 && this.status.petrified <= 0) {
+        const eliteCanReachPlayer = !hasDividerApi || !activeGame.world.crossesSectorDivider(this.x, this.y, playerX, playerY);
+        if (this.eliteModifiers.includes('thermal_nova') && eliteCanReachPlayer) {
             this._novaTimer -= dt;
             if (this._novaTimer <= 0) {
                 this._novaTimer = 4.0;
@@ -1529,7 +1627,7 @@ class Enemy extends Entity {
                 this._novaTelegraphProg = 0;
             }
         }
-        if (this.eliteModifiers.includes('phase_blink')) {
+        if (this.eliteModifiers.includes('phase_blink') && eliteCanReachPlayer) {
             this._blinkTimer -= dt;
             if (this._blinkTimer <= 0) {
                 this._blinkTimer = 5.0;
@@ -1540,7 +1638,7 @@ class Enemy extends Entity {
                 }
             }
         }
-        if (this.eliteModifiers.includes('gravity_tether') && activeGame && activeGame.player && playerDist > 20 && playerDist <= 180) {
+        if (this.eliteModifiers.includes('gravity_tether') && eliteCanReachPlayer && activeGame && activeGame.player && playerDist > 20 && playerDist <= 180) {
             const pull = 35 * dt;
             activeGame.player.x += ((this.x - activeGame.player.x) / playerDist) * pull;
             activeGame.player.y += ((this.y - activeGame.player.y) / playerDist) * pull;
@@ -1567,7 +1665,12 @@ class Enemy extends Entity {
     this.kbX *= kbDecay;
     this.kbY *= kbDecay;
 
-    if (!isWarmingUp) this._updatePendingBlink(dt, activeGame);
+    if (isCrossSectorTarget) {
+        this._pendingBlink = null;
+        this._burstRemaining = 0;
+    } else if (!isWarmingUp) {
+        this._updatePendingBlink(dt, activeGame);
+    }
 
     // Boundary check for enemies
     const { minX = 0, minY = 0, w: arenaW, h: arenaH } = getWorldBounds(activeGame ? activeGame.canvas : null);
@@ -2491,8 +2594,27 @@ class EnemyProjectile extends Entity {
         this.maxRange = maxRange;
         this.lifeTime = 0;
         this.distanceTraveled = 0;
+        this.sourceSectorId = null;
+        this._baseRadius = this.radius;
+    }
+    _violatesBiomeBoundary(game, prevX, prevY) {
+        if (!game || game.isDescentMode || !game.world) return false;
+        if (this.sourceSectorId && this.sourceSectorId !== 'void') {
+            const curSec = game.world.getSectorAt(this.x, this.y);
+            if (!curSec || curSec.id !== this.sourceSectorId) return true;
+        }
+        if (typeof game.world.crossesSectorDivider === 'function' && game.world.crossesSectorDivider(prevX, prevY, this.x, this.y)) {
+            return true;
+        }
+        const checkR = this.isLobbed ? (this._baseRadius || 8) : (this.radius || 4);
+        if (typeof game.world.hitsSectorDivider === 'function' && game.world.hitsSectorDivider(this.x, this.y, checkR)) {
+            return true;
+        }
+        return false;
     }
     update(dt, game) {
+        const prevX = this.x;
+        const prevY = this.y;
         this.lifeTime += dt;
         
         if (this.isLobbed) {
@@ -2505,6 +2627,10 @@ class EnemyProjectile extends Entity {
             this.radius = 8 + Math.sin(Math.min(1, this.lifeTime / 1.5) * Math.PI) * 10;
             
             if (dist < 12 || this.lifeTime >= 1.5) {
+                if (this._violatesBiomeBoundary(game, prevX, prevY)) {
+                    this.markedForDeletion = true;
+                    return;
+                }
                 this.markedForDeletion = true;
                 // Heavy artillery blast + corrosive fallout pool
                 if (game && game.enemyExplosions && typeof EnemyExplosion !== 'undefined') {
@@ -2520,6 +2646,11 @@ class EnemyProjectile extends Entity {
         const moveDist = Math.hypot(this.vx * dt, this.vy * dt);
         this.distanceTraveled += moveDist;
         super.update(dt);
+
+        if (this._violatesBiomeBoundary(game, prevX, prevY)) {
+            this.markedForDeletion = true;
+            return;
+        }
 
         const { minX = 0, minY = 0, w: worldW, h: worldH } = getWorldBounds(game ? game.canvas : null);
         const hitWorldWall = game && game.world && !this.isLobbed && game.world.hitWall(this.x, this.y, this.radius);
@@ -3698,6 +3829,23 @@ function closestPointOnWallSegment(px, py, x1, y1, x2, y2) {
     return { x: x1 + t * vx, y: y1 + t * vy };
 }
 
+function _pointToSegDistSq(px, py, x1, y1, x2, y2) {
+    const vx = x2 - x1;
+    const vy = y2 - y1;
+    const lenSq = vx * vx + vy * vy;
+    if (lenSq <= 0) {
+        const dx = px - x1;
+        const dy = py - y1;
+        return dx * dx + dy * dy;
+    }
+    let t = ((px - x1) * vx + (py - y1) * vy) / lenSq;
+    if (t < 0) t = 0;
+    else if (t > 1) t = 1;
+    const dx = px - (x1 + t * vx);
+    const dy = py - (y1 + t * vy);
+    return dx * dx + dy * dy;
+}
+
 class VoidWorld {
     constructor(size = 96000, rngFn = Math.random, options = null) {
         this.size = size;
@@ -3712,6 +3860,7 @@ class VoidWorld {
         this.gridCols = Math.ceil(this.size / this.cellSize);
         this.wallGrid = Array.from({ length: this.gridCols * this.gridCols }, () => []);
         this._queryStamp = 1;
+        this._wallScratch = [];
         this.chasms = [];
         this.chasmGrid = Array.from({ length: this.gridCols * this.gridCols }, () => []);
         this._chasmStamp = 1;
@@ -3834,13 +3983,17 @@ class VoidWorld {
         }
     }
 
-    _getCandidateWalls(minX, minY, maxX, maxY) {
+    _getCandidateWalls(minX, minY, maxX, maxY, out = null) {
         const cMin = Math.max(0, Math.floor(minX / this.cellSize));
         const cMax = Math.min(this.gridCols - 1, Math.floor(maxX / this.cellSize));
         const rMin = Math.max(0, Math.floor(minY / this.cellSize));
         const rMax = Math.min(this.gridCols - 1, Math.floor(maxY / this.cellSize));
         const stamp = ++this._queryStamp;
-        const out = [];
+        if (out) {
+            out.length = 0;
+        } else {
+            out = [];
+        }
         for (let gy = rMin; gy <= rMax; gy++) {
             const rowOffset = gy * this.gridCols;
             for (let gx = cMin; gx <= cMax; gx++) {
@@ -3855,6 +4008,211 @@ class VoidWorld {
             }
         }
         return out;
+    }
+
+    /**
+     * Zero-GC check whether segment (x1,y1)-(x2,y2) crosses or touches any radial sector divider wall.
+     */
+    crossesSectorDivider(x1, y1, x2, y2, pad = 2) {
+        if (this.isDescentMap) return false;
+        if (!Number.isFinite(x1) || !Number.isFinite(y1) || !Number.isFinite(x2) || !Number.isFinite(y2)) {
+            return false;
+        }
+        const segMinX = x1 < x2 ? x1 : x2;
+        const segMaxX = x1 > x2 ? x1 : x2;
+        const segMinY = y1 < y2 ? y1 : y2;
+        const segMaxY = y1 > y2 ? y1 : y2;
+        const queryPad = Math.max(24, pad + 20);
+        const candidates = this._getCandidateWalls(
+            segMinX - queryPad,
+            segMinY - queryPad,
+            segMaxX + queryPad,
+            segMaxY + queryPad,
+            this._wallScratch
+        );
+        const dx1 = x2 - x1;
+        const dy1 = y2 - y1;
+        for (let i = 0; i < candidates.length; i++) {
+            const w = candidates[i];
+            if (!w || !w.isSectorDivider) continue;
+            if (segMaxX + pad < w.minX || segMinX - pad > w.maxX || segMaxY + pad < w.minY || segMinY - pad > w.maxY) {
+                continue;
+            }
+            const wx1 = w.x1;
+            const wy1 = w.y1;
+            const wx2 = w.x2;
+            const wy2 = w.y2;
+            const dx2 = wx2 - wx1;
+            const dy2 = wy2 - wy1;
+            const denom = dx1 * dy2 - dy1 * dx2;
+            if (denom > 1e-9 || denom < -1e-9) {
+                const qpx = wx1 - x1;
+                const qpy = wy1 - y1;
+                const t = (qpx * dy2 - qpy * dx2) / denom;
+                const u = (qpx * dy1 - qpy * dx1) / denom;
+                if (t >= 0 && t <= 1 && u >= 0 && u <= 1) {
+                    return true;
+                }
+            }
+            const thresh = (w.thickness || 18) + pad;
+            const threshSq = thresh * thresh;
+            if (
+                _pointToSegDistSq(x1, y1, wx1, wy1, wx2, wy2) <= threshSq ||
+                _pointToSegDistSq(x2, y2, wx1, wy1, wx2, wy2) <= threshSq ||
+                _pointToSegDistSq(wx1, wy1, x1, y1, x2, y2) <= threshSq ||
+                _pointToSegDistSq(wx2, wy2, x1, y1, x2, y2) <= threshSq
+            ) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Zero-GC check whether circle (x,y,radius) overlaps any radial sector divider wall.
+     */
+    hitsSectorDivider(x, y, radius = 4) {
+        if (this.isDescentMap) return false;
+        if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
+        const r = Number.isFinite(radius) ? Math.max(0, radius) : 4;
+        const queryPad = Math.max(24, r + 20);
+        const candidates = this._getCandidateWalls(
+            x - queryPad,
+            y - queryPad,
+            x + queryPad,
+            y + queryPad,
+            this._wallScratch
+        );
+        for (let i = 0; i < candidates.length; i++) {
+            const w = candidates[i];
+            if (!w || !w.isSectorDivider) continue;
+            if (x + r < w.minX || x - r > w.maxX || y + r < w.minY || y - r > w.maxY) {
+                continue;
+            }
+            const thresh = (w.thickness || 18) + r;
+            if (_pointToSegDistSq(x, y, w.x1, w.y1, w.x2, w.y2) <= thresh * thresh) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Clamps a world spawn point strictly inside targetSectorId outside minCenterDist and divider walls.
+     */
+    clampPointToSector(x, y, targetSectorId, refX = this.center, refY = this.center, clearance = 36, minCenterDist = (this.sanctumRadius || 1300) + 120) {
+        if (this.isDescentMap) {
+            return this.clampPointToDescentOctagon(x, y, Math.max(48, clearance + 16));
+        }
+        if (!targetSectorId || targetSectorId === 'void') {
+            return { x, y };
+        }
+        const secDef = this.sectorDefs.find(s => s.id === targetSectorId);
+        if (!secDef) {
+            return { x, y };
+        }
+        const count = this.sectorDefs.length || 7;
+        const step = (Math.PI * 2) / count;
+        const boundPad = Math.max(120, clearance + 40);
+        const minR = Math.max((this.sanctumRadius || 1300) + 40, Number.isFinite(minCenterDist) ? minCenterDist : (this.sanctumRadius || 1300) + 120);
+        const safeRefX = Number.isFinite(refX) ? refX : this.center;
+        const safeRefY = Number.isFinite(refY) ? refY : this.center;
+        const refSec = this.getSectorAt(safeRefX, safeRefY);
+        const checkRefDivider = Boolean(refSec && (refSec.id === targetSectorId || refSec.id === 'void'));
+        const refInTarget = Boolean(refSec && refSec.id === targetSectorId);
+
+        const isValidPoint = (px, py) => {
+            if (!Number.isFinite(px) || !Number.isFinite(py)) return false;
+            if (px < boundPad || px > this.size - boundPad || py < boundPad || py > this.size - boundPad) return false;
+            if (Math.hypot(px - this.center, py - this.center) < minR) return false;
+            const sec = this.getSectorAt(px, py);
+            if (!sec || sec.id !== targetSectorId) return false;
+            if (this.hitsSectorDivider(px, py, Math.max(16, clearance))) return false;
+            if (checkRefDivider && this.crossesSectorDivider(safeRefX, safeRefY, px, py)) return false;
+            if (!this.isPointClear(px, py, clearance)) return false;
+            return true;
+        };
+
+        const rawX = Number.isFinite(x) ? Math.max(boundPad, Math.min(this.size - boundPad, x)) : safeRefX;
+        const rawY = Number.isFinite(y) ? Math.max(boundPad, Math.min(this.size - boundPad, y)) : safeRefY;
+        const dx = rawX - this.center;
+        const dy = rawY - this.center;
+        let r = Math.hypot(dx, dy);
+        if (r < minR) r = minR;
+        const rawAng = (Math.abs(dx) < 1e-6 && Math.abs(dy) < 1e-6) ? secDef.angle : Math.atan2(dy, dx);
+        let diff = rawAng - secDef.angle;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+
+        const minPerp = Math.max(44, clearance + 28);
+        const angMargin = Math.min(step * 0.42, Math.max(0.035, minPerp / Math.max(1200, r)));
+        const maxHalfSpan = Math.max(0.04, step * 0.5 - angMargin);
+        const clampedDiff = Math.max(-maxHalfSpan, Math.min(maxHalfSpan, diff));
+
+        const candAng = secDef.angle + clampedDiff;
+        const candX = Math.max(boundPad, Math.min(this.size - boundPad, this.center + Math.cos(candAng) * r));
+        const candY = Math.max(boundPad, Math.min(this.size - boundPad, this.center + Math.sin(candAng) * r));
+        if (isValidPoint(candX, candY)) {
+            return { x: candX, y: candY };
+        }
+
+        // Fallback 1: pull from clamped candidate back toward player inside same sector
+        if (refInTarget) {
+            const pullSteps = [0.78, 0.58, 0.38, 0.20, 0.08];
+            for (let i = 0; i < pullSteps.length; i++) {
+                const t = pullSteps[i];
+                const px = safeRefX + (candX - safeRefX) * t;
+                const py = safeRefY + (candY - safeRefY) * t;
+                if (isValidPoint(px, py)) {
+                    return { x: px, y: py };
+                }
+            }
+        }
+
+        // Fallback 2: steer toward sector midline across nearby radii
+        const angleFractions = [0.80, 0.55, 0.30, 0];
+        const radialOffsets = [0, 90, -90, 180, -180];
+        for (let ri = 0; ri < radialOffsets.length; ri++) {
+            const rr = Math.max(minR, r + radialOffsets[ri]);
+            const rrMargin = Math.min(step * 0.42, Math.max(0.035, minPerp / Math.max(1200, rr)));
+            const rrHalfSpan = Math.max(0.04, step * 0.5 - rrMargin);
+            const rrDiff = Math.max(-rrHalfSpan, Math.min(rrHalfSpan, clampedDiff));
+            for (let ai = 0; ai < angleFractions.length; ai++) {
+                const a = secDef.angle + rrDiff * angleFractions[ai];
+                const px = Math.max(boundPad, Math.min(this.size - boundPad, this.center + Math.cos(a) * rr));
+                const py = Math.max(boundPad, Math.min(this.size - boundPad, this.center + Math.sin(a) * rr));
+                if (isValidPoint(px, py)) {
+                    return { x: px, y: py };
+                }
+            }
+        }
+
+        // Fallback 3: local spiral around reference point or sector midline
+        const midR = Math.max(minR + 80, r);
+        const anchorX = refInTarget ? safeRefX : (this.center + Math.cos(secDef.angle) * midR);
+        const anchorY = refInTarget ? safeRefY : (this.center + Math.sin(secDef.angle) * midR);
+        for (let ring = 1; ring <= 6; ring++) {
+            const rad = ring * Math.max(48, clearance * 1.4);
+            for (let k = 0; k < 12; k++) {
+                const a = (k * Math.PI * 2) / 12;
+                const px = Math.max(boundPad, Math.min(this.size - boundPad, anchorX + Math.cos(a) * rad));
+                const py = Math.max(boundPad, Math.min(this.size - boundPad, anchorY + Math.sin(a) * rad));
+                if (isValidPoint(px, py)) {
+                    return { x: px, y: py };
+                }
+            }
+        }
+
+        if (refInTarget) {
+            const rDist = Math.hypot(safeRefX - this.center, safeRefY - this.center);
+            if (rDist >= minR && !this.hitsSectorDivider(safeRefX, safeRefY, Math.max(16, clearance))) {
+                return { x: safeRefX, y: safeRefY };
+            }
+        }
+        return {
+            x: Math.max(boundPad, Math.min(this.size - boundPad, this.center + Math.cos(secDef.angle) * midR)),
+            y: Math.max(boundPad, Math.min(this.size - boundPad, this.center + Math.sin(secDef.angle) * midR))
+        };
     }
 
     getWallsInRect(minX, minY, maxX, maxY) {

@@ -35,6 +35,7 @@ class Game {
   }
 
   resize() {
+    this._pauseMapDirty = true;
     const cw = this.canvas ? (this.canvas.clientWidth || 0) : 0;
     const ch = this.canvas ? (this.canvas.clientHeight || 0) : 0;
     if (cw > 0 && ch > 0) {
@@ -204,6 +205,7 @@ class Game {
     this.safeExtractBonus = 0;
     this.returnPortals = [];
     this.shockwaves = [];
+    this._pauseMapDirty = true;
     this.signalCourier = null;
     this.courierSpawnTimer = 68.0;
     const phaseCfg = this.getActivePhaseConfig();
@@ -298,6 +300,9 @@ class Game {
     this.playerBloodOverdrive = false;
     this.currentSectorRing = 0;
     this._initialCampsPopulated = false;
+    this._framePlayerSec = null;
+    this._framePlayerSecX = 0;
+    this._framePlayerSecY = 0;
     if (this.player) {
       this.player._allowInwardGateReturn = true;
       this.player._inwardGateCrossing = false;
@@ -1128,6 +1133,12 @@ class Game {
 
   triggerCubeAmbush(count = 20, radius = 470) {
     if (!this.player || this.enemies.length >= 175) return 0;
+    const playerSec = (!this.isDescentMode && this.world) ? this.world.getSectorAt(this.player.x, this.player.y) : null;
+    if (!this.isDescentMode && this.world && (!playerSec || !playerSec.id || playerSec.id === 'void')) {
+      return 0;
+    }
+    const activeSecId = (playerSec && playerSec.id && playerSec.id !== 'void') ? playerSec.id : null;
+    const wardSafeR = this.world ? ((this.world.sanctumRadius || 1300) + 120) : 1420;
     const n = Math.max(8, Math.min(count, 180 - this.enemies.length));
     const phaseCfg = this.getActivePhaseConfig();
     const { sec, hpScaling, dmgMult, speedScaling } = this._getZoneScaling(this.player.x, this.player.y, Math.max(1, this.player.level || 1));
@@ -1149,10 +1160,14 @@ class Game {
           ex = pt.x;
           ey = pt.y;
         }
+      } else if (this.world && activeSecId && typeof this.world.clampPointToSector === 'function') {
+        const pt = this.world.clampPointToSector(ex, ey, activeSecId, this.player.x, this.player.y, 36, wardSafeR);
+        ex = pt.x;
+        ey = pt.y;
       } else if (this.world && this.world.size) {
         ex = Math.max(120, Math.min(this.world.size - 120, ex));
         ey = Math.max(120, Math.min(this.world.size - 120, ey));
-        if (Math.hypot(ex - this.world.center, ey - this.world.center) < (this.world.sanctumRadius || 1300) + 120) {
+        if (Math.hypot(ex - this.world.center, ey - this.world.center) < wardSafeR) {
           continue;
         }
       }
@@ -1160,7 +1175,12 @@ class Game {
       const isLeader = i === 0 || (n >= 16 && i === Math.floor(n / 2));
       const en = new Enemy(ex, ey, hpScaling * 0.96, speedScaling * 1.12, false, isLeader, cType);
       en.damage *= dmgMult;
-      if (sec && sec.id && sec.id !== 'void') en.biomeElement = sec.id;
+      if (activeSecId) {
+        en.biomeElement = activeSecId;
+        en.homeSectorId = activeSecId;
+      } else if (sec && sec.id && sec.id !== 'void') {
+        en.biomeElement = sec.id;
+      }
       this.applyPhaseAndModifiersToEnemy(en, isLeader ? Math.max(1, phaseCfg.eliteMods || 0) : 0);
       this.applyPackPaceVariance(en);
       if (sec && sec.id && sec.id !== 'void' && typeof en.applyBiomeInfusion === 'function' && phaseCfg.phase >= 2 && i % 4 === 0) {
@@ -2736,11 +2756,62 @@ class Game {
     this._lodTick = ((this._lodTick || 0) + 1) | 0;
     const lodPx = this.player ? this.player.x : 0;
     const lodPy = this.player ? this.player.y : 0;
+    const checkBiomeIsolation = Boolean(!this.isDescentMode && this.world && this.player);
+    const playerSec = checkBiomeIsolation ? this.world.getSectorAt(this.player.x, this.player.y) : null;
+    const playerSecId = (playerSec && playerSec.id) ? playerSec.id : null;
+    this._framePlayerSec = playerSec;
+    this._framePlayerSecX = lodPx;
+    this._framePlayerSecY = lodPy;
 
     const preEnemyLen = this.enemies.length;
     for (let i = 0; i < preEnemyLen; i++) {
         const e = this.enemies[i];
         if (!e) continue;
+        const isForeignSectorEnemy = Boolean(
+            checkBiomeIsolation &&
+            e.homeSectorId &&
+            e.homeSectorId !== 'void' &&
+            playerSecId &&
+            playerSecId !== e.homeSectorId
+        );
+        if (isForeignSectorEnemy) {
+            if (e.isBoss || e.isBossRetinue || e.isNemesis || e.isCourier || e.poiGuardId) {
+                if (e.aggroed) e._resumeAggroOnReturn = true;
+            }
+            e.aggroed = false;
+            if (typeof e._resetCombatTelegraphs === 'function') e._resetCombatTelegraphs();
+            e._burstRemaining = 0;
+            e._pendingBlink = null;
+            e._chargeTelegraphProg = 0;
+            e._chargeLockAngle = null;
+            e._novaTelegraphProg = 0;
+            e._bossDash = null;
+            e._activeDashMeta = null;
+            e._bossLockHeading = 0;
+            e.vx = 0;
+            e.vy = 0;
+            e._lodSkipThisTick = true;
+            e._sectorSuspended = true;
+            if (
+                playerSecId !== 'void' &&
+                !e.isBoss &&
+                !e.monolithElement &&
+                !e.isBossPylon &&
+                !e.isBossRetinue &&
+                !e.isCourier &&
+                !e.isNemesis &&
+                !e.poiGuardId
+            ) {
+                e.markedForDeletion = true;
+                if (e.cellKey) this._releasePopulatedCellIfEmpty(e.cellKey);
+            }
+            continue;
+        }
+        e._sectorSuspended = false;
+        if (e._resumeAggroOnReturn) {
+            e.aggroed = true;
+            e._resumeAggroOnReturn = false;
+        }
         const isDistantDormant = !e.isBoss
             && !e.isBossPylon
             && e.aggroed === false
@@ -2825,6 +2896,7 @@ class Game {
     for (let i = 0; i < this.enemyProjectiles.length; i++) this.enemyProjectiles[i].update(dt, this);
     for (let i = 0; i < this.enemyExplosions.length; i++) this.enemyExplosions[i].update(dt, this);
     for (let i = 0; i < this.enemyAcidPools.length; i++) this.enemyAcidPools[i].update(dt, this);
+    this._framePlayerSec = null;
     if (this._broadphase) {
         this._broadphase.rebuild(this.enemies);
     }
@@ -3348,12 +3420,14 @@ class Game {
           const dist = Math.hypot(this.player.x - v.x, this.player.y - v.y);
           if (v.isKeystone && !v.wardenSpawned && dist <= 550) {
             v.wardenSpawned = true;
-            const { hpScaling: baseHp, dmgMult, speedScaling } = this._getZoneScaling(v.x, v.y, 10);
+            const { sec: vSec, hpScaling: baseHp, dmgMult, speedScaling } = this._getZoneScaling(v.x, v.y, 10);
+            const vSecId = (vSec && vSec.id && vSec.id !== 'void') ? vSec.id : null;
             const hpScaling = baseHp * 2.0;
             const warden = new Enemy(Math.min(this.worldSize - 60, v.x + 90), v.y, hpScaling, speedScaling * 0.85, false, true, 'sentinel');
             warden.damage *= dmgMult;
             warden.baseColor = v.color;
             warden.color = v.color;
+            if (vSecId) warden.homeSectorId = vSecId;
             this.applyPhaseAndModifiersToEnemy(warden);
             this._applySpawnMaterialize(warden, 0.34);
             this.enemies.push(warden);
@@ -3362,6 +3436,7 @@ class Game {
               twinW.damage *= dmgMult * 0.9;
               twinW.baseColor = v.color;
               twinW.color = v.color;
+              if (vSecId) twinW.homeSectorId = vSecId;
               this.applyPhaseAndModifiersToEnemy(twinW, Math.max(1, phaseCfg.eliteMods || 1));
               this._applySpawnMaterialize(twinW, 0.34);
               this.enemies.push(twinW);
@@ -3444,12 +3519,13 @@ class Game {
           const dist = Math.hypot(this.player.x - rc.x, this.player.y - rc.y);
           if (!rc.wardenSpawned && dist <= 460) {
             rc.wardenSpawned = true;
-            const { hpScaling: baseHp, dmgMult, speedScaling } = this._getZoneScaling(rc.x, rc.y, 1);
+            const { sec: rcSec, hpScaling: baseHp, dmgMult, speedScaling } = this._getZoneScaling(rc.x, rc.y, 1);
             const hpS = Math.max(90, baseHp * 1.6);
             const warden = new Enemy(Math.min(this.worldSize - 80, rc.x + 110), rc.y, hpS, Math.max(85, speedScaling * 0.9), false, true, 'sentinel');
             warden.damage *= dmgMult;
             warden.baseColor = rc.color;
             warden.color = rc.color;
+            if (rcSec && rcSec.id && rcSec.id !== 'void') warden.homeSectorId = rcSec.id;
             this.applyPhaseAndModifiersToEnemy(warden, Math.max(1, phaseCfg.eliteMods || 1));
             this._applySpawnMaterialize(warden, 0.34);
             this.enemies.push(warden);
@@ -3490,7 +3566,8 @@ class Game {
             if (pact.progress >= pact.holdRequired) {
               pact.completedThisRun = true;
               this.activeVolatilePact = { id: pact.id, killsRemaining: 12, failed: false };
-              const { hpScaling: baseHp, dmgMult, speedScaling } = this._getZoneScaling(pact.x, pact.y, 1);
+              const { sec: pactSec, hpScaling: baseHp, dmgMult, speedScaling } = this._getZoneScaling(pact.x, pact.y, 1);
+              const pactSecId = (pactSec && pactSec.id && pactSec.id !== 'void') ? pactSec.id : null;
               const hpS = Math.max(45, baseHp * 1.45);
               for (let k = 0; k < 8; k++) {
                 const a = ((Math.PI * 2) / 8) * k;
@@ -3501,6 +3578,7 @@ class Game {
                   hpS, Math.max(96, speedScaling * 1.08), false, k === 0, eType
                 );
                 en.damage *= dmgMult;
+                if (pactSecId) en.homeSectorId = pactSecId;
                 en.aggroed = true;
                 this.applyPhaseAndModifiersToEnemy(en);
                 this._applySpawnMaterialize(en, 0.34);
@@ -3566,6 +3644,7 @@ class Game {
               const gy = rig.y + Math.sin(a) * 165;
               const guard = new Enemy(gx, gy, hpScaling * 1.18, speedScaling * 1.06, false, k === 0, pool[k % pool.length]);
               guard.damage *= dmgMult;
+              if (sec && sec.id && sec.id !== 'void') guard.homeSectorId = sec.id;
               this.applyPhaseAndModifiersToEnemy(guard);
               guard.aggroed = true;
               guard.poiGuardId = rig.id;
@@ -3618,7 +3697,10 @@ class Game {
               const gt = isWarlord ? (sec?.guardianType || pool[0]) : pool[k % pool.length];
               const guard = new Enemy(gx, gy, hpScaling * (isWarlord ? 1.9 : 1.08), speedScaling * (isWarlord ? 1.02 : 1.08), false, isWarlord, gt);
               guard.damage *= dmgMult * (isWarlord ? 1.18 : 1.02);
-              if (sec && sec.id && sec.id !== 'void') guard.biomeElement = sec.id;
+              if (sec && sec.id && sec.id !== 'void') {
+                guard.biomeElement = sec.id;
+                guard.homeSectorId = sec.id;
+              }
               this.applyPhaseAndModifiersToEnemy(guard, isWarlord ? Math.max(1, phaseCfg.eliteMods || 1) : 0);
               guard.aggroed = true;
               guard.packId = packId;
@@ -3670,7 +3752,8 @@ class Game {
           const dist = Math.hypot(this.player.x - fg.x, this.player.y - fg.y);
           if (!fg.wardenSpawned && dist <= 650) {
             fg.wardenSpawned = true;
-            const { hpScaling, dmgMult, speedScaling } = this._getZoneScaling(fg.x, fg.y, 1);
+            const { sec: fgSec, hpScaling, dmgMult, speedScaling } = this._getZoneScaling(fg.x, fg.y, 1);
+            const fgSecId = (fgSec && fgSec.id && fgSec.id !== 'void') ? fgSec.id : null;
             for (let k = 0; k < 6; k++) {
               const isWarden = k === 0;
               const a = (Math.PI * 2 * k) / 6;
@@ -3678,6 +3761,7 @@ class Game {
               const gy = fg.y + Math.sin(a) * (isWarden ? 115 : 175);
               const en = new Enemy(gx, gy, hpScaling * (isWarden ? 2.15 : 1.08), speedScaling * 1.04, false, isWarden, isWarden ? 'sentinel' : (k % 2 === 0 ? 'rogue' : 'ranger'));
               en.damage *= dmgMult * (isWarden ? 1.15 : 1.0);
+              if (fgSecId) en.homeSectorId = fgSecId;
               this.applyPhaseAndModifiersToEnemy(en, isWarden ? Math.max(1, phaseCfg.eliteMods || 1) : 0);
               en.aggroed = true;
               this._applySpawnMaterialize(en, 0.34);
@@ -3721,13 +3805,15 @@ class Game {
           const dist = Math.hypot(this.player.x - mv.x, this.player.y - mv.y);
           if (!mv.wardenSpawned && dist <= 680) {
             mv.wardenSpawned = true;
-            const { hpScaling, dmgMult, speedScaling } = this._getZoneScaling(mv.x, mv.y, 1);
+            const { sec: mvSec, hpScaling, dmgMult, speedScaling } = this._getZoneScaling(mv.x, mv.y, 1);
+            const mvSecId = (mvSec && mvSec.id && mvSec.id !== 'void') ? mvSec.id : null;
             for (let k = 0; k < 4; k++) {
               const a = (Math.PI * 2 * k) / 4;
               const gx = mv.x + Math.cos(a) * 155;
               const gy = mv.y + Math.sin(a) * 155;
               const en = new Enemy(gx, gy, hpScaling * 2.35, speedScaling * 1.05, false, k < 2, k === 0 ? 'golem' : (k === 1 ? 'commander' : 'sentinel'));
               en.damage *= dmgMult * 1.18;
+              if (mvSecId) en.homeSectorId = mvSecId;
               this.applyPhaseAndModifiersToEnemy(en, k < 2 ? Math.max(1, phaseCfg.eliteMods || 1) : 0);
               en.aggroed = true;
               this._applySpawnMaterialize(en, 0.34);
@@ -3809,13 +3895,15 @@ class Game {
           const dist = Math.hypot(this.player.x - cg.x, this.player.y - cg.y);
           if (!cg.wardensSpawned && dist <= 340) {
             cg.wardensSpawned = true;
-            const { hpScaling, dmgMult, speedScaling } = this._getZoneScaling(cg.x, cg.y, 1);
+            const { sec: cgSec, hpScaling, dmgMult, speedScaling } = this._getZoneScaling(cg.x, cg.y, 1);
+            const cgSecId = (cgSec && cgSec.id && cgSec.id !== 'void') ? cgSec.id : null;
             for (let k = 0; k < 2; k++) {
               const angW = k * Math.PI + 0.5;
               const wx = cg.x + Math.cos(angW) * 115;
               const wy = cg.y + Math.sin(angW) * 115;
               const en = new Enemy(wx, wy, hpScaling * 1.65, speedScaling * 0.95, false, true, k === 0 ? 'sentinel' : 'shieldbearer');
               en.damage *= dmgMult * 1.08;
+              if (cgSecId) en.homeSectorId = cgSecId;
               this.applyPhaseAndModifiersToEnemy(en, Math.max(1, phaseCfg.eliteMods || 0));
               en.aggroed = true;
               this._applySpawnMaterialize(en, 0.34);
@@ -4114,14 +4202,22 @@ class Game {
 
     this.courierSpawnTimer = (this.courierSpawnTimer ?? 68.0) - dt;
     if (this.courierSpawnTimer <= 0 && !this.signalCourier && this.enemies.length < 170) {
+      const pSec = this.world.getSectorAt(this.player.x, this.player.y);
+      if (!pSec || !pSec.id || pSec.id === 'void') return;
       this.courierSpawnTimer = 68.0 + (this.rng ? this.rng() : Math.random()) * 22.0;
       const ang = (this.rng ? this.rng() : Math.random()) * Math.PI * 2;
       const ab = this.getActiveArenaBounds();
-      const sx = Math.max(ab.minX + 120, Math.min(ab.maxX - 120, this.player.x + Math.cos(ang) * 440));
-      const sy = Math.max(ab.minY + 120, Math.min(ab.maxY - 120, this.player.y + Math.sin(ang) * 440));
+      let sx = Math.max(ab.minX + 120, Math.min(ab.maxX - 120, this.player.x + Math.cos(ang) * 440));
+      let sy = Math.max(ab.minY + 120, Math.min(ab.maxY - 120, this.player.y + Math.sin(ang) * 440));
+      if (typeof this.world.clampPointToSector === 'function') {
+        const pt = this.world.clampPointToSector(sx, sy, pSec.id, this.player.x, this.player.y, 32, (this.world.sanctumRadius || 1300) + 120);
+        sx = pt.x;
+        sy = pt.y;
+      }
       const { hpScaling, dmgMult, speedScaling } = this._getZoneScaling(sx, sy, Math.max(1, this.player.level || 1));
       const courier = new Enemy(sx, sy, hpScaling * 2.2, speedScaling * 1.18, false, true, 'wraith');
       courier.isCourier = true;
+      courier.homeSectorId = pSec.id;
       courier.color = '#ffd700';
       courier.baseColor = '#ffd700';
       courier.damage *= dmgMult * 0.65;
@@ -4228,17 +4324,25 @@ class Game {
     const distCenter = Math.hypot(this.player.x - this.world.center, this.player.y - this.world.center);
     if (distCenter <= (this.world.sanctumRadius || 1300) + 350) return;
 
+    const pSec = this.world.getSectorAt(this.player.x, this.player.y);
+    if (!pSec || !pSec.id || pSec.id === 'void') return;
     const nem = Meta.data.nemesis;
     this.nemesisSpawnedThisRun = true;
     const ang = (this.rng ? this.rng() : Math.random()) * Math.PI * 2;
     const ab = this.getActiveArenaBounds();
-    const sx = Math.max(ab.minX + 120, Math.min(ab.maxX - 120, this.player.x + Math.cos(ang) * 420));
-    const sy = Math.max(ab.minY + 120, Math.min(ab.maxY - 120, this.player.y + Math.sin(ang) * 420));
+    let sx = Math.max(ab.minX + 120, Math.min(ab.maxX - 120, this.player.x + Math.cos(ang) * 420));
+    let sy = Math.max(ab.minY + 120, Math.min(ab.maxY - 120, this.player.y + Math.sin(ang) * 420));
+    if (typeof this.world.clampPointToSector === 'function') {
+      const pt = this.world.clampPointToSector(sx, sy, pSec.id, this.player.x, this.player.y, 32, (this.world.sanctumRadius || 1300) + 120);
+      sx = pt.x;
+      sy = pt.y;
+    }
     const { hpScaling, dmgMult, speedScaling } = this._getZoneScaling(sx, sy, Math.max(1, this.player.level || 1));
     const eType = nem.enemyType || nem.type || 'commander';
     const mob = new Enemy(sx, sy, hpScaling * 2.9, speedScaling * 1.15, false, true, eType);
     mob.damage *= dmgMult * 1.15;
     mob.isNemesis = true;
+    mob.homeSectorId = pSec.id;
     mob.nemesisCallsign = nem.callsign || 'HUNTER';
     mob.color = '#ff2266';
     mob.baseColor = '#ff2266';
@@ -4321,6 +4425,7 @@ class Game {
     let retinuePool = ['grunt', 'kamikaze'];
     let retinueCount = 4;
     let retinueScale = null;
+    let bossSectorId = null;
 
     if (bp.kind === 'monolith' && bp.monolith) {
       const m = bp.monolith;
@@ -4330,10 +4435,12 @@ class Game {
       const spawnBossY = Math.max(ab.minY + 80, Math.min(ab.maxY - 80, m.y));
       const scale = this._getZoneScaling(m.x, m.y, 5);
       retinueScale = scale;
+      bossSectorId = (!this.isDescentMode && m.element && m.element !== 'void') ? m.element : null;
       const hpScaling = scale.hpScaling * 0.95;
       boss = new Enemy(spawnBossX, spawnBossY, hpScaling, scale.speedScaling * 1.15, true, false, m.guardianType);
       boss.damage *= scale.dmgMult;
       boss.monolithElement = m.element;
+      if (bossSectorId) boss.homeSectorId = bossSectorId;
       boss.bossKit = m.element || boss.type;
       boss.hasDirectionalArmor = (m.guardianType === 'golem' || m.guardianType === 'brute' || m.guardianType === 'sentinel' || m.guardianType === 'shieldbearer');
       boss.baseColor = m.color;
@@ -4368,6 +4475,7 @@ class Game {
       if (keyDef && keyDef.id === 'twin_wardens') {
         const twin = new Enemy(Math.max(ab.minX + 60, m.x + 170), m.y - 140, hpScaling * 0.75, scale.speedScaling * 0.88, false, true, m.guardianType);
         twin.damage *= scale.dmgMult * 0.85;
+        if (bossSectorId) twin.homeSectorId = bossSectorId;
         twin.baseColor = m.color;
         twin.color = m.color;
         this.applyPhaseAndModifiersToEnemy(twin, Math.max(1, phaseCfg.eliteMods || 1));
@@ -4383,10 +4491,13 @@ class Game {
       }
     } else if (bp.kind === 'architect') {
       const baseHp = Math.max(900, (14 + this.runTime * 0.35 + Math.pow(Math.max(0, this.runTime - 40) / 13, 2.2)) * 3.8);
+      const archSec = (!this.isDescentMode && this.world) ? this.world.getSectorAt(bx, by) : null;
+      bossSectorId = (archSec && archSec.id && archSec.id !== 'void') ? archSec.id : null;
       boss = new Enemy(bx, by, baseHp, 138, true, false, 'commander');
       boss.radius = 50;
       boss.damage *= 1.65;
       boss.isArchitectBoss = true;
+      if (bossSectorId) boss.homeSectorId = bossSectorId;
       boss.bossKit = 'architect';
       boss.hasDirectionalArmor = true;
       boss.baseColor = '#ffffff';
@@ -4399,9 +4510,11 @@ class Game {
     } else {
       const scale = this._getZoneScaling(this.player.x, this.player.y, Math.max(1, bp.level || this.player.level || 1));
       retinueScale = scale;
+      bossSectorId = (!this.isDescentMode && scale.sec && scale.sec.id && scale.sec.id !== 'void') ? scale.sec.id : null;
       const mBossType = bp.bossType || 'brute';
       boss = new Enemy(bx, by, scale.hpScaling, scale.speedScaling * 1.12, true, false, mBossType);
       boss.damage *= scale.dmgMult;
+      if (bossSectorId) boss.homeSectorId = bossSectorId;
       boss.bossKit = boss.type;
       boss.hasDirectionalArmor = (mBossType === 'golem' || mBossType === 'brute' || mBossType === 'sentinel' || mBossType === 'shieldbearer');
       this.applyPhaseAndModifiersToEnemy(boss);
@@ -4422,6 +4535,7 @@ class Game {
         const esc = new Enemy(rx, ry, retinueScale.hpScaling * 0.85, retinueScale.speedScaling * 0.96, false, bp.kind === 'architect' && i % 2 === 0, rType);
         esc.damage *= retinueScale.dmgMult * 0.85;
         esc.isBossRetinue = true;
+        if (bossSectorId) esc.homeSectorId = bossSectorId;
         esc.aggroed = true;
         this.applyPhaseAndModifiersToEnemy(esc);
         if (this.world) {
@@ -4961,9 +5075,23 @@ class Game {
     }
   }
 
+  _releasePopulatedCellIfEmpty(cellKey) {
+    if (!cellKey || !this.populatedCells || !this.populatedCells.has(cellKey)) return;
+    for (let i = 0; i < this.enemies.length; i++) {
+      const oe = this.enemies[i];
+      if (oe && !oe.markedForDeletion && oe.cellKey === cellKey) {
+        return;
+      }
+    }
+    this.populatedCells.delete(cellKey);
+  }
+
   populateNearbyWorldCamps() {
     if (!this.world || this.isDescentMode) return;
     if (this.bossPrelude) return; // Dramatic pre-boss hush suppresses new camp spawns
+    const playerSec = this.player ? this.world.getSectorAt(this.player.x, this.player.y) : null;
+    if (!playerSec || !playerSec.id || playerSec.id === 'void') return;
+    const activeSectorId = playerSec.id;
     if (!this.populatedCells) this.populatedCells = new Map();
     const cellSize = this.world.cellSize || 1600;
     const maxCol = (this.world.gridCols || Math.ceil(this.world.size / cellSize)) - 1;
@@ -4982,6 +5110,7 @@ class Game {
 
     const phaseCfg = this.getActivePhaseConfig();
     const keyDef = this.getActiveFractureKeyDef();
+    const hasDividerApi = typeof this.world.crossesSectorDivider === 'function';
 
     for (const cellInfo of candidateCells) {
       const { gx, gy } = cellInfo;
@@ -5001,13 +5130,15 @@ class Game {
       }
       const distCenter = Math.hypot(cx - this.world.center, cy - this.world.center);
       if (distCenter + cellSize * 0.72 < wardSafeR) {
-        this.populatedCells.set(key, { active: true, clearedAt: 0 });
         continue;
       }
 
       const { sec, z, hpScaling, dmgMult, speedScaling } = this._getZoneScaling(cx, cy, 1);
-      const pool = (sec && sec.enemies && sec.enemies.length > 0) ? sec.enemies : ['grunt', 'kamikaze'];
-      const campCount = (sec && sec.ring >= 2 && this.rng() < 0.72) ? 2 : 1;
+      if (!sec || sec.id !== activeSectorId) {
+        continue;
+      }
+      const pool = (sec.enemies && sec.enemies.length > 0) ? sec.enemies : ['grunt', 'kamikaze'];
+      const campCount = (sec.ring >= 2 && this.rng() < 0.72) ? 2 : 1;
 
       for (let c = 0; c < campCount; c++) {
         let ax = 0;
@@ -5017,6 +5148,9 @@ class Game {
           const candX = Math.max(150, Math.min(this.world.size - 150, cx + (this.rng() - 0.5) * cellSize * 0.88));
           const candY = Math.max(150, Math.min(this.world.size - 150, cy + (this.rng() - 0.5) * cellSize * 0.88));
           if (Math.hypot(candX - this.world.center, candY - this.world.center) < wardSafeR) continue;
+          const candSec = this.world.getSectorAt(candX, candY);
+          if (!candSec || candSec.id !== activeSectorId) continue;
+          if (hasDividerApi && this.world.crossesSectorDivider(this.player.x, this.player.y, candX, candY)) continue;
           if (!this.world.isPointClear(candX, candY, 70)) continue;
           const distP = Math.hypot(candX - this.player.x, candY - this.player.y);
           if (distP < 520 || distP > 2150) continue;
@@ -5029,11 +5163,12 @@ class Game {
 
         const campScale = this._getZoneScaling(ax, ay, 1);
         const campSec = campScale.sec;
+        if (!campSec || campSec.id !== activeSectorId) continue;
         const campZ = campScale.z;
-        const campPool = (campSec && campSec.enemies && campSec.enemies.length > 0) ? campSec.enemies : pool;
+        const campPool = (campSec.enemies && campSec.enemies.length > 0) ? campSec.enemies : pool;
 
         const packId = this.nextPackId++;
-        const ringTier = campSec ? (campSec.ring || 1) : 1;
+        const ringTier = campSec.ring || 1;
         const baseCampSize = ringTier >= 3
           ? 9 + Math.floor(this.rng() * 5)
           : (ringTier >= 2 ? 7 + Math.floor(this.rng() * 4) : 5 + Math.floor(this.rng() * 4));
@@ -5046,6 +5181,9 @@ class Game {
           const mx = Math.max(120, Math.min(this.world.size - 120, ax + Math.cos(ang) * rad));
           const my = Math.max(120, Math.min(this.world.size - 120, ay + Math.sin(ang) * rad));
           if (Math.hypot(mx - this.world.center, my - this.world.center) < wardSafeR - 120) continue;
+          const unitSec = this.world.getSectorAt(mx, my);
+          if (!unitSec || unitSec.id !== activeSectorId) continue;
+          if (hasDividerApi && this.world.crossesSectorDivider(ax, ay, mx, my)) continue;
           if (!this.world.isPointClear(mx, my, 24)) continue;
 
           const picked = (campSec && typeof this.world.pickBiomeEnemy === 'function')
@@ -5056,9 +5194,8 @@ class Game {
           const isElite = (campZ >= 6 && m === 0 && this.rng() < eliteRate);
           const en = new Enemy(mx, my, campScale.hpScaling, campScale.speedScaling * (isElite ? 1.06 : 1.0), false, isElite, picked.type);
           en.damage *= campScale.dmgMult;
-          if (campSec && campSec.id && campSec.id !== 'void') {
-            en.biomeElement = campSec.id;
-          }
+          en.biomeElement = activeSectorId;
+          en.homeSectorId = activeSectorId;
           this.applyPhaseAndModifiersToEnemy(en);
           this.applyPackPaceVariance(en);
           if (picked.leaked && picked.infusionElement && typeof en.applyBiomeInfusion === 'function') {
@@ -5089,6 +5226,21 @@ class Game {
           ) {
             continue;
           }
+          const midX = (ptA.x + ptB.x) * 0.5;
+          const midY = (ptA.y + ptB.y) * 0.5;
+          const secA = this.world.getSectorAt(ptA.x, ptA.y);
+          const secB = this.world.getSectorAt(ptB.x, ptB.y);
+          const secMid = this.world.getSectorAt(midX, midY);
+          if (
+            !secA || secA.id !== activeSectorId ||
+            !secB || secB.id !== activeSectorId ||
+            !secMid || secMid.id !== activeSectorId
+          ) {
+            continue;
+          }
+          if (hasDividerApi && (this.world.crossesSectorDivider(ptA.x, ptA.y, ptB.x, ptB.y) || this.world.crossesSectorDivider(this.player.x, this.player.y, ptA.x, ptA.y))) {
+            continue;
+          }
           const dA = Math.hypot(ptA.x - this.player.x, ptA.y - this.player.y);
           const dB = Math.hypot(ptB.x - this.player.x, ptB.y - this.player.y);
           if (dA < 500 || dB < 500 || dA > 2200 || dB > 2200) {
@@ -5097,18 +5249,22 @@ class Game {
           if (
             this.world.isPointClear(ptA.x, ptA.y, 45) &&
             this.world.isPointClear(ptB.x, ptB.y, 45) &&
-            this.world.isPointClear((ptA.x + ptB.x) * 0.5, (ptA.y + ptB.y) * 0.5, 30)
+            this.world.isPointClear(midX, midY, 30)
           ) {
             const scoutPackId = this.nextPackId++;
             for (let s = 0; s < 3; s++) {
               const sx = ptA.x + (s - 1) * 18;
               const sy = ptA.y + (s % 2 === 0 ? -12 : 12);
+              const sSec = this.world.getSectorAt(sx, sy);
+              if (!sSec || sSec.id !== activeSectorId) continue;
+              if (hasDividerApi && this.world.crossesSectorDivider(ptA.x, ptA.y, sx, sy)) continue;
               const pickedS = (sec && typeof this.world.pickBiomeEnemy === 'function')
                 ? this.world.pickBiomeEnemy(sec.id, phaseCfg.phase, phaseCfg.singularityLevel, () => this.rng())
                 : { type: pool[Math.floor(this.rng() * pool.length)], leaked: false, infusionElement: null };
               const scout = new Enemy(sx, sy, hpScaling, speedScaling * 1.12, false, false, pickedS.type);
               scout.damage *= dmgMult;
-              if (sec && sec.id && sec.id !== 'void') scout.biomeElement = sec.id;
+              scout.biomeElement = activeSectorId;
+              scout.homeSectorId = activeSectorId;
               this.applyPhaseAndModifiersToEnemy(scout);
               this.applyPackPaceVariance(scout);
               if (pickedS.leaked && pickedS.infusionElement && typeof scout.applyBiomeInfusion === 'function') {
@@ -5157,6 +5313,10 @@ class Game {
     const distFromCenter = this.world ? Math.hypot(this.player.x - this.world.center, this.player.y - this.world.center) : 9999;
     const isOutsideSanctum = !this.world || distFromCenter > (this.world.sanctumRadius || 1300) + 180;
     const minTrigger = isOutsideSanctum ? 6 : 8;
+    const checkWorldBiome = Boolean(!this.isDescentMode && this.world && this.player);
+    const playerSec = checkWorldBiome ? this.world.getSectorAt(this.player.x, this.player.y) : null;
+    const activeSecId = (playerSec && playerSec.id && playerSec.id !== 'void') ? playerSec.id : null;
+    const hasDividerApi = Boolean(checkWorldBiome && typeof this.world.crossesSectorDivider === 'function');
 
     if (this.swarmMode === 'HUNT') {
         if (aggroCount >= minTrigger && this.swarmCooldown <= 0) {
@@ -5166,6 +5326,10 @@ class Game {
             if (currentParticipants < 24) {
                 for (const oe of this.enemies) {
                     if (oe.markedForDeletion || oe.isBoss || oe.aggroed !== false) continue;
+                    if (checkWorldBiome) {
+                        if (oe.homeSectorId && oe.homeSectorId !== 'void' && (!playerSec || oe.homeSectorId !== playerSec.id)) continue;
+                        if (hasDividerApi && this.world.crossesSectorDivider(this.player.x, this.player.y, oe.x, oe.y)) continue;
+                    }
                     const d = Math.hypot(oe.x - this.player.x, oe.y - this.player.y);
                     if (d <= 1400) nearbyDormant.push({ oe, d });
                 }
@@ -5176,22 +5340,31 @@ class Game {
                     currentParticipants++;
                 }
             }
-            if (!this.isDescentMode && isOutsideSanctum && currentParticipants < 20 && this.enemies.length < 150) {
+            if (!this.isDescentMode && isOutsideSanctum && (!this.world || activeSecId) && currentParticipants < 20 && this.enemies.length < 150) {
                 const need = Math.min(20 - currentParticipants, 160 - this.enemies.length);
                 const cubePool = ['sentinel', 'grunt', 'shieldbearer'];
                 const { hpScaling, dmgMult, speedScaling } = this._getZoneScaling(this.player.x, this.player.y, Math.max(1, this.player.level || 1));
                 const phaseCfg = this.getActivePhaseConfig();
+                const wardSafeR = this.world ? ((this.world.sanctumRadius || 1300) + 120) : 1420;
                 for (let k = 0; k < need; k++) {
                     const ang = ((Math.PI * 2) / Math.max(1, need)) * k;
                     let sx = this.player.x + Math.cos(ang) * 580;
                     let sy = this.player.y + Math.sin(ang) * 580;
-                    if (this.world && this.world.size) {
+                    if (this.world && activeSecId && typeof this.world.clampPointToSector === 'function') {
+                        const clamped = this.world.clampPointToSector(sx, sy, activeSecId, this.player.x, this.player.y, 32, wardSafeR);
+                        sx = clamped.x;
+                        sy = clamped.y;
+                    } else if (this.world && this.world.size) {
                         sx = Math.max(120, Math.min(this.world.size - 120, sx));
                         sy = Math.max(120, Math.min(this.world.size - 120, sy));
-                        if (Math.hypot(sx - this.world.center, sy - this.world.center) < (this.world.sanctumRadius || 1300) + 100) continue;
+                        if (Math.hypot(sx - this.world.center, sy - this.world.center) < wardSafeR) continue;
                     }
                     const en = new Enemy(sx, sy, hpScaling * 0.90, speedScaling * 1.06, false, false, cubePool[k % cubePool.length]);
                     en.damage *= dmgMult;
+                    if (activeSecId) {
+                        en.biomeElement = activeSecId;
+                        en.homeSectorId = activeSecId;
+                    }
                     this.applyPhaseAndModifiersToEnemy(en, phaseCfg.phase >= 3 && k === 0 ? 1 : 0);
                     this.applyPackPaceVariance(en);
                     en.aggroed = true;
@@ -5601,7 +5774,7 @@ class Game {
     const pRadius = (this.player && this.player.radius) ? this.player.radius : 12;
     for (let i = this.bossTelegraphs.length - 1; i >= 0; i--) {
       const tg = this.bossTelegraphs[i];
-      if (!tg || !tg.boss || tg.boss.markedForDeletion || tg.boss.hp <= 0) {
+      if (!tg || !tg.boss || tg.boss.markedForDeletion || tg.boss.hp <= 0 || tg.boss._sectorSuspended) {
         this.bossTelegraphs.splice(i, 1);
         continue;
       }
@@ -5652,9 +5825,12 @@ class Game {
           this._emitCounterplayShockwave(boss, 155, 0.36);
         }
         if (tg.burstCount > 0) {
+          const burstSrcSecId = boss.homeSectorId || (!this.isDescentMode && this.world ? (this.world.getSectorAt(tg.x, tg.y)?.id || null) : null);
           for (let k = 0; k < tg.burstCount; k++) {
             const a = ((Math.PI * 2) / tg.burstCount) * k;
-            this.enemyProjectiles.push(new EnemyProjectile(tg.x, tg.y, Math.cos(a) * 260, Math.sin(a) * 260, tg.damage * 0.55, false, 0, 0, 7, tg.color, 900));
+            const ep = new EnemyProjectile(tg.x, tg.y, Math.cos(a) * 260, Math.sin(a) * 260, tg.damage * 0.55, false, 0, 0, 7, tg.color, 900);
+            ep.sourceSectorId = burstSrcSecId;
+            this.enemyProjectiles.push(ep);
           }
         }
         if (tg.acidPool && typeof EnemyAcidPool !== 'undefined' && this.enemyAcidPools.length < 24) {
@@ -6121,6 +6297,7 @@ class Game {
         pylon.damage = 0;
         pylon.color = '#00ffff';
         pylon.baseColor = '#00ffff';
+        pylon.homeSectorId = e.homeSectorId || null;
         pylon.aggroed = true;
         if (this.world && this.world.resolveCircleWalls) this.world.resolveCircleWalls(pylon);
         this.enemies.push(pylon);
@@ -6142,6 +6319,7 @@ class Game {
         for (let s = 0; s < 2; s++) {
           const sa = angToPlayer + (s === 0 ? -0.9 : 0.9);
           const construct = new Enemy(e.x + Math.cos(sa) * 105, e.y + Math.sin(sa) * 105, Math.max(40, e.maxHp * 0.045), 125, false, s === 0, s === 0 ? 'sentinel' : 'rogue');
+          construct.homeSectorId = e.homeSectorId || null;
           construct.aggroed = true;
           this.applyPhaseAndModifiersToEnemy(construct, s === 0 ? 1 : 0);
           if (this.world && this.world.resolveCircleWalls) this.world.resolveCircleWalls(construct);
@@ -6159,10 +6337,13 @@ class Game {
     e._bossActionTimer = cd;
 
     const fireFan = (count, spread, speed, projDmgMult = 0.62) => {
+      const fanSrcSecId = e.homeSectorId || (!this.isDescentMode && this.world ? (this.world.getSectorAt(e.x, e.y)?.id || null) : null);
       for (let k = 0; k < count; k++) {
         const offset = count === 1 ? 0 : ((k / (count - 1)) - 0.5) * spread;
         const a = angToPlayer + offset;
-        this.enemyProjectiles.push(new EnemyProjectile(e.x, e.y, Math.cos(a) * speed, Math.sin(a) * speed, e.damage * projDmgMult, false, 0, 0, 7, kitColor, 1100));
+        const ep = new EnemyProjectile(e.x, e.y, Math.cos(a) * speed, Math.sin(a) * speed, e.damage * projDmgMult, false, 0, 0, 7, kitColor, 1100);
+        ep.sourceSectorId = fanSrcSecId;
+        this.enemyProjectiles.push(ep);
       }
     };
 
@@ -6327,6 +6508,7 @@ class Game {
     }
 
     // Recycle distant dormant (> 2,600 px) or far aggroed (> 3,200 px) non-boss enemies with hysteresis + cull distant XP orbs
+    const spawnPlayerSec = (!this.isDescentMode && this.world && this.player) ? this.world.getSectorAt(this.player.x, this.player.y) : null;
     for (const en of this.enemies) {
       if (en.markedForDeletion) continue;
       const distToPlayer = Math.hypot(en.x - this.player.x, en.y - this.player.y);
@@ -6334,14 +6516,24 @@ class Game {
       if (!en.isBoss && !en.monolithElement && !en.isBossRetinue && distToPlayer > recycleLimit) {
         en.markedForDeletion = true;
         if (en.cellKey && this.populatedCells) {
-          this.populatedCells.delete(en.cellKey);
+          this._releasePopulatedCellIfEmpty(en.cellKey);
         }
       } else if (en.isBoss && distToPlayer > 1800) {
-        const pullAng = this.rng() * Math.PI * 2;
-        const boundW = this.worldSize || this.canvas.width;
-        const boundH = this.worldSize || this.canvas.height;
-        en.x = Math.max(80, Math.min(boundW - 80, this.player.x + Math.cos(pullAng) * 650));
-        en.y = Math.max(80, Math.min(boundH - 80, this.player.y + Math.sin(pullAng) * 650));
+        const sameSectorForPull = !this.world || this.isDescentMode || !en.homeSectorId || en.homeSectorId === 'void' || (spawnPlayerSec && spawnPlayerSec.id === en.homeSectorId);
+        if (sameSectorForPull) {
+          const pullAng = this.rng() * Math.PI * 2;
+          const boundW = this.worldSize || this.canvas.width;
+          const boundH = this.worldSize || this.canvas.height;
+          let px = Math.max(80, Math.min(boundW - 80, this.player.x + Math.cos(pullAng) * 650));
+          let py = Math.max(80, Math.min(boundH - 80, this.player.y + Math.sin(pullAng) * 650));
+          if (!this.isDescentMode && this.world && en.homeSectorId && en.homeSectorId !== 'void' && typeof this.world.clampPointToSector === 'function') {
+            const clamped = this.world.clampPointToSector(px, py, en.homeSectorId, this.player.x, this.player.y, Math.max(36, (en.radius || 28) + 8), (this.world.sanctumRadius || 1300) + 120);
+            px = clamped.x;
+            py = clamped.y;
+          }
+          en.x = px;
+          en.y = py;
+        }
       }
     }
     if (this.xpOrbs && this.xpOrbs.length > 0) {
@@ -6921,7 +7113,7 @@ class Game {
         : this.enemies;
       for (let ci = 0; ci < contactList.length; ci++) {
         const e = contactList[ci];
-        if (!e || e.markedForDeletion || e.retreatingForBoss || (e._spawnWarmupTimer || 0) > 0) continue;
+        if (!e || e.markedForDeletion || e.retreatingForBoss || e._sectorSuspended || (e._spawnWarmupTimer || 0) > 0) continue;
         const dist = Math.hypot(this.player.x - e.x, this.player.y - e.y);
         if (dist < this.player.radius + e.radius) {
           const bloodEnrage = (e.biomeInfusion === 'blood' && e.hp < e.maxHp * 0.5) ? 1.18 : 1.0;
@@ -6957,6 +7149,7 @@ class Game {
     // Enemy Projectiles hit Player
     for (const ep of this.enemyProjectiles) {
       if (this.phasingTimer > 0) break;
+      if (!ep || ep.markedForDeletion) continue;
       const dist = Math.hypot(this.player.x - ep.x, this.player.y - ep.y);
       if (dist < this.player.radius + ep.radius) {
           this.handleDamageTaken(ep.damage, stats, { sourceX: ep.x, sourceY: ep.y });
@@ -7501,7 +7694,7 @@ class Game {
         for (const ent of this.world.sanctumEntities) {
           if (ent.x + 120 < viewMinX || ent.x - 120 > viewMaxX || ent.y + 120 < viewMinY || ent.y - 120 > viewMaxY) continue;
           const isConduit = ent.id === 'architectConduit';
-          const rescued = isConduit || (typeof Meta !== 'undefined' && Meta.isEntityRescued ? Meta.isEntityRescued(ent.id) : ent.id === 'archivist');
+          const rescued = isConduit || ent.id === 'arsenalConduit' || (typeof Meta !== 'undefined' && Meta.isEntityRescued ? Meta.isEntityRescued(ent.id) : ent.id === 'archivist');
           ctx.save();
           ctx.strokeStyle = ent.color;
           ctx.fillStyle = ent.color;
@@ -8309,8 +8502,17 @@ class Game {
     if (this.supplyDrops) this.supplyDrops.forEach(sd => sd.draw(ctx));
     if (this.moduleDrops) this.moduleDrops.forEach(md => md.draw(ctx));
     this._drawBossTelegraphs(ctx);
-    this.projectiles.forEach(p => p.draw(ctx));
-    this.enemyProjectiles.forEach(p => p.draw(ctx));
+    for (let i = 0; i < this.projectiles.length; i++) {
+      this._drawProjectileFast(ctx, this.projectiles[i], viewMinX, viewMaxX, viewMinY, viewMaxY);
+    }
+    for (let i = 0; i < this.enemyProjectiles.length; i++) {
+      const ep = this.enemyProjectiles[i];
+      if (!ep) continue;
+      if (!ep.isLobbed && (ep.x + 140 < viewMinX || ep.x - 140 > viewMaxX || ep.y + 140 < viewMinY || ep.y - 140 > viewMaxY)) {
+        continue;
+      }
+      ep.draw(ctx);
+    }
     this.enemies.forEach(e => {
       const cullPad = (e._fireTelegraphProg > 0) ? 380 : 90;
       if (!e.isBoss && !e._pendingBlink && (e.x + cullPad < viewMinX || e.x - cullPad > viewMaxX || e.y + cullPad < viewMinY || e.y - cullPad > viewMaxY)) {
@@ -8697,14 +8899,17 @@ class Game {
         ctx.fill();
         ctx.stroke();
 
-        const grad = ctx.createRadialGradient(0, 0, r * 0.08, 0, 0, r * 0.72);
-        grad.addColorStop(0, isActive ? 'rgba(255, 220, 90, 0.68)' : 'rgba(255, 80, 20, 0.34)');
-        grad.addColorStop(0.55, isActive ? 'rgba(255, 68, 20, 0.42)' : 'rgba(180, 36, 12, 0.16)');
-        grad.addColorStop(1, 'rgba(30, 8, 4, 0)');
-        ctx.fillStyle = grad;
-        ctx.beginPath();
-        ctx.arc(0, 0, r * 0.72, 0, Math.PI * 2);
-        ctx.fill();
+        const grad = this._getCachedRadialGradient(ctx, `magma|${Math.round(r / 8) * 8}|${isActive ? 1 : 0}`, r * 0.08, r * 0.72, [
+          [0, isActive ? 'rgba(255, 220, 90, 0.68)' : 'rgba(255, 80, 20, 0.34)'],
+          [0.55, isActive ? 'rgba(255, 68, 20, 0.42)' : 'rgba(180, 36, 12, 0.16)'],
+          [1, 'rgba(30, 8, 4, 0)']
+        ]);
+        if (grad) {
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.arc(0, 0, r * 0.72, 0, Math.PI * 2);
+          ctx.fill();
+        }
 
         // Branching magma cracks
         ctx.strokeStyle = isActive ? '#ffdd66' : '#ff5511';
@@ -9261,14 +9466,20 @@ class Game {
     ctx.fillStyle = '#070314';
     ctx.fill();
     if (typeof ctx.createRadialGradient === 'function') {
-      const grad = ctx.createRadialGradient(cx, cy, 40, cx, cy, half * 0.98);
-      grad.addColorStop(0, theme.primary);
-      grad.addColorStop(0.55, theme.secondary);
-      grad.addColorStop(1, 'rgba(4, 1, 14, 0)');
-      ctx.globalAlpha = 0.11;
-      ctx.fillStyle = grad;
-      traceOctagon();
-      ctx.fill();
+      const gradR = half * 0.98;
+      const grad = this._getCachedRadialGradient(ctx, `descent|${theme.primary}|${theme.secondary}|${Math.round(gradR / 16) * 16}`, 40, gradR, [
+        [0, theme.primary],
+        [0.55, theme.secondary],
+        [1, 'rgba(4, 1, 14, 0)']
+      ]);
+      if (grad) {
+        traceOctagon();
+        if (typeof ctx.clip === 'function') ctx.clip();
+        ctx.translate(cx, cy);
+        ctx.globalAlpha = 0.11;
+        ctx.fillStyle = grad;
+        ctx.fillRect(-half, -half, half * 2, half * 2);
+      }
     }
     ctx.restore();
 
@@ -9420,12 +9631,18 @@ class Game {
     ctx.save();
     if (typeof ctx.createRadialGradient === 'function') {
       const camZoom = Math.max(0.70, Math.min(1.0, (cam && Number.isFinite(cam.zoom)) ? cam.zoom : 1.0));
-      const grad = ctx.createRadialGradient(cam.x, cam.y, 40, cam.x, cam.y, (Math.max(vw, vh) * 0.75) / camZoom);
-      grad.addColorStop(0, secCol);
-      grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
-      ctx.globalAlpha = 0.055;
-      ctx.fillStyle = grad;
-      ctx.fillRect(viewMinX, viewMinY, viewMaxX - viewMinX, viewMaxY - viewMinY);
+      const gradR = (Math.max(vw, vh) * 0.75) / camZoom;
+      const qR = Math.max(120, Math.round(gradR / 32) * 32);
+      const grad = this._getCachedRadialGradient(ctx, `ground|${secCol}|${qR}`, 40, qR, [
+        [0, secCol],
+        [1, 'rgba(0, 0, 0, 0)']
+      ]);
+      if (grad) {
+        ctx.translate(cam.x, cam.y);
+        ctx.globalAlpha = 0.055;
+        ctx.fillStyle = grad;
+        ctx.fillRect(viewMinX - cam.x, viewMinY - cam.y, viewMaxX - viewMinX, viewMaxY - viewMinY);
+      }
     }
     ctx.restore();
 
@@ -11237,6 +11454,7 @@ class Game {
     this.mapCardSource = 'live';
     this._cardActionToast = '';
     this._cardActionToastUntil = 0;
+    this._pauseMapDirty = true;
   }
 
   zoomPauseMap(factor, anchorSX = null, anchorSY = null) {
@@ -11254,6 +11472,7 @@ class Game {
       this.mapZoom = newZoom;
     }
     this._clampPauseMapCamera();
+    this._pauseMapDirty = true;
   }
 
   setPauseMapZoomPreset(preset) {
@@ -11282,6 +11501,7 @@ class Game {
       this.miniRadarZoomIdx = ((this.miniRadarZoomIdx !== undefined ? this.miniRadarZoomIdx : 1) + 1) % len;
     }
     this._clampPauseMapCamera();
+    this._pauseMapDirty = true;
   }
 
   panPauseMapByScreenDelta(dxScreen, dyScreen) {
@@ -11293,6 +11513,7 @@ class Game {
     this.mapCamX -= (dxScreen || 0) / scale;
     this.mapCamY -= (dyScreen || 0) / scale;
     this._clampPauseMapCamera();
+    this._pauseMapDirty = true;
   }
 
   handlePauseMapTap(sx, sy, nowMs = Date.now()) {
@@ -11324,6 +11545,7 @@ class Game {
           else if (b.id === 'presetAll') this.setPauseMapZoomPreset('all');
           else if (b.id === 'presetLocal') this.setPauseMapZoomPreset(this.mapZoom < 5.5 ? 'local' : 'sector');
           else if (b.id === 'cycleRadar') this.setPauseMapZoomPreset('cycleRadar');
+          this._pauseMapDirty = true;
           return 'button';
         }
       }
@@ -11332,6 +11554,7 @@ class Game {
     const lr = this._pauseMapLoreRect;
     if (this.mapLogsOpen && lr && sx >= lr.x && sx <= lr.x + lr.w && sy >= lr.y && sy <= lr.y + lr.h) {
       this._lastMapTap = null;
+      this._pauseMapDirty = true;
       return 'lore';
     }
 
@@ -11347,6 +11570,7 @@ class Game {
       ) {
         this._openLoreDecoderById(sel.transmissionId);
         this._lastMapTap = null;
+        this._pauseMapDirty = true;
         return 'lore';
       }
     }
@@ -11380,6 +11604,7 @@ class Game {
           }
           this.mapSelectedPoi = best;
           this._lastMapTap = null;
+          this._pauseMapDirty = true;
           return 'poi';
         }
       }
@@ -11392,11 +11617,13 @@ class Game {
         this._lastMapTap = null;
         if (this.mapZoom >= 11.0) this.setPauseMapZoomPreset('all');
         else this.zoomPauseMap(1.85, sx, sy);
+        this._pauseMapDirty = true;
         return 'doubletap';
       }
 
       this._lastMapTap = { x: sx, y: sy, time: nowMs };
       this.mapSelectedPoi = null;
+      this._pauseMapDirty = true;
       return 'map';
     }
 
@@ -12279,6 +12506,7 @@ class Game {
     }
 
     ctx.restore();
+    this._pauseMapDirty = Boolean(this._cardActionToast && (this._cardActionToastUntil || 0) > Date.now());
   }
 
   _drawPauseMapLoreCard(ctx, opts) {
@@ -12576,6 +12804,13 @@ class Game {
   }
 
   triggerArenaEvent(level) {
+    if (!this.player) return;
+    const playerSec = (!this.isDescentMode && this.world) ? this.world.getSectorAt(this.player.x, this.player.y) : null;
+    if (!this.isDescentMode && this.world && (!playerSec || !playerSec.id || playerSec.id === 'void')) {
+      return;
+    }
+    const activeSecId = (playerSec && playerSec.id && playerSec.id !== 'void') ? playerSec.id : null;
+    const wardSafeR = this.world ? ((this.world.sanctumRadius || 1300) + 120) : 1420;
     const { hpScaling, dmgMult, speedScaling } = this._getZoneScaling(this.player.x, this.player.y, Math.max(1, level || 1));
 
     const ab = this.getActiveArenaBounds();
@@ -12589,12 +12824,20 @@ class Game {
           const ePt = this.world.findClearPoint(ex, ey, 62);
           ex = ePt.x;
           ey = ePt.y;
+        } else if (!this.isDescentMode && this.world && activeSecId && typeof this.world.clampPointToSector === 'function') {
+          const ePt = this.world.clampPointToSector(ex, ey, activeSecId, this.player.x, this.player.y, 40, wardSafeR);
+          ex = ePt.x;
+          ey = ePt.y;
         }
         const elite = new Enemy(ex, ey, hpScaling, speedScaling * 0.9, false, true);
         if (this.isDescentMode && this.world && this.world.resolveCircleWalls) {
           this.world.resolveCircleWalls(elite);
         }
         elite.damage *= dmgMult;
+        if (activeSecId) {
+          elite.biomeElement = activeSecId;
+          elite.homeSectorId = activeSecId;
+        }
         this.applyPhaseAndModifiersToEnemy(elite);
         this._applySpawnMaterialize(elite, 0.34);
         this.enemies.push(elite);
@@ -12971,6 +13214,8 @@ class Game {
               );
               frag.damage = Math.max(frag.damage, e.damage * 0.45);
               frag._isSplitFragment = true;
+              frag.homeSectorId = e.homeSectorId || null;
+              if (e.biomeElement) frag.biomeElement = e.biomeElement;
               this._applySpawnMaterialize(frag, 0.18);
               this.enemies.push(frag);
           }
@@ -13165,6 +13410,8 @@ class Game {
           for(let i=0; i<3; i++) {
               const ms = new Enemy(e.x + (Math.random()-0.5)*20, e.y + (Math.random()-0.5)*20, e.maxHp*0.3, e.baseSpeed*1.2, false, false, 'minislime');
               ms.damage = Math.max(ms.damage, e.damage * 0.6);
+              ms.homeSectorId = e.homeSectorId || null;
+              if (e.biomeElement) ms.biomeElement = e.biomeElement;
               this._applySpawnMaterialize(ms, 0.18);
               this.enemies.push(ms);
           }
@@ -13319,6 +13566,150 @@ class Game {
     this.renderVoidGraphic(this.ctx, centerX, centerY, powerLevel, isShop, this.voidFlickerTimer > 0, this.menuRunTime);
   }
 
+  _getCachedRadialGradient(ctx, key, r0, r1, stops) {
+    if (!ctx || typeof ctx.createRadialGradient !== 'function') return null;
+    if (this._gradientCacheCtx !== ctx) {
+      this._gradientCacheCtx = ctx;
+      this._gradientCache = new Map();
+    }
+    if (!this._gradientCache) this._gradientCache = new Map();
+    const cached = this._gradientCache.get(key);
+    if (cached) return cached;
+    const grad = ctx.createRadialGradient(0, 0, r0, 0, 0, r1);
+    for (let i = 0; i < stops.length; i++) {
+      grad.addColorStop(stops[i][0], stops[i][1]);
+    }
+    if (this._gradientCache.size >= 32) {
+      const firstKey = this._gradientCache.keys().next().value;
+      if (firstKey !== undefined) this._gradientCache.delete(firstKey);
+    }
+    this._gradientCache.set(key, grad);
+    return grad;
+  }
+
+  _resolveProjectileVisual(p) {
+    let color = p.color || '#00ffff';
+    let shadowColor = p.color || '#00ffff';
+    const fx = p.specialEffects || {};
+    if (p.element === 'fire' || fx.burn || fx.ignite) {
+      color = '#ff6600';
+      shadowColor = '#ff2200';
+    } else if (p.element === 'toxin' || fx.poisonNova || fx.applyPoison) {
+      color = '#00ff22';
+      shadowColor = '#00aa00';
+    } else if (p.element === 'frost' || fx.frostNova || fx.chill) {
+      color = '#ccddff';
+      shadowColor = '#0055ff';
+    } else if (p.element === 'blood' || fx.vampirism || fx.bloodNova) {
+      color = '#aa0000';
+      shadowColor = '#550000';
+    } else if (p.element === 'holy' || fx.smite) {
+      color = '#ffffff';
+      shadowColor = '#ffffaa';
+    } else if (p.element === 'earth' || fx.tremor || fx.earthquake || fx.rockShard) {
+      color = '#8b5a2b';
+      shadowColor = '#5c3a21';
+    } else if (p.element === 'storm') {
+      color = '#00ffff';
+      shadowColor = '#0088ff';
+    }
+    return { color, shadowColor, radius: p.radius || 4 };
+  }
+
+  _getProjectileGlowSprite(color, shadowColor, radius) {
+    if (typeof document === 'undefined' || typeof document.createElement !== 'function') return null;
+    const r = Math.max(1.5, Math.round((Number(radius) || 4) * 2) / 2);
+    const key = `${color}|${shadowColor}|${r}`;
+    if (!this._projGlowCache) this._projGlowCache = new Map();
+    const cached = this._projGlowCache.get(key);
+    if (cached) return cached;
+
+    const pad = 16;
+    const size = Math.ceil((r + pad) * 2);
+    const half = size * 0.5;
+    const off = document.createElement('canvas');
+    if (!off || typeof off.getContext !== 'function') return null;
+    off.width = size;
+    off.height = size;
+    const octx = off.getContext('2d');
+    if (!octx) return null;
+
+    if (typeof octx.createRadialGradient === 'function') {
+      const grad = octx.createRadialGradient(half, half, r * 0.35, half, half, r + pad);
+      grad.addColorStop(0, shadowColor);
+      grad.addColorStop(0.45, shadowColor);
+      grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      octx.save();
+      octx.globalAlpha = 0.72;
+      octx.fillStyle = grad;
+      octx.beginPath();
+      octx.arc(half, half, r + pad, 0, Math.PI * 2);
+      octx.fill();
+      octx.restore();
+    } else {
+      octx.save();
+      octx.globalAlpha = 0.28;
+      octx.fillStyle = shadowColor;
+      octx.beginPath();
+      octx.arc(half, half, r + 5, 0, Math.PI * 2);
+      octx.fill();
+      octx.restore();
+    }
+
+    octx.beginPath();
+    octx.arc(half, half, r, 0, Math.PI * 2);
+    octx.fillStyle = color;
+    octx.fill();
+
+    if (this._projGlowCache.size >= 48) {
+      const firstKey = this._projGlowCache.keys().next().value;
+      if (firstKey !== undefined) this._projGlowCache.delete(firstKey);
+    }
+    const entry = { canvas: off, half };
+    this._projGlowCache.set(key, entry);
+    return entry;
+  }
+
+  _drawProjectileFast(ctx, p, viewMinX, viewMaxX, viewMinY, viewMaxY) {
+    if (!ctx || !p) return;
+    if (p.x + 48 < viewMinX || p.x - 48 > viewMaxX || p.y + 48 < viewMinY || p.y - 48 > viewMaxY) {
+      return;
+    }
+    const { color, shadowColor, radius } = this._resolveProjectileVisual(p);
+    const sprite = typeof ctx.drawImage === 'function' ? this._getProjectileGlowSprite(color, shadowColor, radius) : null;
+    if (sprite) {
+      ctx.drawImage(sprite.canvas, p.x - sprite.half, p.y - sprite.half);
+    } else {
+      ctx.save();
+      ctx.globalAlpha = 0.28;
+      ctx.fillStyle = shadowColor;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, radius + 5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, radius, 0, Math.PI * 2);
+      ctx.fillStyle = color;
+      ctx.fill();
+    }
+
+    if (p.stats && (p.stats.fireMastery > 0 || p.stats.bloodMastery > 0 || p.stats.holyMastery > 0)) {
+      const mag = Math.hypot(p.vx, p.vy);
+      if (mag > 0) {
+        const dirX = p.vx / mag;
+        const dirY = p.vy / mag;
+        ctx.fillStyle = shadowColor;
+        ctx.beginPath();
+        ctx.arc(p.x - (dirX * 10), p.y - (dirY * 10), radius * 0.7, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(p.x - (dirX * 20), p.y - (dirY * 20), radius * 0.4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+
   renderVoidGraphic(ctx, centerX, centerY, powerLevel, isShop, isFlickering, timeStr) {
     let brightnessMult = 1.0;
     if (isShop) {
@@ -13334,25 +13725,40 @@ class Game {
     const radius = baseRadius + radiusBonus;
     
     const pulse = Math.sin(timeStr * 2) * (3 + powerLevel * 0.1);
-    const glowStrength = (15 + powerLevel * 1.2) * brightnessMult;
-    
     const alphaMult = isShop && !isFlickering ? 0.2 : 1.0;
 
+    if (typeof ctx.createRadialGradient === 'function') {
+      const qRad = Math.max(10, Math.round(radius * 2.2));
+      const modeTag = isShop ? (isFlickering ? 2 : 1) : 0;
+      const coreAlpha = Math.min(0.6, 0.1 + powerLevel * 0.01) * alphaMult;
+      const grad = this._getCachedRadialGradient(ctx, `void|${qRad}|${Math.round(coreAlpha * 20)}|${modeTag}`, 0, qRad, [
+        [0, `rgba(0, 255, 255, ${coreAlpha.toFixed(3)})`],
+        [1, 'rgba(0, 255, 255, 0)']
+      ]);
+      if (grad) {
+        ctx.save();
+        ctx.translate(centerX, centerY);
+        ctx.beginPath();
+        ctx.fillStyle = grad;
+        ctx.arc(0, 0, qRad, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+
+    const orbR = Math.max(1, radius + pulse);
+    ctx.save();
+    ctx.globalAlpha = 0.22 * alphaMult;
+    ctx.fillStyle = '#00ffff';
     ctx.beginPath();
-    const gradient = ctx.createRadialGradient(centerX, centerY, 0, centerX, centerY, radius * 2.2);
-    gradient.addColorStop(0, `rgba(0, 255, 255, ${Math.min(0.6, 0.1 + powerLevel * 0.01) * alphaMult})`);
-    gradient.addColorStop(1, 'rgba(0, 255, 255, 0)');
-    ctx.fillStyle = gradient;
-    ctx.arc(centerX, centerY, radius * 2.2, 0, Math.PI * 2);
+    ctx.arc(centerX, centerY, orbR + 6, 0, Math.PI * 2);
     ctx.fill();
+    ctx.restore();
 
     ctx.beginPath();
-    ctx.arc(centerX, centerY, Math.max(1, radius + pulse), 0, Math.PI * 2);
+    ctx.arc(centerX, centerY, orbR, 0, Math.PI * 2);
     ctx.fillStyle = isShop && !isFlickering ? '#003333' : '#00ffff';
-    ctx.shadowBlur = glowStrength;
-    ctx.shadowColor = '#00ffff';
     ctx.fill();
-    ctx.shadowBlur = 0;
     
     ctx.beginPath();
     ctx.arc(centerX, centerY, Math.max(1, (radius + pulse) * 0.6), 0, Math.PI * 2);
@@ -13388,13 +13794,18 @@ class Game {
                color = (i % 2 === 0) ? '#003333' : '#330033';
            }
            
+           ctx.save();
+           ctx.globalAlpha = 0.28 * alphaMult;
+           ctx.fillStyle = color;
+           ctx.beginPath();
+           ctx.arc(ox, oy, Math.max(1.5, orbSize) + 2.2, 0, Math.PI * 2);
+           ctx.fill();
+           ctx.restore();
+
            ctx.beginPath();
            ctx.arc(ox, oy, Math.max(1, orbSize), 0, Math.PI * 2);
            ctx.fillStyle = color;
-           ctx.shadowBlur = (5 + powerLevel * 0.1) * brightnessMult;
-           ctx.shadowColor = color;
            ctx.fill();
-           ctx.shadowBlur = 0;
            
            if (powerLevel > 20 && i > 0 && i % 3 === 0) {
                const prevAngle = timeStr * speed + (Math.PI * 2 / orbiters) * (i - 1);

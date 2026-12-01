@@ -14,6 +14,13 @@ const STATE = {
 
 let currentState = STATE.MENU;
 let lastTime = 0;
+let appBackgrounded = false;
+let rafLoopScheduled = false;
+let lastPlayFrameAt = 0;
+let lastMenuFrameAt = 0;
+let menuSideSlotsDirty = true;
+const MIN_PLAY_FRAME_MS = 1000 / 62;
+const MIN_MENU_FRAME_MS = 1000 / 30;
 let game = null;
 let currentPerkChoices = [];
 let revivesUsed = 0; // Track revives in the current run
@@ -3138,13 +3145,58 @@ function init() {
     document.addEventListener('pointerdown', () => NeonAudio.unlock());
     document.addEventListener('touchstart', () => NeonAudio.unlock(), { passive: true });
     document.addEventListener('visibilitychange', () => {
-      if (typeof NeonMusic === 'undefined' || !NeonMusic) return;
       if (document.visibilityState === 'hidden') {
-        if (typeof NeonMusic.pause === 'function') NeonMusic.pause();
-      } else if (typeof NeonMusic.syncPlayback === 'function') {
-        NeonMusic.syncPlayback();
+        if (typeof NeonMusic !== 'undefined' && NeonMusic && typeof NeonMusic.pause === 'function') {
+          NeonMusic.pause();
+        }
+        if (NeonAudio && NeonAudio.ctx && NeonAudio.ctx.state === 'running' && typeof NeonAudio.ctx.suspend === 'function') {
+          NeonAudio.ctx.suspend().catch(() => {});
+        }
+      } else {
+        if (!appBackgrounded && NeonAudio && NeonAudio.ctx && !NeonAudio._isMuted() && NeonAudio.ctx.state === 'suspended' && typeof NeonAudio.ctx.resume === 'function') {
+          NeonAudio.ctx.resume().catch(() => {});
+        }
+        if (typeof NeonMusic !== 'undefined' && NeonMusic && typeof NeonMusic.syncPlayback === 'function') {
+          NeonMusic.syncPlayback();
+        }
+        lastTime = typeof performance !== 'undefined' ? performance.now() : 0;
+        lastPlayFrameAt = 0;
+        if (game) game._pauseMapDirty = true;
+        menuSideSlotsDirty = true;
+        _ensureLoopRunning();
       }
     });
+  }
+
+  if (typeof window !== 'undefined') {
+    window.__onAppLifecyclePause = () => {
+      appBackgrounded = true;
+      if (typeof NeonMusic !== 'undefined' && NeonMusic && typeof NeonMusic.pause === 'function') {
+        NeonMusic.pause();
+      }
+      if (NeonAudio && NeonAudio.ctx && NeonAudio.ctx.state === 'running' && typeof NeonAudio.ctx.suspend === 'function') {
+        NeonAudio.ctx.suspend().catch(() => {});
+      }
+      if (currentState === STATE.PLAYING) {
+        pauseGameWithOverlay();
+      }
+    };
+
+    window.__onAppLifecycleResume = () => {
+      appBackgrounded = false;
+      lastTime = typeof performance !== 'undefined' ? performance.now() : 0;
+      lastPlayFrameAt = 0;
+      lastMenuFrameAt = 0;
+      menuSideSlotsDirty = true;
+      if (game) game._pauseMapDirty = true;
+      if (NeonAudio && NeonAudio.ctx && !NeonAudio._isMuted() && NeonAudio.ctx.state === 'suspended' && typeof NeonAudio.ctx.resume === 'function') {
+        NeonAudio.ctx.resume().catch(() => {});
+      }
+      if (typeof NeonMusic !== 'undefined' && NeonMusic && typeof NeonMusic.syncPlayback === 'function') {
+        NeonMusic.syncPlayback();
+      }
+      _ensureLoopRunning();
+    };
   }
 
   if (typeof window !== 'undefined' && window.addEventListener) {
@@ -3162,7 +3214,7 @@ function init() {
   NeonAds.syncWebAdConfig();
   NeonAds.syncAdButtonsUI();
   initWebLiveUpdateBadge();
-  requestAnimationFrame(loop);
+  _ensureLoopRunning();
   showMenu();
 }
 
@@ -3175,6 +3227,8 @@ function executeRevive() {
 function showMenu() {
   window.menuEntryTime = Date.now();
   currentState = STATE.MENU;
+  menuSideSlotsDirty = true;
+  lastMenuFrameAt = 0;
   if (typeof NeonMusic !== 'undefined' && NeonMusic && typeof NeonMusic.stop === 'function') {
     NeonMusic.stop();
   }
@@ -3217,6 +3271,7 @@ function rotateCarousel(dir) {
 }
 
 function updateCarouselVisuals() {
+    menuSideSlotsDirty = true;
     for (let i = 1; i <= 3; i++) {
         const el = document.getElementById('voidSlot' + i);
         if (!el) continue;
@@ -3979,6 +4034,8 @@ function startGame(options = {}) {
   });
   currentState = STATE.PLAYING;
   lastTime = performance.now();
+  lastPlayFrameAt = 0;
+  _resetHudCache();
   if (!NeonAudio._isMuted()) {
     NeonAudio.unlock();
   }
@@ -4468,46 +4525,113 @@ function closeCommandHub() {
   }
 }
 
+const _hudDomCache = {
+  level: '',
+  xpWidth: '',
+  timeStr: '',
+  hpWidth: '',
+  shWidth: '',
+  hpLow: null,
+  hpText: '',
+  matterText: ''
+};
+
+function _resetHudCache() {
+  _hudDomCache.level = '';
+  _hudDomCache.xpWidth = '';
+  _hudDomCache.timeStr = '';
+  _hudDomCache.hpWidth = '';
+  _hudDomCache.shWidth = '';
+  _hudDomCache.hpLow = null;
+  _hudDomCache.hpText = '';
+  _hudDomCache.matterText = '';
+}
+
 function updateHUD() {
-  hudLevel.innerText = game.player.level;
-  xpBar.style.width = `${Math.min(100, (game.player.xp / Math.max(1, game.player.xpToNextLevel)) * 100)}%`;
-  
+  if (!game || !game.player) return;
+  const lvlStr = String(game.player.level);
+  if (hudLevel && _hudDomCache.level !== lvlStr) {
+    _hudDomCache.level = lvlStr;
+    hudLevel.innerText = lvlStr;
+  }
+
+  const rawXpPct = Math.min(100, Math.max(0, (game.player.xp / Math.max(1, game.player.xpToNextLevel)) * 100));
+  const xpWidth = `${(Math.round(rawXpPct * 2) / 2).toFixed(1)}%`;
+  if (xpBar && _hudDomCache.xpWidth !== xpWidth) {
+    _hudDomCache.xpWidth = xpWidth;
+    xpBar.style.width = xpWidth;
+  }
+
   const m = Math.floor(game.runTime / 60).toString().padStart(2, '0');
   const s = Math.floor(game.runTime % 60).toString().padStart(2, '0');
-  hudTime.innerText = `${m}:${s}`;
+  const timeStr = `${m}:${s}`;
+  if (hudTime && _hudDomCache.timeStr !== timeStr) {
+    _hudDomCache.timeStr = timeStr;
+    hudTime.innerText = timeStr;
+  }
 
-  if (game && game.player) {
-    const hpVal = Math.max(0, Math.ceil(game.player.hp || 0));
-    const maxHpVal = Math.max(1, Math.round(game.player.maxHp || 100));
-    const shVal = Math.max(0, Math.round(game.player.energyShield || 0));
-    const maxShVal = Math.max(1, Math.round(game.player.maxEnergyShield || maxHpVal));
-    const hpPct = Math.max(0, Math.min(100, (hpVal / maxHpVal) * 100));
-    const shPct = shVal > 0 ? Math.max(0, Math.min(100, (shVal / maxShVal) * 100)) : 0;
-    if (hudHpFill) {
-      hudHpFill.style.width = `${hpPct}%`;
-      if (hudHpFill.classList) {
-        if (hpPct < 30) hudHpFill.classList.add('low');
-        else hudHpFill.classList.remove('low');
-      }
+  const hpVal = Math.max(0, Math.ceil(game.player.hp || 0));
+  const maxHpVal = Math.max(1, Math.round(game.player.maxHp || 100));
+  const shVal = Math.max(0, Math.round(game.player.energyShield || 0));
+  const maxShVal = Math.max(1, Math.round(game.player.maxEnergyShield || maxHpVal));
+  const hpPct = Math.max(0, Math.min(100, (hpVal / maxHpVal) * 100));
+  const shPct = shVal > 0 ? Math.max(0, Math.min(100, (shVal / maxShVal) * 100)) : 0;
+  const hpWidth = `${(Math.round(hpPct * 2) / 2).toFixed(1)}%`;
+  const shWidth = `${(Math.round(shPct * 2) / 2).toFixed(1)}%`;
+  const isLow = hpPct < 30;
+
+  if (hudHpFill) {
+    if (_hudDomCache.hpWidth !== hpWidth) {
+      _hudDomCache.hpWidth = hpWidth;
+      hudHpFill.style.width = hpWidth;
     }
-    if (hudShieldFill) {
-      hudShieldFill.style.width = `${shPct}%`;
-    }
-    if (hudHpText) {
-      hudHpText.innerText = shVal > 0 ? `HP ${hpVal}/${maxHpVal} +${shVal}S` : `HP ${hpVal}/${maxHpVal}`;
+    if (hudHpFill.classList && _hudDomCache.hpLow !== isLow) {
+      _hudDomCache.hpLow = isLow;
+      if (isLow) hudHpFill.classList.add('low');
+      else hudHpFill.classList.remove('low');
     }
   }
-  if (hudMatter && game) {
-    hudMatter.innerText = `+${Math.floor(game.currencyCollected || 0)}M`;
+  if (hudShieldFill && _hudDomCache.shWidth !== shWidth) {
+    _hudDomCache.shWidth = shWidth;
+    hudShieldFill.style.width = shWidth;
+  }
+  const hpText = shVal > 0 ? `HP ${hpVal}/${maxHpVal} +${shVal}S` : `HP ${hpVal}/${maxHpVal}`;
+  if (hudHpText && _hudDomCache.hpText !== hpText) {
+    _hudDomCache.hpText = hpText;
+    hudHpText.innerText = hpText;
+  }
+
+  const matterText = `+${Math.floor(game.currencyCollected || 0)}M`;
+  if (hudMatter && _hudDomCache.matterText !== matterText) {
+    _hudDomCache.matterText = matterText;
+    hudMatter.innerText = matterText;
   }
 }
 
+function _ensureLoopRunning() {
+  if (rafLoopScheduled || appBackgrounded) return;
+  if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+  if (typeof requestAnimationFrame !== 'function') return;
+  rafLoopScheduled = true;
+  requestAnimationFrame(loop);
+}
+
 function loop(timestamp) {
-  const dt = (timestamp - lastTime) / 1000;
-  lastTime = timestamp;
+  rafLoopScheduled = false;
+  if (appBackgrounded || (typeof document !== 'undefined' && document.visibilityState === 'hidden')) {
+    return;
+  }
 
   if (currentState === STATE.PLAYING) {
-    const isAlive = game.update(Math.min(dt, 0.1), Input.moveVector || {x:0, y:0});
+    if (lastPlayFrameAt > 0 && (timestamp - lastPlayFrameAt) < MIN_PLAY_FRAME_MS) {
+      _ensureLoopRunning();
+      return;
+    }
+    lastPlayFrameAt = timestamp;
+    const dt = lastTime > 0 ? (timestamp - lastTime) / 1000 : (1 / 60);
+    lastTime = timestamp;
+
+    const isAlive = game.update(Math.min(Math.max(0, dt), 0.1), Input.moveVector || {x:0, y:0});
     game.draw();
     updateHUD();
 
@@ -4517,45 +4641,64 @@ function loop(timestamp) {
       showGameOver();
     }
   } else if (currentState === STATE.PAUSED) {
+    lastTime = timestamp;
     if (game && typeof game.drawPauseWorldMap === 'function') {
-      game.drawPauseWorldMap();
+      const toastExpired = Boolean(game._cardActionToastUntil && Date.now() >= game._cardActionToastUntil);
+      if (game._pauseMapDirty || toastExpired) {
+        if (toastExpired) {
+          game._cardActionToast = '';
+          game._cardActionToastUntil = 0;
+        }
+        game.drawPauseWorldMap();
+      }
     }
   } else if (
     currentState === STATE.MENU ||
     currentState === STATE.SHOP
   ) {
-    const clampedDt = Math.min(dt, 0.1);
-    if (game) {
-        if (currentState === STATE.SHOP) {
-            game.drawMenuVoid(clampedDt, true);
-        } else {
-            game.ctx.clearRect(0, 0, game.canvas.width, game.canvas.height);
-            game.menuRunTime = (game.menuRunTime || 0) + clampedDt;
-        }
-
-        if (currentState === STATE.MENU) {
-            for(let i=1; i<=3; i++) {
-                const c = document.getElementById('carouselCanvas' + i);
-                if (c) {
-                    const ctx = c.getContext('2d');
-                    ctx.clearRect(0, 0, c.width, c.height);
-                    const pwr = Meta.getSlotPower(i);
-                    // Scale up by 1.5 to make it look epic within the 600x600 logical canvas
-                    ctx.save();
-                    ctx.translate(c.width/2, c.height/2);
-                    ctx.scale(1.5, 1.5);
-                    ctx.translate(-c.width/2, -c.height/2);
-                    if (game.renderVoidGraphic) {
-                        game.renderVoidGraphic(ctx, c.width/2, c.height/2, pwr, false, false, game.menuRunTime);
-                    }
-                    ctx.restore();
-                }
-            }
-        }
+    if (lastMenuFrameAt > 0 && (timestamp - lastMenuFrameAt) < MIN_MENU_FRAME_MS) {
+      _ensureLoopRunning();
+      return;
     }
+    const menuDt = lastMenuFrameAt > 0 ? (timestamp - lastMenuFrameAt) / 1000 : (1 / 30);
+    lastMenuFrameAt = timestamp;
+    lastTime = timestamp;
+    const clampedDt = Math.min(Math.max(0, menuDt), 0.1);
+
+    if (game) {
+      if (currentState === STATE.SHOP) {
+        game.drawMenuVoid(clampedDt, true);
+      } else {
+        game.ctx.clearRect(0, 0, game.canvas.width, game.canvas.height);
+        game.menuRunTime = (game.menuRunTime || 0) + clampedDt;
+      }
+
+      if (currentState === STATE.MENU) {
+        for (let i = 1; i <= 3; i++) {
+          if (i !== currentCarouselSlot && !menuSideSlotsDirty) continue;
+          const c = document.getElementById('carouselCanvas' + i);
+          if (c) {
+            const ctx = c.getContext('2d');
+            ctx.clearRect(0, 0, c.width, c.height);
+            const pwr = Meta.getSlotPower(i);
+            ctx.save();
+            ctx.translate(c.width / 2, c.height / 2);
+            ctx.scale(1.5, 1.5);
+            ctx.translate(-c.width / 2, -c.height / 2);
+            if (game.renderVoidGraphic) {
+              game.renderVoidGraphic(ctx, c.width / 2, c.height / 2, pwr, false, false, game.menuRunTime);
+            }
+            ctx.restore();
+          }
+        }
+        menuSideSlotsDirty = false;
+      }
+    }
+  } else {
+    lastTime = timestamp;
   }
 
-  requestAnimationFrame(loop);
+  _ensureLoopRunning();
 }
 
 // =========================================================

@@ -4249,6 +4249,45 @@ const NeonSystems = (() => {
       'SYSTEM FAILURE'
     ]);
     const MODES = Object.freeze(['overworld', 'daily', 'descent']);
+    const ELEMENT_COLORS = Object.freeze({
+      fire: '#ff6b4a',
+      frost: '#5cc4ff',
+      storm: '#00eeff',
+      toxin: '#33ff66',
+      blood: '#ff4d88',
+      holy: '#ffee88',
+      earth: '#e0a462',
+      void: '#00eeff'
+    });
+    const ELEMENT_ADJ = Object.freeze({
+      fire: 'EMBER',
+      frost: 'CRYO',
+      storm: 'STORM',
+      toxin: 'BLIGHT',
+      blood: 'CRIMSON',
+      holy: 'ASTRAL',
+      earth: 'TECTONIC',
+      void: 'VECTOR'
+    });
+    const ELEMENT_NOUN = Object.freeze({
+      fire: 'EMBER',
+      frost: 'FROST',
+      storm: 'STORM',
+      toxin: 'VENOM',
+      blood: 'CRIMSON',
+      holy: 'ASTRAL',
+      earth: 'TECTONIC',
+      void: 'CORE'
+    });
+    const ELEM_FX_KEYS = Object.freeze({
+      fire: ['ignite', 'combustion', 'fireTrail', 'flameAura', 'meteor'],
+      frost: ['chill', 'freeze', 'shatter', 'frostNova', 'glacialPath'],
+      storm: ['shock', 'chainLightning', 'thunderstrike', 'conduit', 'staticCharge'],
+      toxin: ['poisonNova', 'plague', 'acidPool', 'decay'],
+      blood: ['bloodNova', 'corpseExplosion'],
+      holy: ['smite', 'consecration', 'divineShield'],
+      earth: ['rockShard', 'earthquake', 'petrify']
+    });
 
     function _sanitizeSeed(rawSeed) {
       const cleaned = String(rawSeed || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 16);
@@ -4429,6 +4468,347 @@ const NeonSystems = (() => {
       };
     }
 
+    function _sanitizePerkEntry(raw) {
+      if (!raw || typeof raw !== 'object') return null;
+      const id = typeof raw.id === 'string' ? raw.id.trim().slice(0, 48) : '';
+      if (!id || raw.isKeystone === true || KEYSTONE_ORDER.includes(id)) return null;
+      const rawName = typeof raw.name === 'string' ? raw.name.replace(/[\r\n]+/g, ' ').trim().slice(0, 48) : '';
+      const name = rawName || id;
+      const stacks = _clampInt(raw.stacks, 1, 99, 1);
+      return { id, name, stacks };
+    }
+
+    function _sanitizeTopPerksList(list) {
+      if (!Array.isArray(list)) return [];
+      const out = [];
+      const seen = new Set();
+      for (const item of list) {
+        const clean = _sanitizePerkEntry(item);
+        if (!clean || seen.has(clean.id)) continue;
+        seen.add(clean.id);
+        out.push(clean);
+        if (out.length >= 3) break;
+      }
+      return out;
+    }
+
+    function _extractTopPerks(game, opts) {
+      if (opts && Array.isArray(opts.topPerks)) {
+        return _sanitizeTopPerksList(opts.topPerks);
+      }
+      const perksList = (game && game.statManager && Array.isArray(game.statManager.perks))
+        ? game.statManager.perks
+        : [];
+      if (!perksList.length) return [];
+      const byId = new Map();
+      for (let i = 0; i < perksList.length; i++) {
+        const p = perksList[i];
+        if (!p || typeof p !== 'object' || typeof p.id !== 'string') continue;
+        const id = p.id.trim().slice(0, 48);
+        if (!id || p.isKeystone === true || KEYSTONE_ORDER.includes(id)) continue;
+        const rawName = typeof p.name === 'string' ? p.name.replace(/[\r\n]+/g, ' ').trim().slice(0, 48) : '';
+        const name = rawName || id;
+        const isSpecial = Boolean(p.unique || p.element || p.specialEffect || (Number(p.weight) > 0 && Number(p.weight) < 100));
+        const prev = byId.get(id);
+        if (prev) {
+          prev.stacks = Math.min(99, prev.stacks + 1);
+        } else {
+          byId.set(id, { id, name, stacks: 1, isSpecial: isSpecial ? 1 : 0, firstIdx: i });
+        }
+      }
+      const ranked = Array.from(byId.values()).sort((a, b) => (
+        (b.stacks - a.stacks)
+        || (b.isSpecial - a.isSpecial)
+        || (a.firstIdx - b.firstIdx)
+      ));
+      return ranked.slice(0, 3).map(entry => ({
+        id: entry.id,
+        name: entry.name,
+        stacks: entry.stacks
+      }));
+    }
+
+    /** Deterministically derives a build archetype signature without mutating inputs. */
+    function deriveBuildArchetype(stats, metaState, keystones, harmonics, relics) {
+      const s = (stats && typeof stats === 'object') ? stats : null;
+      const mState = _readMetaStateNoMutate(metaState);
+      const fx = (s && s.specialEffects && typeof s.specialEffects === 'object') ? s.specialEffects : {};
+
+      const rawK = [];
+      if (Array.isArray(keystones)) {
+        for (const k of keystones) {
+          if (KEYSTONE_ORDER.includes(k)) rawK.push(k);
+        }
+      } else {
+        if (fx.glassCannon) rawK.push('glass_cannon');
+        if (fx.ancestralBond) rawK.push('ancestral_bond');
+        if (fx.chaosInoculation) rawK.push('chaos_inoculation');
+        if (fx.avatarOfFire) rawK.push('avatar_of_fire');
+        if (fx.crimsonDance) rawK.push('crimson_dance');
+      }
+      const kList = _orderedUnique(rawK, KEYSTONE_ORDER);
+
+      const rawH = [];
+      if (Array.isArray(harmonics)) {
+        for (const h of harmonics) {
+          if (typeof h === 'string' && HARMONIC_SEQUENCE_ORDER.includes(h)) rawH.push(h);
+        }
+      } else {
+        if (s && Array.isArray(s.harmonicSequences)) {
+          for (const seq of s.harmonicSequences) {
+            if (seq && typeof seq.id === 'string' && HARMONIC_SEQUENCE_ORDER.includes(seq.id)) rawH.push(seq.id);
+          }
+        }
+        if (mState && mState.equippedModules && typeof mState.equippedModules === 'object') {
+          for (const slot of ALL_SLOT_KEYS) {
+            const mod = mState.equippedModules[slot];
+            if (!mod || typeof mod !== 'object') continue;
+            const seq = detectHarmonicSequence(mod);
+            if (seq && seq.id && HARMONIC_SEQUENCE_ORDER.includes(seq.id)) rawH.push(seq.id);
+          }
+        }
+      }
+      const hList = _orderedUnique(rawH, HARMONIC_SEQUENCE_ORDER);
+
+      const rawR = [];
+      if (Array.isArray(relics)) {
+        for (const r of relics) {
+          if (typeof r === 'string' && RELIC_ORDER.includes(r)) rawR.push(r);
+        }
+      } else if (mState && mState.equippedModules && typeof mState.equippedModules === 'object') {
+        for (const slot of ALL_SLOT_KEYS) {
+          const mod = mState.equippedModules[slot];
+          if (!mod || typeof mod !== 'object') continue;
+          if (typeof mod.signatureId === 'string' && SIGNATURE_CATALOG[mod.signatureId]) rawR.push(mod.signatureId);
+          if (typeof mod.relicId === 'string' && APEX_RELIC_CATALOG[mod.relicId]) rawR.push(mod.relicId);
+        }
+      }
+      const rList = _orderedUnique(rawR, RELIC_ORDER);
+
+      const elemScores = {};
+      for (const el of SHARD_ELEMENTS) elemScores[el] = 0;
+
+      if (kList.includes('avatar_of_fire') || fx.avatarOfFire) elemScores.fire += 1000;
+      if (kList.includes('crimson_dance') || fx.crimsonDance) elemScores.blood += 24;
+      if (kList.includes('chaos_inoculation') || fx.chaosInoculation) elemScores.toxin += 12;
+
+      const eb = (s && s.elemBonuses && typeof s.elemBonuses === 'object') ? s.elemBonuses : null;
+      const seb = (s && s.socketedElemBonuses && typeof s.socketedElemBonuses === 'object') ? s.socketedElemBonuses : null;
+      const upgrades = (mState && mState.upgrades && typeof mState.upgrades === 'object') ? mState.upgrades : null;
+
+      for (const el of SHARD_ELEMENTS) {
+        if (eb) elemScores[el] += Math.max(0, Number(eb[el]) || 0) * 100;
+        if (seb) elemScores[el] += Math.max(0, Number(seb[el]) || 0) * 120;
+        const mast = Math.max(
+          Math.max(0, Number(s && s[`${el}Mastery`]) || 0),
+          Math.max(0, Number(upgrades && upgrades[`${el}Mastery`]) || 0)
+        );
+        elemScores[el] += mast * 8;
+        const fxKeys = ELEM_FX_KEYS[el];
+        if (fxKeys) {
+          for (const fk of fxKeys) {
+            if (fx[fk]) elemScores[el] += 6;
+          }
+        }
+      }
+      if (s && Number(s.lifesteal) > 0.01) elemScores.blood += 5;
+
+      for (const hId of hList) {
+        if (HARMONIC_SEQUENCES[hId] && Array.isArray(HARMONIC_SEQUENCES[hId].elements)) {
+          const els = HARMONIC_SEQUENCES[hId].elements;
+          for (let i = 0; i < els.length; i++) {
+            const eName = els[i];
+            if (elemScores[eName] !== undefined) elemScores[eName] += (i === 0 ? 17 : 16);
+          }
+        } else if (hId.startsWith('pure_')) {
+          const pEl = hId.slice(5);
+          if (elemScores[pEl] !== undefined) elemScores[pEl] += 32;
+        } else if (hId.startsWith('dual_')) {
+          const parts = hId.slice(5).split('+');
+          for (const dEl of parts) {
+            if (elemScores[dEl] !== undefined) elemScores[dEl] += 14;
+          }
+        }
+      }
+
+      for (const rId of rList) {
+        const sigDef = SIGNATURE_CATALOG[rId];
+        if (sigDef && sigDef.bossElement && elemScores[sigDef.bossElement] !== undefined) {
+          elemScores[sigDef.bossElement] += 18;
+        }
+      }
+
+      if (!seb && mState && mState.equippedModules && typeof mState.equippedModules === 'object') {
+        for (const slot of ALL_SLOT_KEYS) {
+          const mod = mState.equippedModules[slot];
+          if (!mod || !Array.isArray(mod.sockets)) continue;
+          for (const sock of mod.sockets) {
+            if (sock && SHARD_ELEMENTS.includes(sock.element)) {
+              elemScores[sock.element] += (sock.tier === 2 ? 14 : 8);
+            }
+          }
+        }
+      }
+
+      if (s && typeof s.dominantShardElement === 'string' && elemScores[s.dominantShardElement] !== undefined) {
+        elemScores[s.dominantShardElement] += 0.5;
+      }
+
+      let dominantElement = 'void';
+      let bestElemScore = 0;
+      for (const el of SHARD_ELEMENTS) {
+        if (elemScores[el] > bestElemScore) {
+          bestElemScore = elemScores[el];
+          dominantElement = el;
+        }
+      }
+
+      const attrs = (s && s.appliedAttributes && typeof s.appliedAttributes === 'object')
+        ? s.appliedAttributes
+        : ((mState && mState.spentAttributes && typeof mState.spentAttributes === 'object') ? mState.spentAttributes : {});
+      const dp = Math.max(0, Number(attrs.destructivePower) || 0);
+      const kc = Math.max(0, Number(attrs.kineticCadence) || 0);
+      const sv = Math.max(0, Number(attrs.structuralVitality) || 0);
+      const sr = Math.max(0, Number(attrs.signalResonance) || 0);
+
+      const procSum = (Number(s && s.splitChance) || 0)
+        + (Number(s && s.forkChance) || 0)
+        + (Number(s && s.rockShardChance) || 0)
+        + (Number(s && s.ricochetChance) || 0);
+
+      const vanguardScore = sv * 1.5
+        + ((fx.energyShield || fx.thorns || fx.regen || fx.divineShield || fx.consecration) ? 18 : 0)
+        + ((Number(s && s.bonusEnergyShield) >= 40 || Number(s && s.rawAttenuation) >= 35 || Number(s && s.damageMitigation) >= 0.20) ? 14 : 0)
+        + (rList.some(r => r === 'sig_holy_shell' || r === 'sig_toxin_shell' || r === 'relic_aegis_starforge') ? 14 : 0)
+        + (hList.includes('frost+earth') ? 12 : 0);
+
+      const barrageScore = ((Number(s && s.projectileCount) >= 3) ? 22 : ((Number(s && s.projectileCount) >= 2) ? 10 : 0))
+        + (procSum >= 0.25 ? 18 : 0)
+        + ((fx.shotgun || fx.echo) ? 14 : 0)
+        + (rList.includes('sig_architect_prism') ? 14 : 0);
+
+      const phantomScore = (Number(s && s.critChance) >= 0.28 ? 18 : 0)
+        + (Number(s && s.critMultiplier) >= 2.6 ? 14 : 0)
+        + ((fx.castOnCrit || fx.sniper || fx.pointBlank) ? 16 : 0);
+
+      const catalystScore = sr * 1.4
+        + (hList.length >= 2 ? 20 : (hList.length === 1 ? 10 : 0))
+        + (hList.some(h => h.startsWith('pure_')) ? 12 : 0)
+        + (rList.some(r => r === 'sig_architect_relay' || r === 'relic_void_harvester') ? 12 : 0);
+
+      const strikerScore = dp * 1.1 + kc * 1.2
+        + (Number(s && s.fireRate) >= 3.2 ? 16 : 0)
+        + (Number(s && s.damage) >= 40 ? 10 : 0)
+        + ((fx.accelerant || fx.phasing) ? 10 : 0);
+
+      const roleCandidates = [
+        ['VANGUARD', vanguardScore],
+        ['BARRAGE', barrageScore],
+        ['PHANTOM', phantomScore],
+        ['CATALYST', catalystScore],
+        ['STRIKER', strikerScore]
+      ];
+      let roleNoun = dominantElement === 'void' ? 'CHASSIS' : 'CORE';
+      let bestRoleScore = 0;
+      for (const [candidateNoun, candidateScore] of roleCandidates) {
+        if (candidateScore > bestRoleScore) {
+          bestRoleScore = candidateScore;
+          roleNoun = candidateNoun;
+        }
+      }
+
+      let archetypeTitle = 'VECTOR CHASSIS';
+      const primaryKeystone = kList.length > 0 ? kList[0] : '';
+      if (primaryKeystone === 'glass_cannon') {
+        archetypeTitle = `OVERCLOCKED ${ELEMENT_NOUN[dominantElement] || 'CORE'}`;
+      } else if (primaryKeystone === 'ancestral_bond') {
+        archetypeTitle = dominantElement === 'void'
+          ? 'AUTONOMOUS SENTINEL'
+          : `AUTONOMOUS ${ELEMENT_NOUN[dominantElement] || 'CORE'}`;
+      } else if (primaryKeystone === 'chaos_inoculation') {
+        archetypeTitle = dominantElement === 'void'
+          ? 'SYNTHETIC AEGIS'
+          : `SYNTHETIC ${ELEMENT_NOUN[dominantElement] || 'CORE'}`;
+      } else if (primaryKeystone === 'avatar_of_fire') {
+        archetypeTitle = (roleNoun !== 'CHASSIS' && roleNoun !== 'CORE')
+          ? `IGNITION ${roleNoun}`
+          : 'SOLAR IGNITION';
+      } else if (primaryKeystone === 'crimson_dance') {
+        archetypeTitle = dominantElement === 'blood'
+          ? `CRIMSON ${(roleNoun === 'CHASSIS' || roleNoun === 'CORE') ? 'REAPER' : roleNoun}`
+          : `CRIMSON ${ELEMENT_NOUN[dominantElement] || 'CORE'}`;
+      } else if (dominantElement === 'void') {
+        archetypeTitle = roleNoun === 'CHASSIS' ? 'VECTOR CHASSIS' : `KINETIC ${roleNoun}`;
+      } else {
+        archetypeTitle = `${ELEMENT_ADJ[dominantElement] || 'VECTOR'} ${roleNoun === 'CHASSIS' ? 'CORE' : roleNoun}`;
+      }
+
+      return {
+        dominantElement,
+        archetypeTitle,
+        archetypeColor: ELEMENT_COLORS[dominantElement] || '#00eeff'
+      };
+    }
+
+    function _isBetterRecord(cand, prev) {
+      if (!cand || typeof cand !== 'object') return false;
+      if (!prev || typeof prev !== 'object') return true;
+      const cScore = Math.max(0, Math.floor(Number(cand.score) || 0));
+      const pScore = Math.max(0, Math.floor(Number(prev.score) || 0));
+      if (cScore !== pScore) return cScore > pScore;
+      const cPhase = _clampInt(cand.phase, 1, 4, 1);
+      const pPhase = _clampInt(prev.phase, 1, 4, 1);
+      if (cPhase !== pPhase) return cPhase > pPhase;
+      const cDepth = _clampInt(cand.descentDepth, 1, 9999, 1);
+      const pDepth = _clampInt(prev.descentDepth, 1, 9999, 1);
+      return cDepth > pDepth;
+    }
+
+    /** Compares a snapshot against saved PB and Daily PB records without mutating either input. */
+    function compareAgainstRecords(snapshot, meta) {
+      const s = (snapshot && typeof snapshot === 'object') ? snapshot : captureRunSnapshot(null, meta);
+      const mState = _readMetaStateNoMutate(meta);
+      const prevBest = (mState && mState.bestRunSummary && typeof mState.bestRunSummary === 'object')
+        ? mState.bestRunSummary
+        : null;
+      const prevDaily = (mState && mState.bestDailySummary && typeof mState.bestDailySummary === 'object' && mState.bestDailySummary.mode === 'daily')
+        ? mState.bestDailySummary
+        : null;
+
+      const score = Math.max(0, Math.floor(Number(s.score) || 0));
+      const pbDelta = prevBest ? (score - Math.max(0, Math.floor(Number(prevBest.score) || 0))) : null;
+      const isNewBest = _isBetterRecord(s, prevBest);
+
+      const isDaily = s.mode === 'daily';
+      const dailyDelta = (isDaily && prevDaily)
+        ? (score - Math.max(0, Math.floor(Number(prevDaily.score) || 0)))
+        : null;
+      const isNewDailyBest = isDaily ? _isBetterRecord(s, prevDaily) : false;
+
+      const arch = (typeof s.archetypeTitle === 'string' && s.archetypeTitle.trim() && s.dominantElement)
+        ? {
+            dominantElement: ELEMENT_COLORS[s.dominantElement] ? s.dominantElement : 'void',
+            archetypeTitle: s.archetypeTitle.replace(/[\r\n]+/g, ' ').trim().toUpperCase().slice(0, 36),
+            archetypeColor: (typeof s.archetypeColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(s.archetypeColor))
+              ? s.archetypeColor
+              : (ELEMENT_COLORS[s.dominantElement] || '#00eeff')
+          }
+        : deriveBuildArchetype(null, mState, s.activeKeystoneIds, s.harmonicSequenceIds, s.relicIds);
+
+      return {
+        ...s,
+        dominantElement: arch.dominantElement,
+        archetypeTitle: arch.archetypeTitle,
+        archetypeColor: arch.archetypeColor,
+        topPerks: _sanitizeTopPerksList(s.topPerks),
+        bossesDefeated: Math.min(999, Math.max(0, Math.floor(Number(s.bossesDefeated) || 0))),
+        pbDelta,
+        dailyDelta,
+        isNewBest,
+        isNewDailyBest
+      };
+    }
+
     /** Captures a deterministic, null-safe run summary snapshot. */
     function captureRunSnapshot(game, meta, opts = {}) {
       const g = (game && typeof game === 'object') ? game : null;
@@ -4464,6 +4844,7 @@ const NeonSystems = (() => {
       const playerLevel = _clampInt(o.playerLevel ?? (g && g.player && g.player.level), 1, 999, 1);
       const runTime = Math.max(0, Math.floor(Number(o.runTime ?? (g && g.runTime) ?? 0) || 0));
       const enemiesKilled = Math.max(0, Math.floor(Number(o.enemiesKilled ?? (g && g.enemiesKilled) ?? 0) || 0));
+      const bossesDefeated = Math.min(999, Math.max(0, Math.floor(Number(o.bossesDefeated ?? (g && g._runBossesDefeated) ?? 0) || 0)));
       const bestKillStreak = Math.max(0, Math.floor(Number(o.bestKillStreak ?? (g && g.bestKillStreak) ?? 0) || 0));
       const extractionStreak = Math.max(0, Math.floor(Number(o.extractionStreak ?? (metaState && metaState.extractionStreak) ?? 0) || 0));
       const gearPower = Math.max(0, Math.round(Number(o.gearPower ?? (m ? getEquippedGearPower(m) : 0)) || 0));
@@ -4545,6 +4926,9 @@ const NeonSystems = (() => {
       const fractureKeyId = (typeof rawFractureKey === 'string' && FRACTURE_KEY_DEFS[rawFractureKey]) ? rawFractureKey : '';
       const fractureKeyName = fractureKeyId ? FRACTURE_KEY_DEFS[fractureKeyId].name : '';
 
+      const topPerks = _extractTopPerks(g, o);
+      const arch = deriveBuildArchetype(stats, metaState, activeKeystoneIds, harmonicSequenceIds, relicIds);
+
       const outcomeBonus = outcome === 'ARCHITECT CLEARED' ? 2500 : (outcome === 'SAFE EXTRACTION' ? 1200 : 0);
       const score = Math.max(0, Math.floor(
         runTime * 10
@@ -4574,6 +4958,7 @@ const NeonSystems = (() => {
         playerLevel,
         runTime,
         enemiesKilled,
+        bossesDefeated,
         bestKillStreak,
         extractionStreak,
         gearPower,
@@ -4589,6 +4974,14 @@ const NeonSystems = (() => {
         relicNames,
         fractureKeyId,
         fractureKeyName,
+        topPerks,
+        dominantElement: arch.dominantElement,
+        archetypeTitle: arch.archetypeTitle,
+        archetypeColor: arch.archetypeColor,
+        pbDelta: null,
+        dailyDelta: null,
+        isNewBest: false,
+        isNewDailyBest: false,
         score,
         buildCode: ''
       };
@@ -4596,39 +4989,99 @@ const NeonSystems = (() => {
       return snapshot;
     }
 
-    function _collectBuildPillars(snap) {
+    function collectBuildPillars(snap, limit = 6) {
+      const s = (snap && typeof snap === 'object') ? snap : {};
+      const cap = Math.max(1, Math.floor(Number(limit) || 6));
       const pillars = [];
-      if (Array.isArray(snap.activeKeystoneIds)) {
-        for (const kId of snap.activeKeystoneIds) {
-          if (KEYSTONE_NAMES[kId]) pillars.push(KEYSTONE_NAMES[kId]);
+      const seen = new Set();
+      const pushUnique = (label) => {
+        if (typeof label !== 'string') return;
+        const clean = label.replace(/[\r\n]+/g, ' ').trim();
+        if (!clean || seen.has(clean) || pillars.length >= cap) return;
+        seen.add(clean);
+        pillars.push(clean);
+      };
+      if (Array.isArray(s.activeKeystoneIds)) {
+        for (const kId of s.activeKeystoneIds) {
+          if (KEYSTONE_NAMES[kId]) pushUnique(KEYSTONE_NAMES[kId]);
         }
       }
-      if (Array.isArray(snap.harmonicSequenceNames) && snap.harmonicSequenceNames.length > 0) {
-        for (const name of snap.harmonicSequenceNames) {
-          if (typeof name === 'string' && name) pillars.push(name);
+      if (Array.isArray(s.harmonicSequenceNames) && s.harmonicSequenceNames.length > 0) {
+        for (const name of s.harmonicSequenceNames) {
+          pushUnique(name);
         }
-      } else if (Array.isArray(snap.harmonicSequenceIds)) {
-        for (const hId of snap.harmonicSequenceIds) {
-          const hName = _getHarmonicSequenceName(hId);
-          if (hName) pillars.push(hName);
-        }
-      }
-      if (Array.isArray(snap.relicNames) && snap.relicNames.length > 0) {
-        for (const rName of snap.relicNames) {
-          if (typeof rName === 'string' && rName) pillars.push(rName);
-        }
-      } else if (Array.isArray(snap.relicIds)) {
-        for (const rId of snap.relicIds) {
-          const rName = _getRelicName(rId);
-          if (rName) pillars.push(rName);
+      } else if (Array.isArray(s.harmonicSequenceIds)) {
+        for (const hId of s.harmonicSequenceIds) {
+          pushUnique(_getHarmonicSequenceName(hId));
         }
       }
-      if (snap.fractureKeyName) {
-        pillars.push(snap.fractureKeyName);
-      } else if (snap.fractureKeyId && FRACTURE_KEY_DEFS[snap.fractureKeyId]) {
-        pillars.push(FRACTURE_KEY_DEFS[snap.fractureKeyId].name);
+      if (Array.isArray(s.relicNames) && s.relicNames.length > 0) {
+        for (const rName of s.relicNames) {
+          pushUnique(rName);
+        }
+      } else if (Array.isArray(s.relicIds)) {
+        for (const rId of s.relicIds) {
+          pushUnique(_getRelicName(rId));
+        }
+      }
+      if (s.fractureKeyName) {
+        pushUnique(s.fractureKeyName);
+      } else if (s.fractureKeyId && FRACTURE_KEY_DEFS[s.fractureKeyId]) {
+        pushUnique(FRACTURE_KEY_DEFS[s.fractureKeyId].name);
+      }
+      if (pillars.length < cap && Array.isArray(s.topPerks)) {
+        for (const rawPerk of s.topPerks) {
+          const cleanPerk = _sanitizePerkEntry(rawPerk);
+          if (!cleanPerk) continue;
+          const label = cleanPerk.stacks > 1 ? `${cleanPerk.name} x${cleanPerk.stacks}` : cleanPerk.name;
+          pushUnique(label);
+          if (pillars.length >= cap) break;
+        }
       }
       return pillars;
+    }
+
+    function formatRivalBadge(snap) {
+      const s = (snap && typeof snap === 'object') ? snap : {};
+      if (s.mode === 'daily' && s.isNewDailyBest) {
+        if (typeof s.dailyDelta === 'number' && Number.isFinite(s.dailyDelta)) {
+          return `[DAILY PB +${Math.max(0, Math.round(s.dailyDelta))}]`;
+        }
+        if (s.isNewBest && typeof s.pbDelta === 'number' && Number.isFinite(s.pbDelta)) {
+          return `[NEW PB +${Math.max(0, Math.round(s.pbDelta))}]`;
+        }
+        return '[DAILY PB]';
+      }
+      if (s.isNewBest) {
+        if (typeof s.pbDelta === 'number' && Number.isFinite(s.pbDelta)) {
+          return `[NEW PB +${Math.max(0, Math.round(s.pbDelta))}]`;
+        }
+        return '[NEW PB]';
+      }
+      if (typeof s.pbDelta === 'number' && Number.isFinite(s.pbDelta)) {
+        const d = Math.round(s.pbDelta);
+        return d < 0 ? `[PB ${d}]` : `[PB +${d}]`;
+      }
+      if (s.mode === 'daily' && typeof s.dailyDelta === 'number' && Number.isFinite(s.dailyDelta)) {
+        const dd = Math.round(s.dailyDelta);
+        return dd < 0 ? `[DAILY ${dd}]` : `[DAILY +${dd}]`;
+      }
+      return '';
+    }
+
+    function _resolveSnapshotArchetype(s) {
+      if (s && typeof s.archetypeTitle === 'string' && s.archetypeTitle.trim()) {
+        const dom = (typeof s.dominantElement === 'string' && ELEMENT_COLORS[s.dominantElement]) ? s.dominantElement : 'void';
+        const col = (typeof s.archetypeColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(s.archetypeColor))
+          ? s.archetypeColor
+          : (ELEMENT_COLORS[dom] || '#00eeff');
+        return {
+          dominantElement: dom,
+          archetypeTitle: s.archetypeTitle.replace(/[\r\n]+/g, ' ').trim().toUpperCase().slice(0, 36),
+          archetypeColor: col
+        };
+      }
+      return deriveBuildArchetype(null, null, s && s.activeKeystoneIds, s && s.harmonicSequenceIds, s && s.relicIds);
     }
 
     /** Formats a 4-line Discord/Reddit plain-text summary without mode-leak strings. */
@@ -4646,16 +5099,19 @@ const NeonSystems = (() => {
       const dps = Math.max(0, Math.round(Number(s.dps) || 0));
       const ehp = Math.max(0, Math.round(Number(s.ehp) || 0));
       const kills = Math.max(0, Math.floor(Number(s.enemiesKilled) || 0));
+      const bosses = Math.min(999, Math.max(0, Math.floor(Number(s.bossesDefeated) || 0)));
       const streak = Math.max(0, Math.floor(Number(s.bestKillStreak) || 0));
       const buildCode = (typeof s.buildCode === 'string' && decodeBuildCode(s.buildCode).valid)
         ? s.buildCode
         : encodeBuildCode(s);
-      const pillars = _collectBuildPillars(s);
-      const buildLine = pillars.length > 0 ? pillars.slice(0, 5).join(' • ') : 'BASELINE CHASSIS';
+      const arch = _resolveSnapshotArchetype(s);
+      const rivalBadge = formatRivalBadge(s);
+      const pillars = collectBuildPillars(s, 5);
+      const buildLine = pillars.length > 0 ? pillars.join(' • ') : 'BASELINE CHASSIS';
 
-      const line1 = `[NEONCORE] ${outcome} // ${modeLabel} P${phase}·S${sing}${s.mode === 'descent' ? ` D${depth}` : ''} // SEED ${seed}`;
-      const line2 = `DPS ${dps} | EHP ${ehp} | TIME ${mm}:${ss} | KILLS ${kills} (${streak}x)`;
-      const line3 = `BUILD: ${buildLine}`;
+      const line1 = `[NEONCORE] ${outcome} // ${modeLabel} P${phase}·S${sing}${s.mode === 'descent' ? ` D${depth}` : ''} // SEED ${seed}${rivalBadge ? ` ${rivalBadge}` : ''}`;
+      const line2 = `DPS ${dps} | EHP ${ehp} | TIME ${mm}:${ss} | KILLS ${kills} (${streak}x) | BOSSES ${bosses}`;
+      const line3 = `[BUILD ${arch.archetypeTitle}] ${buildLine}`;
       const line4 = `SIGNAL: ${buildCode}`;
       return `${line1}\n${line2}\n${line3}\n${line4}`;
     }
@@ -4694,11 +5150,14 @@ const NeonSystems = (() => {
       }
 
       let drawOps = 0;
+      const arch = _resolveSnapshotArchetype(s);
+      const rivalBadge = formatRivalBadge(s);
       const accent = s.outcome === 'ARCHITECT CLEARED'
         ? '#ffd700'
         : (s.outcome === 'SAFE EXTRACTION'
             ? '#00eeff'
             : (s.mode === 'descent' ? '#ff22ee' : (s.mode === 'daily' ? '#ffaa00' : '#ff3366')));
+      const elemTone = arch.archetypeColor || accent;
       const secondary = s.singularityLevel >= 3 ? '#ff88ff' : '#44aaff';
 
       if (typeof ctx.save === 'function') ctx.save();
@@ -4720,22 +5179,24 @@ const NeonSystems = (() => {
         drawOps++;
       }
 
-      // Outer Frame + Left Accent Stripe
+      // Outer Frame + Dual-Tone Left Accent Stripe
       ctx.strokeStyle = accent;
       ctx.lineWidth = 2;
       ctx.strokeRect(10, 10, width - 20, height - 20);
       drawOps++;
       ctx.fillStyle = accent;
-      ctx.fillRect(10, 10, 8, height - 20);
-      drawOps++;
+      ctx.fillRect(10, 10, 8, Math.floor((height - 20) * 0.5));
+      ctx.fillStyle = elemTone;
+      ctx.fillRect(10, 10 + Math.floor((height - 20) * 0.5), 8, Math.ceil((height - 20) * 0.5));
+      drawOps += 2;
 
-      // Procedural Vector Core Emblem (top-right)
+      // Dual-Tone Element Core Emblem (top-right)
       const embX = 720;
       const embY = 74;
       const sides = Math.min(10, Math.max(5, 4 + (_clampInt(s.phase, 1, 4, 1))));
       for (const rad of [38, 26, 14]) {
-        ctx.strokeStyle = rad === 26 ? secondary : accent;
-        ctx.lineWidth = rad === 38 ? 2 : 1.4;
+        ctx.strokeStyle = rad === 38 ? accent : (rad === 26 ? elemTone : secondary);
+        ctx.lineWidth = rad === 38 ? 2 : 1.5;
         ctx.beginPath();
         for (let i = 0; i <= sides; i++) {
           const ang = (Math.PI * 2 * i) / sides - Math.PI * 0.5;
@@ -4747,6 +5208,17 @@ const NeonSystems = (() => {
         ctx.stroke();
         drawOps++;
       }
+      // Inner element core diamond
+      ctx.fillStyle = elemTone;
+      ctx.beginPath();
+      ctx.moveTo(embX, embY - 7);
+      ctx.lineTo(embX + 7, embY);
+      ctx.lineTo(embX, embY + 7);
+      ctx.lineTo(embX - 7, embY);
+      ctx.closePath();
+      ctx.fill();
+      drawOps++;
+
       const spokeCount = Math.min(8, Math.max(3, (Array.isArray(s.harmonicSequenceIds) ? s.harmonicSequenceIds.length : 0) + 3));
       ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
       ctx.lineWidth = 1;
@@ -4766,6 +5238,7 @@ const NeonSystems = (() => {
       const depth = _clampInt(s.descentDepth, 1, 9999, 1);
       const lvl = _clampInt(s.playerLevel, 1, 999, 1);
       const seed = _sanitizeSeed(s.seed);
+      const bosses = Math.min(999, Math.max(0, Math.floor(Number(s.bossesDefeated) || 0)));
       const featsUnlocked = Math.max(0, Math.floor(Number(s.featsUnlocked) || 0));
       const featsTotal = Math.max(1, Math.floor(Number(s.featsTotal) || ACHIEVEMENT_CATALOG.length));
       const score = Math.max(0, Math.floor(Number(s.score) || 0));
@@ -4773,17 +5246,42 @@ const NeonSystems = (() => {
       ctx.textAlign = 'left';
       ctx.fillStyle = accent;
       ctx.font = 'bold 13px monospace';
-      ctx.fillText(`NEONCORE SIGNAL CARD // ${modeLabel} • P${phase} • S${sing}${s.mode === 'descent' ? ` • D${depth}` : ''}`, 34, 42, 620);
+      ctx.fillText(`NEONCORE SIGNAL CARD // ${modeLabel} • P${phase} • S${sing}${s.mode === 'descent' ? ` • D${depth}` : ''}`, 34, 42, rivalBadge ? 436 : 620);
       drawOps++;
 
+      if (rivalBadge) {
+        const isPositiveDelta = s.isNewBest || s.isNewDailyBest;
+        const ribCol = s.isNewDailyBest ? '#ffd700' : (isPositiveDelta ? '#00ffaa' : '#ff4488');
+        const ribX = 480;
+        const ribY = 25;
+        const ribW = 186;
+        const ribH = 22;
+        ctx.fillStyle = isPositiveDelta ? 'rgba(0, 255, 170, 0.16)' : 'rgba(255, 68, 136, 0.18)';
+        ctx.fillRect(ribX, ribY, ribW, ribH);
+        ctx.strokeStyle = ribCol;
+        ctx.lineWidth = 1.4;
+        ctx.strokeRect(ribX, ribY, ribW, ribH);
+        ctx.textAlign = 'center';
+        ctx.fillStyle = ribCol;
+        ctx.font = 'bold 11px monospace';
+        ctx.fillText(rivalBadge, ribX + ribW * 0.5, ribY + 15, ribW - 12);
+        drawOps += 3;
+        ctx.textAlign = 'left';
+      }
+
       ctx.fillStyle = '#ffffff';
-      ctx.font = 'bold 30px monospace';
-      ctx.fillText(String(s.outcome || 'SYSTEM FAILURE'), 34, 78, 620);
+      ctx.font = 'bold 28px monospace';
+      ctx.fillText(String(s.outcome || 'SYSTEM FAILURE'), 34, 72, 626);
+      drawOps++;
+
+      ctx.fillStyle = elemTone;
+      ctx.font = 'bold 13px monospace';
+      ctx.fillText(`SIGNATURE BUILD // ${arch.archetypeTitle}`, 34, 96, 626);
       drawOps++;
 
       ctx.fillStyle = '#aaddff';
-      ctx.font = '13px monospace';
-      ctx.fillText(`SEED #${seed}  •  CORE LVL ${lvl}  •  FEATS ${featsUnlocked}/${featsTotal}  •  SCORE ${score}`, 34, 104, 620);
+      ctx.font = '12px monospace';
+      ctx.fillText(`SEED #${seed}  •  CORE LVL ${lvl}  •  BOSSES ${bosses}  •  FEATS ${featsUnlocked}/${featsTotal}  •  SCORE ${score}`, 34, 117, 626);
       drawOps++;
 
       // 4 Stat Tiles (DPS / EHP / TIME / KILLS)
@@ -4794,12 +5292,12 @@ const NeonSystems = (() => {
         { label: 'EST. DPS', value: String(Math.max(0, Math.round(Number(s.dps) || 0))), sub: `GEAR ${Math.max(0, Math.round(Number(s.gearPower) || 0))}`, col: '#ffaa00' },
         { label: 'EFFECTIVE EHP', value: String(Math.max(0, Math.round(Number(s.ehp) || 0))), sub: `SHIELD ${Math.max(0, Math.round(Number(s.shield) || 0))}`, col: '#00eeff' },
         { label: 'SURVIVAL TIME', value: `${mm}:${ss}`, sub: `EXT STREAK ${Math.max(0, Math.floor(Number(s.extractionStreak) || 0))}`, col: '#00ffaa' },
-        { label: 'HOSTILES PURGED', value: String(Math.max(0, Math.floor(Number(s.enemiesKilled) || 0))), sub: `MAX STREAK ${Math.max(0, Math.floor(Number(s.bestKillStreak) || 0))}x`, col: '#ff4488' }
+        { label: 'HOSTILES PURGED', value: String(Math.max(0, Math.floor(Number(s.enemiesKilled) || 0))), sub: `STREAK ${Math.max(0, Math.floor(Number(s.bestKillStreak) || 0))}x • BOSS ${bosses}`, col: '#ff4488' }
       ];
       const tileW = 172;
       const tileH = 92;
       const tileGap = 14;
-      const tileY = 132;
+      const tileY = 134;
       for (let i = 0; i < tiles.length; i++) {
         const t = tiles[i];
         const tx = 34 + i * (tileW + tileGap);
@@ -4823,14 +5321,14 @@ const NeonSystems = (() => {
         drawOps += 3;
       }
 
-      // Curated Build Pillars Strip
+      // Curated Build Pillars + Top Perks Strip (6 Slots)
       ctx.fillStyle = '#9ec7eb';
       ctx.font = 'bold 12px monospace';
       ctx.textAlign = 'left';
-      ctx.fillText('SIGNATURE BUILD PILLARS', 34, 254, 730);
+      ctx.fillText('CORE BUILD PILLARS & TOP PERKS', 34, 252, 730);
       drawOps++;
 
-      const pillars = _collectBuildPillars(s).slice(0, 6);
+      const pillars = collectBuildPillars(s, 6);
       const badges = pillars.length > 0 ? pillars : ['BASELINE CHASSIS'];
       const cols = 3;
       const badgeW = 236;
@@ -4842,7 +5340,7 @@ const NeonSystems = (() => {
         const by = 266 + rowIdx * (badgeH + 10);
         ctx.fillStyle = 'rgba(12, 24, 52, 0.94)';
         ctx.fillRect(bx, by, badgeW, badgeH);
-        ctx.strokeStyle = i === 0 ? accent : 'rgba(0, 238, 255, 0.48)';
+        ctx.strokeStyle = i === 0 ? elemTone : 'rgba(0, 238, 255, 0.48)';
         ctx.lineWidth = 1.2;
         ctx.strokeRect(bx, by, badgeW, badgeH);
         ctx.fillStyle = '#eef8ff';
@@ -4882,7 +5380,12 @@ const NeonSystems = (() => {
       FRACTURE_KEY_ORDER,
       OUTCOMES,
       MODES,
+      ELEMENT_COLORS,
       _computeDpsAndEhp,
+      deriveBuildArchetype,
+      compareAgainstRecords,
+      collectBuildPillars,
+      formatRivalBadge,
       captureRunSnapshot,
       encodeBuildCode,
       decodeBuildCode,

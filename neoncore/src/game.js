@@ -172,6 +172,7 @@ class Game {
     this.perkPointsCollected = 0;
     this.totalXpEarned = 0;
     this.enemiesKilled = 0;
+    this._runBossesDefeated = 0;
     this.pendingBonusLevelUps = 0;
     this.lastLevelWasBonusPerk = false;
     this.chronoPulseTimer = 0;
@@ -840,7 +841,11 @@ class Game {
       NeonSystems.RunSummary &&
       typeof NeonSystems.RunSummary.captureRunSnapshot === 'function'
     ) {
-      return NeonSystems.RunSummary.captureRunSnapshot(this, typeof Meta !== 'undefined' ? Meta : null);
+      const liveSnap = NeonSystems.RunSummary.captureRunSnapshot(this, typeof Meta !== 'undefined' ? Meta : null);
+      if (typeof NeonSystems.RunSummary.compareAgainstRecords === 'function') {
+        return NeonSystems.RunSummary.compareAgainstRecords(liveSnap, typeof Meta !== 'undefined' ? Meta : null);
+      }
+      return liveSnap;
     }
     return null;
   }
@@ -12800,9 +12805,13 @@ class Game {
     let activeCardSource = 'live';
 
     if (cardMode === 'card') {
+      const rs = (typeof NeonSystems !== 'undefined' && NeonSystems && NeonSystems.RunSummary) ? NeonSystems.RunSummary : null;
       const availSources = this._getAvailablePauseMapCardSources();
       activeCardSource = availSources.includes(this.mapCardSource) ? this.mapCardSource : 'live';
-      const snap = this._getActivePauseMapCardSnapshot();
+      let snap = this._getActivePauseMapCardSnapshot();
+      if (activeCardSource === 'live' && snap && rs && typeof rs.compareAgainstRecords === 'function') {
+        snap = rs.compareAgainstRecords(snap, typeof Meta !== 'undefined' ? Meta : null);
+      }
       const modeLabel = snap
         ? (snap.mode === 'daily' ? 'DAILY' : (snap.mode === 'descent' ? 'CRUCIBLE' : 'OVERWORLD'))
         : (this.isDescentMode ? 'CRUCIBLE' : 'OVERWORLD');
@@ -12810,40 +12819,47 @@ class Game {
       isUnlocked = true;
       cardCol = (snap && snap.outcome === 'ARCHITECT CLEARED')
         ? '#ffd700'
-        : ((snap && snap.mode === 'descent') ? '#ff22ee' : (accentColor || '#00eeff'));
+        : ((snap && snap.mode === 'descent')
+            ? '#ff22ee'
+            : ((snap && snap.archetypeColor) || accentColor || '#00eeff'));
       speakerLine = snap
         ? `${srcTag} // ${modeLabel} P${snap.phase}·S${snap.singularityLevel}${snap.mode === 'descent' ? ` D${snap.descentDepth}` : ''}`
         : `${srcTag} // ${modeLabel}`;
-      titleLine = snap ? `${snap.outcome} • #${snap.seed}` : 'NO SIGNAL DATA';
+      const archTitle = (snap && typeof snap.archetypeTitle === 'string' && snap.archetypeTitle.trim())
+        ? snap.archetypeTitle.trim()
+        : 'VECTOR CHASSIS';
+      const rivalBadge = (snap && rs && typeof rs.formatRivalBadge === 'function')
+        ? rs.formatRivalBadge(snap)
+        : '';
+      titleLine = snap
+        ? `${archTitle}${rivalBadge ? ` ${rivalBadge}` : ''}`
+        : 'NO SIGNAL DATA';
       if (snap) {
         const mm = String(Math.floor((snap.runTime || 0) / 60)).padStart(2, '0');
         const ss = String((snap.runTime || 0) % 60).padStart(2, '0');
-        const pillars = [];
-        if (Array.isArray(snap.activeKeystoneIds)) {
-          const kNames = {
-            glass_cannon: 'Overclocked Core',
-            ancestral_bond: 'Autonomous Architect',
-            chaos_inoculation: 'Synthetic Singularity',
-            avatar_of_fire: 'Absolute Ignition',
-            crimson_dance: 'Hemorrhaging Nanobots'
-          };
-          for (const kId of snap.activeKeystoneIds) {
-            if (kNames[kId]) pillars.push(kNames[kId]);
+        const bosses = Math.max(0, Math.floor(Number(snap.bossesDefeated) || 0));
+        let pillars = [];
+        if (rs && typeof rs.collectBuildPillars === 'function') {
+          pillars = rs.collectBuildPillars(snap, 4);
+        } else {
+          if (Array.isArray(snap.harmonicSequenceNames)) {
+            for (const hn of snap.harmonicSequenceNames) {
+              if (hn) pillars.push(hn);
+            }
+          }
+          if (Array.isArray(snap.relicNames)) {
+            for (const rn of snap.relicNames) {
+              if (rn) pillars.push(rn);
+            }
+          }
+          if (pillars.length < 4 && Array.isArray(snap.topPerks)) {
+            for (const tp of snap.topPerks) {
+              if (tp && tp.name) pillars.push(tp.stacks > 1 ? `${tp.name} x${tp.stacks}` : tp.name);
+            }
           }
         }
-        if (Array.isArray(snap.harmonicSequenceNames)) {
-          for (const hn of snap.harmonicSequenceNames) {
-            if (hn) pillars.push(hn);
-          }
-        }
-        if (Array.isArray(snap.relicNames)) {
-          for (const rn of snap.relicNames) {
-            if (rn) pillars.push(rn);
-          }
-        }
-        if (snap.fractureKeyName) pillars.push(snap.fractureKeyName);
-        const pillarStr = pillars.length > 0 ? pillars.slice(0, 4).join(' • ') : 'Baseline Chassis';
-        bodyText = `DPS ${snap.dps} • EHP ${snap.ehp} • ${mm}:${ss} • ${snap.enemiesKilled} KILLS (${snap.bestKillStreak}x) | ${pillarStr} | FEATS ${snap.featsUnlocked}/${snap.featsTotal} | ${snap.buildCode}`;
+        const pillarLine = pillars.length > 0 ? pillars.slice(0, 4).join(' • ') : 'Baseline Chassis';
+        bodyText = `${snap.outcome} • #${snap.seed} | DPS ${snap.dps} • EHP ${snap.ehp} • ${mm}:${ss} • ${snap.enemiesKilled} KILLS (${snap.bestKillStreak}x) • ${bosses} BOSS | ${pillarLine} | FEATS ${snap.featsUnlocked}/${snap.featsTotal} | ${snap.buildCode}`;
       } else {
         bodyText = 'Run telemetry offline.';
       }
@@ -13329,6 +13345,7 @@ class Game {
           }
       }
       if (e.isBoss) {
+          this._runBossesDefeated = (this._runBossesDefeated || 0) + 1;
           bossDefeatedThisDeath = true;
           shouldEvalAchievements = true;
           if (typeof Meta !== 'undefined' && typeof Meta.recordLifetimeStat === 'function') {

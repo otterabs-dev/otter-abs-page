@@ -126,7 +126,8 @@ const defaultSave = {
     crucibleWardensSlain: 0
   },
   lastRunSummary: null,
-  bestRunSummary: null
+  bestRunSummary: null,
+  bestDailySummary: null
 };
 
 const STARTER_PERKS = ["hp_up", "dmg_up", "speed_up", "fire_rate_up", "crit_chance_up", "crit_dmg_up"];
@@ -211,7 +212,25 @@ function sanitizeModuleEntry(mod, expectedSlot = null) {
 
 const VALID_SUMMARY_OUTCOMES = ['ARCHITECT CLEARED', 'SAFE EXTRACTION', 'CRUCIBLE FALL', 'SYSTEM FAILURE'];
 const VALID_SUMMARY_MODES = ['overworld', 'daily', 'descent'];
+const VALID_KEYSTONE_IDS = ['glass_cannon', 'ancestral_bond', 'chaos_inoculation', 'avatar_of_fire', 'crimson_dance'];
+const VALID_SUMMARY_ELEMENT_COLORS = {
+  fire: '#ff6b4a',
+  frost: '#5cc4ff',
+  storm: '#00eeff',
+  toxin: '#33ff66',
+  blood: '#ff4d88',
+  holy: '#ffee88',
+  earth: '#e0a462',
+  void: '#00eeff'
+};
 const SUMMARY_BUILD_CODE_RE = /^NC2-[ODC][A-Z0-9]{1,16}-P[1-4]S[1-5]D\d{1,4}-K[0-9A-F]{1,2}-H[0-9A-F]{1,7}-R[0-9A-F]{1,3}-F[0-3]-[0-9A-F]{4}$/;
+
+function sanitizeSignedDelta(val) {
+  if (val === null || val === undefined || val === '') return null;
+  const num = Number(val);
+  if (!Number.isFinite(num)) return null;
+  return Math.max(-9999999, Math.min(9999999, Math.round(num)));
+}
 
 function sanitizeRunSummary(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
@@ -253,6 +272,32 @@ function sanitizeRunSummary(raw) {
     : '';
   const fractureKeyName = typeof raw.fractureKeyName === 'string' ? raw.fractureKeyName.trim().slice(0, 48) : '';
 
+  const cleanTopPerks = [];
+  if (Array.isArray(raw.topPerks)) {
+    const seenPerks = new Set();
+    for (const p of raw.topPerks) {
+      if (!p || typeof p !== 'object' || Array.isArray(p)) continue;
+      const pid = typeof p.id === 'string' ? p.id.trim().slice(0, 48) : '';
+      if (!pid || VALID_KEYSTONE_IDS.includes(pid) || p.isKeystone === true || seenPerks.has(pid)) continue;
+      seenPerks.add(pid);
+      const rawName = typeof p.name === 'string' ? p.name.replace(/[\r\n]+/g, ' ').trim().slice(0, 48) : '';
+      const stacks = Math.max(1, Math.min(99, sanitizeNonNegInt(p.stacks, 1)));
+      cleanTopPerks.push({ id: pid, name: rawName || pid, stacks });
+      if (cleanTopPerks.length >= 3) break;
+    }
+  }
+
+  let dominantElement = (typeof raw.dominantElement === 'string' && (VALID_SHARD_ELEMENTS.includes(raw.dominantElement) || raw.dominantElement === 'void'))
+    ? raw.dominantElement
+    : 'void';
+  let archetypeTitle = (typeof raw.archetypeTitle === 'string')
+    ? raw.archetypeTitle.replace(/[\r\n]+/g, ' ').trim().toUpperCase().slice(0, 36)
+    : '';
+  if (!archetypeTitle) archetypeTitle = 'VECTOR CHASSIS';
+  let archetypeColor = (typeof raw.archetypeColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(raw.archetypeColor.trim()))
+    ? raw.archetypeColor.trim()
+    : (VALID_SUMMARY_ELEMENT_COLORS[dominantElement] || '#00eeff');
+
   let buildCode = typeof raw.buildCode === 'string' ? raw.buildCode.trim().toUpperCase() : '';
   if (!SUMMARY_BUILD_CODE_RE.test(buildCode)) {
     buildCode = '';
@@ -269,6 +314,7 @@ function sanitizeRunSummary(raw) {
     playerLevel,
     runTime: sanitizeNonNegInt(raw.runTime, 0),
     enemiesKilled: sanitizeNonNegInt(raw.enemiesKilled, 0),
+    bossesDefeated: Math.min(999, sanitizeNonNegInt(raw.bossesDefeated, 0)),
     bestKillStreak: sanitizeNonNegInt(raw.bestKillStreak, 0),
     extractionStreak: sanitizeNonNegInt(raw.extractionStreak, 0),
     gearPower: sanitizeNonNegInt(raw.gearPower, 0),
@@ -284,9 +330,30 @@ function sanitizeRunSummary(raw) {
     relicNames,
     fractureKeyId,
     fractureKeyName,
+    topPerks: cleanTopPerks,
+    dominantElement,
+    archetypeTitle,
+    archetypeColor,
+    pbDelta: sanitizeSignedDelta(raw.pbDelta),
+    dailyDelta: sanitizeSignedDelta(raw.dailyDelta),
+    isNewBest: Boolean(raw.isNewBest),
+    isNewDailyBest: Boolean(raw.isNewDailyBest),
     score: sanitizeNonNegInt(raw.score, 0),
     buildCode
   };
+
+  if (rs && typeof rs.deriveBuildArchetype === 'function') {
+    const hasMissingOrDefaultArch = !raw.archetypeTitle || summary.archetypeTitle === 'VECTOR CHASSIS';
+    const hasBuildTraits = summary.activeKeystoneIds.length > 0
+      || summary.harmonicSequenceIds.length > 0
+      || summary.relicIds.length > 0;
+    if (hasMissingOrDefaultArch && hasBuildTraits) {
+      const derived = rs.deriveBuildArchetype(null, null, summary.activeKeystoneIds, summary.harmonicSequenceIds, summary.relicIds);
+      summary.dominantElement = derived.dominantElement;
+      summary.archetypeTitle = derived.archetypeTitle;
+      summary.archetypeColor = derived.archetypeColor;
+    }
+  }
 
   if (rs && typeof rs.decodeBuildCode === 'function' && typeof rs.encodeBuildCode === 'function') {
     if (summary.buildCode) {
@@ -726,6 +793,10 @@ const Meta = {
 
     this.data.lastRunSummary = sanitizeRunSummary(this.data.lastRunSummary);
     this.data.bestRunSummary = sanitizeRunSummary(this.data.bestRunSummary);
+    this.data.bestDailySummary = sanitizeRunSummary(this.data.bestDailySummary);
+    if (this.data.bestDailySummary && this.data.bestDailySummary.mode !== 'daily') {
+      this.data.bestDailySummary = null;
+    }
   },
 
   hardResetSlot(slotIndex) {
@@ -1528,15 +1599,42 @@ const Meta = {
     if (!this.data) return null;
     const clean = sanitizeRunSummary(summary);
     if (!clean) return null;
-    this.data.lastRunSummary = clean;
     const prevBest = sanitizeRunSummary(this.data.bestRunSummary);
-    const isBetter = !prevBest
-      || clean.score > prevBest.score
-      || (clean.score === prevBest.score && (
-        clean.phase > prevBest.phase
-        || (clean.phase === prevBest.phase && clean.descentDepth > prevBest.descentDepth)
-      ));
-    this.data.bestRunSummary = isBetter ? clean : prevBest;
+    const rawPrevDaily = sanitizeRunSummary(this.data.bestDailySummary);
+    const prevDaily = (rawPrevDaily && rawPrevDaily.mode === 'daily') ? rawPrevDaily : null;
+
+    const rs = (typeof NeonSystems !== 'undefined' && NeonSystems && NeonSystems.RunSummary) ? NeonSystems.RunSummary : null;
+    if (rs && typeof rs.compareAgainstRecords === 'function') {
+      const compared = rs.compareAgainstRecords(clean, { bestRunSummary: prevBest, bestDailySummary: prevDaily });
+      clean.pbDelta = compared.pbDelta;
+      clean.dailyDelta = compared.dailyDelta;
+      clean.isNewBest = compared.isNewBest;
+      clean.isNewDailyBest = compared.isNewDailyBest;
+    } else {
+      const isBetterPair = (cand, prev) => (!prev
+        || cand.score > prev.score
+        || (cand.score === prev.score && (
+          cand.phase > prev.phase
+          || (cand.phase === prev.phase && cand.descentDepth > prev.descentDepth)
+        )));
+      clean.pbDelta = prevBest ? (clean.score - prevBest.score) : null;
+      clean.isNewBest = isBetterPair(clean, prevBest);
+      if (clean.mode === 'daily') {
+        clean.dailyDelta = prevDaily ? (clean.score - prevDaily.score) : null;
+        clean.isNewDailyBest = isBetterPair(clean, prevDaily);
+      } else {
+        clean.dailyDelta = null;
+        clean.isNewDailyBest = false;
+      }
+    }
+
+    this.data.lastRunSummary = clean;
+    this.data.bestRunSummary = clean.isNewBest ? { ...clean } : prevBest;
+    if (clean.mode === 'daily') {
+      this.data.bestDailySummary = clean.isNewDailyBest ? { ...clean } : prevDaily;
+    } else {
+      this.data.bestDailySummary = prevDaily;
+    }
     if (!opts || !opts.deferSave) {
       this.save();
     }

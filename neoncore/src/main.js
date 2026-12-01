@@ -649,6 +649,20 @@ const NeonAudio = {
   _lastImpactTime: -10000,
   _lastTelegraphTime: -10000,
   _lastShieldBreakTime: -10000,
+  _lastWarpTickTime: -10000,
+  _procLastTimes: null,
+  _cueLastTimes: null,
+
+  _PROC_SPECS: {
+    thunderstrike:   { cd: 110, degA: 4, multA: 2.0, degB: 0, multB: 1.0, dur: 0.14, wave: 'sawtooth', noiseDur: 0.045, noiseScale0: 1.55, noiseScale1: 0.55, q: 2.6, gainT: 0.12, gainN: 0.09 },
+    smite:           { cd: 110, degA: 2, multA: 2.0, degB: 4, multB: 2.0, dur: 0.15, wave: 'sine',     noiseDur: 0.06,  noiseScale0: 1.35, noiseScale1: 1.85, q: 3.0, gainT: 0.12, gainN: 0.07 },
+    frost_nova:      { cd: 120, degA: 3, multA: 2.0, degB: 1, multB: 1.0, dur: 0.16, wave: 'triangle', noiseDur: 0.08,  noiseScale0: 1.45, noiseScale1: 0.72, q: 4.5, gainT: 0.11, gainN: 0.08 },
+    blood_nova:      { cd: 120, degA: 1, multA: 1.0, degB: 0, multB: 0.5, dur: 0.15, wave: 'triangle', noiseDur: 0.11,  noiseScale0: 0.70, noiseScale1: 0.35, q: 2.0, gainT: 0.14, gainN: 0.085 },
+    poison_nova:     { cd: 110, degA: 1, multA: 1.0, degB: 3, multB: 1.25,dur: 0.13, wave: 'triangle', noiseDur: 0.08,  noiseScale0: 0.80, noiseScale1: 1.55, q: 4.8, gainT: 0.11, gainN: 0.075 },
+    combustion:      { cd: 100, degA: 2, multA: 1.0, degB: 0, multB: 0.75,dur: 0.13, wave: 'sawtooth', noiseDur: 0.075, noiseScale0: 1.15, noiseScale1: 0.42, q: 1.8, gainT: 0.11, gainN: 0.085 },
+    black_hole:      { cd: 140, degA: 4, multA: 0.75,degB: 0, multB: 0.5, dur: 0.22, wave: 'sine',     noiseDur: 0.18,  noiseScale0: 0.90, noiseScale1: 0.32, q: 3.4, gainT: 0.15, gainN: 0.09 },
+    culling_execute: { cd: 95,  degA: 4, multA: 2.0, degB: 0, multB: 0.5, dur: 0.11, wave: 'sawtooth', noiseDur: 0.045, noiseScale0: 1.65, noiseScale1: 0.50, q: 3.0, gainT: 0.13, gainN: 0.09 }
+  },
 
   BIOME_AUDIO_PROFILES: {
     void: { rootHz: 293.66, scale: [1, 1.1892, 1.3348, 1.4983, 1.7818], wave: 'sine', filterType: 'lowpass', cutoffHz: 950 },
@@ -698,6 +712,21 @@ const NeonAudio = {
 
   _isMuted() {
     return typeof Meta !== 'undefined' && Boolean(Meta.isSoundMuted && Meta.isSoundMuted());
+  },
+
+  _hasCombatHeadroom() {
+    const cap = this.maxActiveVoices || 24;
+    return (this.activeVoices || 0) < (cap - 4);
+  },
+
+  _getBiomeProfile() {
+    const biomeId = this._resolveBiomeId(this.currentBiome);
+    return this.BIOME_AUDIO_PROFILES[biomeId] || this.BIOME_AUDIO_PROFILES.void;
+  },
+
+  _normalizeCueRoot(rootHz) {
+    const hz = Number.isFinite(rootHz) && rootHz > 0 ? rootHz : 293.66;
+    return hz < 130 ? hz * 2 : hz;
   },
 
   _ensureCtx() {
@@ -915,6 +944,7 @@ const NeonAudio = {
   },
 
   haptic(level = 'light') {
+    if (this._isMuted()) return;
     if (
       typeof window !== 'undefined' &&
       window.OtterHapticsChannel &&
@@ -927,7 +957,7 @@ const NeonAudio = {
   },
 
   playShoot(element = 'none') {
-    if (this._isMuted()) return;
+    if (this._isMuted() || !this._hasCombatHeadroom()) return;
     const now = this._nowMs();
     if (now - this.lastShotTime < 85) return;
     this.lastShotTime = now;
@@ -969,7 +999,7 @@ const NeonAudio = {
   },
 
   playXpPickup() {
-    if (this._isMuted()) return;
+    if (this._isMuted() || !this._hasCombatHeadroom()) return;
     const now = this._nowMs();
     if (now - this.lastXpTime > 450) {
       this.xpChainIndex = 0;
@@ -1070,6 +1100,7 @@ const NeonAudio = {
 
   playKill(isElite = false, isBoss = false) {
     if (this._isMuted()) return;
+    if (!isBoss && !this._hasCombatHeadroom()) return;
     const now = this._nowMs();
     if (!isElite && !isBoss && now - this.lastKillTime < 38) return;
     this.lastKillTime = now;
@@ -1088,7 +1119,7 @@ const NeonAudio = {
   },
 
   playDamage() {
-    if (this._isMuted()) return;
+    if (this._isMuted() || !this._hasCombatHeadroom()) return;
     const now = this._nowMs();
     if (now - this.lastHitTime < 240) return;
     this.lastHitTime = now;
@@ -1097,6 +1128,7 @@ const NeonAudio = {
   },
 
   playLevelUp() {
+    if (this._isMuted()) return;
     const notes = [293.66, 349.23, 440.0, 587.33];
     notes.forEach((n, idx) => {
       this._tone(n, n, 0.22, 'triangle', 0.2, idx * 0.055, 'priority', 0);
@@ -1105,14 +1137,16 @@ const NeonAudio = {
   },
 
   playRelicOrShrine() {
+    if (this._isMuted() || !this._hasCombatHeadroom()) return;
     this._tone(330, 990, 0.24, 'triangle', 0.24, 0, 'combat', 0.01);
     this._tone(660, 1320, 0.2, 'sine', 0.14, 0.08, 'combat', 0.01);
     this.haptic('medium');
   },
 
   playBossPrelude() {
+    if (this._isMuted()) return;
     this.duckCombat(0.22, 0.70);
-    if ((typeof this._isMuted !== 'function' || !this._isMuted()) && typeof NeonMusic !== 'undefined' && NeonMusic && typeof NeonMusic.duck === 'function') {
+    if (typeof NeonMusic !== 'undefined' && NeonMusic && typeof NeonMusic.duck === 'function') {
       NeonMusic.duck(0.62, 0.70);
     }
     this._tone(110, 52, 0.65, 'sawtooth', 0.22, 0, 'priority', 0.01);
@@ -1121,12 +1155,14 @@ const NeonAudio = {
   },
 
   playSwarmFormation() {
+    if (this._isMuted() || !this._hasCombatHeadroom()) return;
     this._tone(240, 480, 0.18, 'triangle', 0.15, 0, 'combat', 0.02);
     this._tone(360, 540, 0.18, 'sine', 0.12, 0.09, 'combat', 0.02);
     this.haptic('light');
   },
 
   playReviveShockwave() {
+    if (this._isMuted()) return;
     this.duckCombat(0.24, 0.50);
     this._tone(180, 42, 0.35, 'sawtooth', 0.32, 0, 'priority', 0.01);
     this._tone(440, 880, 0.3, 'triangle', 0.25, 0.06, 'priority', 0.01);
@@ -1134,6 +1170,7 @@ const NeonAudio = {
   },
 
   playBossTelegraph(kind = 'attack') {
+    if (this._isMuted()) return;
     const heavyDuck = kind === 'shatter' || kind === 'expose' || kind === 'slam';
     this.duckCombat(heavyDuck ? 0.26 : 0.32, 0.40);
     if (kind === 'teleport') {
@@ -1156,8 +1193,7 @@ const NeonAudio = {
   },
 
   playHitFeedback(kind = 'armor') {
-    if (this._isMuted()) return;
-    if (this.activeVoices >= (this.maxActiveVoices || 24) - 4) return;
+    if (this._isMuted() || !this._hasCombatHeadroom()) return;
     const now = this._nowMs();
     if (now - this._lastImpactTime < 65) return;
     this._lastImpactTime = now;
@@ -1190,8 +1226,7 @@ const NeonAudio = {
   },
 
   playEnemyTelegraph(kind = 'aim_lock') {
-    if (this._isMuted()) return;
-    if (this.activeVoices >= (this.maxActiveVoices || 24) - 4) return;
+    if (this._isMuted() || !this._hasCombatHeadroom()) return;
     const now = this._nowMs();
     if (now - this._lastTelegraphTime < 220) return;
     this._lastTelegraphTime = now;
@@ -1202,6 +1237,123 @@ const NeonAudio = {
       this._tone(1180, 1680, 0.045, 'sine', 0.095, 0, 'combat', 0.01);
       this._tone(1680, 1680, 0.035, 'triangle', 0.07, 0.032, 'combat', 0.01);
     }
+  },
+
+  playAbilityProc(kind, element = null) {
+    if (this._isMuted() || !this._hasCombatHeadroom()) return;
+    const k = typeof kind === 'string' && kind.trim() ? kind.trim().toLowerCase() : 'combustion';
+    const spec = this._PROC_SPECS[k] || this._PROC_SPECS.combustion;
+    const now = this._nowMs();
+    if (!this._procLastTimes) this._procLastTimes = Object.create(null);
+    const last = Number.isFinite(this._procLastTimes[k]) ? this._procLastTimes[k] : -10000;
+    if (now - last < spec.cd) return;
+    this._procLastTimes[k] = now;
+
+    const profile = this._getBiomeProfile();
+    const rawEl = typeof element === 'string' ? element.trim().toLowerCase() : '';
+    const mappedEl = rawEl === 'ice' ? 'frost' : (rawEl === 'lightning' ? 'storm' : (rawEl === 'poison' ? 'toxin' : rawEl));
+    const elProfile = (mappedEl && this.BIOME_AUDIO_PROFILES[mappedEl]) ? this.BIOME_AUDIO_PROFILES[mappedEl] : null;
+
+    const base = this._normalizeCueRoot(profile.rootHz);
+    const scale = Array.isArray(profile.scale) && profile.scale.length >= 4 ? profile.scale : this.BIOME_AUDIO_PROFILES.void.scale;
+    const rA = scale[spec.degA % scale.length] || 1;
+    const rB = scale[spec.degB % scale.length] || 1;
+    const fStart = Math.max(40, base * rA * spec.multA);
+    const fEnd = Math.max(35, base * rB * spec.multB);
+    const bodyWave = (elProfile && elProfile.wave && elProfile.wave !== 'square') ? elProfile.wave : (spec.wave || profile.wave || 'triangle');
+    const baseCut = elProfile ? (profile.cutoffHz * 0.7 + elProfile.cutoffHz * 0.3) : profile.cutoffHz;
+    const c0 = Math.max(60, baseCut * spec.noiseScale0);
+    const c1 = Math.max(60, baseCut * spec.noiseScale1);
+
+    this._noiseBurst(profile.filterType, c0, c1, spec.q, spec.noiseDur, spec.gainN, 'combat', 0);
+    this._tone(fStart, fEnd, spec.dur, bodyWave, spec.gainT, 0, 'combat', 0.01);
+  },
+
+  playCounterplayCue(kind) {
+    if (this._isMuted()) return;
+    const k = typeof kind === 'string' ? kind.trim().toLowerCase() : '';
+    const isCombatBus = k === 'evade' || k === 'vacuum';
+    if (isCombatBus && !this._hasCombatHeadroom()) return;
+
+    const cooldowns = { expose_dodge: 140, ward_save: 180, evade: 180, overcharge: 140, vacuum: 140 };
+    const cd = cooldowns[k];
+    if (!cd) return;
+
+    const now = this._nowMs();
+    if (!this._cueLastTimes) this._cueLastTimes = Object.create(null);
+    const last = Number.isFinite(this._cueLastTimes[k]) ? this._cueLastTimes[k] : -10000;
+    if (now - last < cd) return;
+    this._cueLastTimes[k] = now;
+
+    const profile = this._getBiomeProfile();
+    const base = this._normalizeCueRoot(profile.rootHz);
+    const scale = Array.isArray(profile.scale) && profile.scale.length >= 4 ? profile.scale : this.BIOME_AUDIO_PROFILES.void.scale;
+    const deg2 = scale[1] || 1.1892;
+    const deg3 = scale[2] || 1.3348;
+    const deg4 = scale[3] || 1.4983;
+    const deg5 = scale[4] || 1.7818;
+
+    if (k === 'expose_dodge') {
+      this.duckCombat(0.38, 0.28);
+      this._tone(base * deg3, base * deg3 * 1.01, 0.065, 'triangle', 0.19, 0, 'priority', 0);
+      this._tone(base * deg5 * 1.5, base * 2.0, 0.12, 'sine', 0.17, 0.045, 'priority', 0);
+      this.haptic('medium');
+    } else if (k === 'ward_save') {
+      this.duckCombat(0.35, 0.30);
+      this._noiseBurst(profile.filterType, Math.max(120, profile.cutoffHz * 0.85), Math.max(200, profile.cutoffHz * 1.45), 2.2, 0.18, 0.10, 'priority', 0);
+      this._tone(base * 0.5, base, 0.22, 'triangle', 0.22, 0, 'priority', 0);
+      this._tone(base * deg2, base * deg4 * 1.5, 0.24, 'sine', 0.16, 0.035, 'priority', 0);
+      this.haptic('medium');
+    } else if (k === 'evade') {
+      this._noiseBurst('bandpass', Math.max(400, profile.cutoffHz * 0.7), Math.max(900, profile.cutoffHz * 1.5), 3.2, 0.075, 0.09, 'combat', 0);
+      this._tone(base * 1.2, base * 2.0, 0.07, 'sine', 0.10, 0, 'combat', 0.015);
+    } else if (k === 'overcharge') {
+      const arpSteps = [0, 1, 2, 4];
+      for (let i = 0; i < arpSteps.length; i++) {
+        const ratio = scale[arpSteps[i] % scale.length] || 1;
+        const freq = base * ratio * (i === 3 ? 1.5 : 1);
+        this._tone(freq, freq * 1.02, 0.11, i % 2 === 0 ? 'triangle' : 'sine', 0.14, i * 0.038, 'priority', 0);
+      }
+    } else if (k === 'vacuum') {
+      this._noiseBurst('bandpass', Math.max(240, profile.cutoffHz * 0.4), Math.max(900, profile.cutoffHz * 1.35), 3.6, 0.15, 0.08, 'combat', 0);
+      this._tone(base * 0.75, base * deg4 * 1.5, 0.18, 'sine', 0.14, 0, 'combat', 0);
+    }
+  },
+
+  playWarpTick(frac = 0, kind = 'return_portal') {
+    if (this._isMuted() || !this._hasCombatHeadroom()) return;
+    const now = this._nowMs();
+    const last = Number.isFinite(this._lastWarpTickTime) ? this._lastWarpTickTime : -10000;
+    if (now - last < 220) return;
+    this._lastWarpTickTime = now;
+
+    const profile = this._getBiomeProfile();
+    const base = this._normalizeCueRoot(profile.rootHz);
+    const scale = Array.isArray(profile.scale) && profile.scale.length >= 4 ? profile.scale : this.BIOME_AUDIO_PROFILES.void.scale;
+    const clamped = Math.max(0, Math.min(1, Number.isFinite(Number(frac)) ? Number(frac) : 0));
+    const stepCount = scale.length * 2;
+    const stepIdx = Math.min(stepCount - 1, Math.floor(clamped * (stepCount - 1) + 1e-6));
+    const octMult = stepIdx >= scale.length ? 2 : 1;
+    const ratio = scale[stepIdx % scale.length] || 1;
+    const freq = Math.max(60, base * ratio * octMult);
+    this._tone(freq, freq * 1.015, 0.085, kind === 'overdrive' ? 'triangle' : 'sine', 0.10 + clamped * 0.05, 0, 'combat', 0);
+  },
+
+  playWarpComplete(kind = 'warp') {
+    if (this._isMuted()) return;
+    const profile = this._getBiomeProfile();
+    const base = this._normalizeCueRoot(profile.rootHz);
+    const scale = Array.isArray(profile.scale) && profile.scale.length >= 4 ? profile.scale : this.BIOME_AUDIO_PROFILES.void.scale;
+    const deg3 = scale[2] || 1.3348;
+    const deg5 = scale[4] || 1.7818;
+    const isOverdrive = kind === 'overdrive';
+    this.duckCombat(0.42, 0.30);
+    const dropStart = Math.max(70, Math.min(220, base * 0.65));
+    this._tone(dropStart * 1.5, dropStart * 0.5, 0.24, 'triangle', 0.22, 0, 'priority', 0);
+    this._tone(base * deg3, base * deg5 * (isOverdrive ? 2.0 : 1.5), 0.22, 'sine', 0.16, 0.04, 'priority', 0);
+    this._tone(base * deg5, base * 2.0, 0.24, 'triangle', 0.13, 0.085, 'priority', 0);
+    this._noiseBurst(profile.filterType, Math.max(120, profile.cutoffHz * 0.8), Math.max(240, profile.cutoffHz * 1.55), 2.4, 0.16, 0.075, 'priority', 0.03);
+    this.haptic('medium');
   }
 };
 

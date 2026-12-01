@@ -1081,6 +1081,14 @@ class Game {
     return newlyUnlocked;
   }
 
+  _playAudio(method, arg1, arg2) {
+    if (typeof NeonAudio !== 'undefined' && NeonAudio && typeof NeonAudio[method] === 'function') {
+      if (arg2 !== undefined) NeonAudio[method](arg1, arg2);
+      else if (arg1 !== undefined) NeonAudio[method](arg1);
+      else NeonAudio[method]();
+    }
+  }
+
   teleportPlayerTo(tx, ty, label = 'WARP COMPLETE', color = '#00ffff') {
     if (!this.player) return;
     this.player._inwardGateCrossing = false;
@@ -1127,7 +1135,7 @@ class Game {
     };
     this.triggerSignalCut('warp', pulseColor, 0.34, label || 'WARP COMPLETE');
     this.triggerShake(5, 0.25);
-    if (typeof NeonAudio !== 'undefined') NeonAudio.playRelicOrShrine();
+    this._playAudio('playWarpComplete');
     if (typeof FloatingText !== 'undefined' && this.floatingTexts) {
       this.floatingTexts.push(new FloatingText(tx, ty - 40, label, color, 1.2, 2.5));
     }
@@ -1681,12 +1689,14 @@ class Game {
       if (stats.specialEffects.divineShield && (this.divineShieldCooldown || 0) <= 0) {
           this.divineShieldCooldown = 20.0;
           for (let i = 0; i < 20; i++) this._pushParticle(this.player.x, this.player.y, '#ffffaa', false);
+          this._playAudio('playCounterplayCue', 'ward_save');
           return;
       }
 
       if ((stats.phaseEvasion || 0) > 0 && (this.evasionCooldown || 0) <= 0 && Math.random() < stats.phaseEvasion) {
           this.evasionCooldown = 1.1;
           this.slipstreamTimer = Math.max(this.slipstreamTimer || 0, 2.5);
+          this._playAudio('playCounterplayCue', 'evade');
           if (typeof FloatingText !== 'undefined' && this.floatingTexts) {
               this.floatingTexts.push(new FloatingText(this.player.x, this.player.y - 30, 'EVADED', '#00eeff', 0.95, 0.85));
           }
@@ -1727,6 +1737,7 @@ class Game {
           this._restoreEmergencySavePool(stats);
           dmg = 0;
           wardOrSecondWindSaved = true;
+          this._playAudio('playCounterplayCue', 'ward_save');
           for (let i = 0; i < 20; i++) this._pushParticle(this.player.x, this.player.y, '#ffee88', false);
           if (typeof FloatingText !== 'undefined' && this.floatingTexts) {
               this.floatingTexts.push(new FloatingText(this.player.x, this.player.y - 36, 'BASTION WARD!', '#ffee88', 1.25, 1.5));
@@ -1737,6 +1748,7 @@ class Game {
           this._restoreEmergencySavePool(stats);
           dmg = 0;
           wardOrSecondWindSaved = true;
+          this._playAudio('playCounterplayCue', 'ward_save');
           this.triggerLocalKineticPulse(this.player.x, this.player.y, 180, (stats.damage || 10) * 1.4, '#44ffaa', stats);
           for (let i = 0; i < 20; i++) this._pushParticle(this.player.x, this.player.y, '#44ffaa', false);
           if (typeof FloatingText !== 'undefined' && this.floatingTexts) {
@@ -1946,6 +1958,7 @@ class Game {
   }
 
   fireBloodNova(stats) {
+      this._playAudio('playAbilityProc', 'blood_nova', 'blood');
       const radius = 200 * this.getPulseRadiusMult(stats);
       const dmg = stats.damage * this.getElemDamageMult(stats, 'blood');
       const dmgOpts = (stats && stats.attributeMilestones && stats.attributeMilestones.dp50) ? { ignoreShieldAndResist: 0.25 } : null;
@@ -1973,6 +1986,7 @@ class Game {
   }
 
   fireFrostNova(stats) {
+      this._playAudio('playAbilityProc', 'frost_nova', 'frost');
       const radius = 150 * this.getPulseRadiusMult(stats);
       const dmg = stats.damage * this.getElemDamageMult(stats, 'frost');
       const statusMult = (stats && stats.attributeMilestones && stats.attributeMilestones.sr15) ? 1.30 : 1.0;
@@ -2031,6 +2045,7 @@ class Game {
   }
 
   firePoisonNova(stats, levelMult = 1, sx = null, sy = null) {
+      this._playAudio('playAbilityProc', 'poison_nova', 'toxin');
       const originX = Number.isFinite(sx) ? sx : (this.player ? this.player.x : 0);
       const originY = Number.isFinite(sy) ? sy : (this.player ? this.player.y : 0);
       const level = (stats.specialEffects.poisonNova?.level || 1) * levelMult;
@@ -4015,18 +4030,20 @@ class Game {
         }
         if (dist < this.player.radius + drop.radius + 10) {
           drop.markedForDeletion = true;
-          if (typeof NeonAudio !== 'undefined') NeonAudio.playRelicOrShrine();
           if (drop.kind === 'vacuum') {
+            this._playAudio('playCounterplayCue', 'vacuum');
             this.vacuumTimer = Math.max(this.vacuumTimer || 0, 3.0);
             if (typeof FloatingText !== 'undefined') {
               this.floatingTexts.push(new FloatingText(drop.x, drop.y - 24, 'VOID VACUUM!', '#00ffff', 1.15, 1.3));
             }
           } else if (drop.kind === 'overcharge') {
+            this._playAudio('playCounterplayCue', 'overcharge');
             this.overchargeTimer = Math.max(this.overchargeTimer || 0, 10.0);
             if (typeof FloatingText !== 'undefined') {
               this.floatingTexts.push(new FloatingText(drop.x, drop.y - 24, 'OVERCHARGE 10s!', '#ff00ff', 1.15, 1.3));
             }
           } else {
+            this._playAudio('playRelicOrShrine');
             const gainedMatter = Math.round(drop.amount * (stats.matterMult || 1));
             this.currencyCollected += gainedMatter;
             if (typeof FloatingText !== 'undefined') {
@@ -4093,6 +4110,10 @@ class Game {
     // 7. Floating texts
     if (this.floatingTexts) {
       this.floatingTexts.forEach(ft => ft.update(dt));
+    }
+
+    if (this.warpChannel && Number.isFinite(this.warpChannel.frac) && this.warpChannel.frac > 0) {
+      this._playAudio('playWarpTick', this.warpChannel.frac, this.warpChannel.kind);
     }
   }
 
@@ -5852,6 +5873,7 @@ class Game {
             this.floatingTexts.push(new FloatingText(boss.x, boss.y - 44, 'DODGED! EXPOSED!', '#00ffaa', 1.15, 1.5));
           }
           this._emitCounterplayShockwave(boss, 155, 0.36);
+          this._playAudio('playCounterplayCue', 'expose_dodge');
         }
         if (tg.burstCount > 0) {
           const burstSrcSecId = boss.homeSectorId || (!this.isDescentMode && this.world ? (this.world.getSectorAt(tg.x, tg.y)?.id || null) : null);
@@ -5882,6 +5904,7 @@ class Game {
             this.floatingTexts.push(new FloatingText(boss.x, boss.y - 44, 'INSIDE SAFE RING! EXPOSED!', '#00ffaa', 1.15, 1.5));
           }
           this._emitCounterplayShockwave(boss, 165, 0.38);
+          this._playAudio('playCounterplayCue', 'expose_dodge');
         }
         if (this.particles) {
           for (let k = 0; k < 14; k++) {
@@ -6180,6 +6203,7 @@ class Game {
             this.floatingTexts.push(new FloatingText(e.x, e.y - 42, 'DODGED! EXPOSED!', '#00ffaa', 1.1, 1.4));
           }
           this._emitCounterplayShockwave(e, 155, 0.36);
+          this._playAudio('playCounterplayCue', 'expose_dodge');
         }
         e._bossDash = null;
         e._activeDashMeta = null;
@@ -6198,6 +6222,7 @@ class Game {
           this.floatingTexts.push(new FloatingText(e.x, e.y - 42, 'DODGED! EXPOSED!', '#00ffaa', 1.1, 1.4));
         }
         this._emitCounterplayShockwave(e, 155, 0.36);
+        this._playAudio('playCounterplayCue', 'expose_dodge');
       }
       e._activeDashMeta = null;
       e._bossLockHeading = 0;
@@ -6828,6 +6853,7 @@ class Game {
                   const tsEl = this._resolveProcElement(stats, 'storm');
                   const tsElemMult = this.getElemDamageMult(stats, tsEl);
                   const tsColor = isFireConv ? '#ff6622' : '#00ffff';
+                  this._playAudio('playAbilityProc', 'thunderstrike', tsEl);
                   this.lightnings.push(new Lightning(e.x, e.y - 500, e.x, e.y, tsColor));
                   dmg += stats.damage * 1.15 * tsElemMult;
                   for (let i = 0; i < 8; i++) this._pushParticle(e.x, e.y, tsColor, false);
@@ -6914,10 +6940,12 @@ class Game {
             if (!stats.specialEffects.avatarOfFire && p.specialEffects.smite && Math.random() < 0.2 * p.specialEffects.smite.level) {
                 this.lightnings.push(new Lightning(e.x, e.y - 500, e.x, e.y, '#ffffaa', true));
                 e.takeDamage(stats.damage * 3 * this.getElemDamageMult(stats, 'holy'), hitOpts);
+                this._playAudio('playAbilityProc', 'smite', 'holy');
             }
             
             if (stats.specialEffects.cullingStrike && !e.isBoss && e.hp > 0 && (e.hp / e.maxHp) <= 0.1) {
                 e.takeDamage(e.hp, hitOpts); // Execute
+                this._playAudio('playAbilityProc', 'culling_execute', (p && p.element && p.element !== 'none') ? p.element : 'none');
             }
             
             p.piercedEnemies.add(e);
@@ -13640,9 +13668,11 @@ class Game {
           const bhEl = this._resolveProcElement(stats, 'none');
           const bhElemMult = bhEl !== 'none' ? this.getElemDamageMult(stats, bhEl) : 1.0;
           this.blackHoles.push(new BlackHole(e.x, e.y, bhLevel, stats.damage * 1.15 * bhLevel * bhElemMult));
+          this._playAudio('playAbilityProc', 'black_hole', bhEl);
       }
       const statusDurMult = (stats.attributeMilestones && stats.attributeMilestones.sr15) ? 1.30 : 1.0;
       if (stats.specialEffects.combustion && e.dots.some(d => d.type === "burn")) {
+          this._playAudio('playAbilityProc', 'combustion', 'fire');
           const radius = 100 * (1 + (stats.fireMastery || 0) * 0.1) * this.getPulseRadiusMult(stats);
           const dmg = stats.damage * 0.36 * (1 + (stats.fireMastery || 0) * 0.1) * (stats.burnDamageMult || 1.0) * this.getElemDamageMult(stats, 'fire');
           for (let i = 0; i < 20; i++) this._pushParticle(e.x, e.y, '#ff6600', false);

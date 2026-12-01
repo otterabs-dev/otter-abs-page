@@ -151,7 +151,12 @@ function getRandomPerks(count, currentPerks = [], rerollCount = 0, ignoreMinLeve
   // Synergy Engine & Mutually Exclusive Logic
   const hasBloodNova = currentPerks.some(cp => cp.id === "blood_nova");
   const hasEnergyShield = currentPerks.some(cp => cp.id === "energy_shield");
-  const hasOneHpKeystone = currentPerks.some(cp => cp.id === "glass_cannon" || cp.id === "chaos_inoculation");
+  const hasGlassCannon = currentPerks.some(cp => cp.id === "glass_cannon");
+  const hasChaosInoculation = currentPerks.some(cp => cp.id === "chaos_inoculation");
+  const hasAvatarOfFire = currentPerks.some(cp => cp.id === "avatar_of_fire");
+  const hasChainLightning = currentPerks.some(cp => cp.id === "chain_lightning");
+  const hasCrimsonDance = currentPerks.some(cp => cp.id === "crimson_dance");
+  const hasAncestralBond = currentPerks.some(cp => cp.id === "ancestral_bond");
   const hasMultiHitPerk = currentPerks.some(cp => MULTI_HIT_PERKS.includes(cp.id));
 
   if (hasBloodNova) {
@@ -160,8 +165,18 @@ function getRandomPerks(count, currentPerks = [], rerollCount = 0, ignoreMinLeve
   if (hasEnergyShield) {
     available = available.filter(p => p.id !== "blood_nova" && p.id !== "hemomancy");
   }
-  if (hasOneHpKeystone) {
+  if (hasGlassCannon) {
     available = available.filter(p => !["hp_up", "regen", "vampirism", "hemomancy", "blood_nova"].includes(p.id));
+  }
+  if (hasChaosInoculation) {
+    available = available.filter(p => p.id !== "blood_nova");
+  }
+  if (hasAvatarOfFire) {
+    const deadUnderAvatarOfFire = ["chill", "freeze", "shock", "petrify", "chain_lightning", "conduit", "plague", "smite"];
+    available = available.filter(p => !deadUnderAvatarOfFire.includes(p.id));
+  }
+  if (!hasChainLightning) {
+    available = available.filter(p => p.id !== "conduit");
   }
   if (hasMultiHitPerk) {
     available = available.filter(p => !MULTI_HIT_PERKS.includes(p.id));
@@ -192,6 +207,14 @@ function getRandomPerks(count, currentPerks = [], rerollCount = 0, ignoreMinLeve
       } else {
         w *= 0.5;
       }
+    }
+    if (
+      (hasChaosInoculation && ["hp_up", "regen", "energy_shield"].includes(perk.id)) ||
+      (hasAvatarOfFire && ["ignite", "combustion", "fire_trail", "flame_aura", "meteor"].includes(perk.id)) ||
+      (hasCrimsonDance && ["crit_chance_up", "crit_dmg_up", "blood_nova", "hemomancy"].includes(perk.id)) ||
+      (hasAncestralBond && ["pierce_up", "bounce_up", "echo", "twin_link"].includes(perk.id))
+    ) {
+      w *= 1.35;
     }
     if (rerollCount > 2 && perk.minLevel > 1) {
       w *= Math.pow(0.8, rerollCount - 2);

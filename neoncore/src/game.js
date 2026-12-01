@@ -1570,9 +1570,11 @@ class Game {
         this.player.hp = Math.min(this.player.maxHp, this.player.hp + gainedMaxHp);
     }
     
-    const aegis = stats.specialEffects.energyShield
-      ? (30 + Math.floor(stats.maxHp * 0.25) * stats.specialEffects.energyShield.level)
-      : 0;
+    const aegis = Number.isFinite(stats.aegisShieldCapacity)
+      ? Math.max(0, stats.aegisShieldCapacity)
+      : ((stats.specialEffects && stats.specialEffects.energyShield)
+        ? (30 + Math.floor((stats.preKeystoneMaxHp || stats.maxHp || 0) * 0.25) * (Number(stats.specialEffects.energyShield.level) || 0))
+        : 0);
     const newMaxShield = aegis + (stats.bonusEnergyShield || 0);
     if (newMaxShield > this.player.maxEnergyShield) {
         this.player.energyShield = Math.min(newMaxShield, this.player.energyShield + (newMaxShield - this.player.maxEnergyShield));
@@ -13974,11 +13976,12 @@ class Game {
       }
       
       if (stats.specialEffects.vampirism) {
-          if (e.isBoss || e.isElite || Math.random() < 0.08) {
+          if ((e.isBoss || e.isElite || Math.random() < 0.08) && this._hasSustainHeadroom(stats)) {
               const instVamp = this.getVoidInstability();
               const sv30Amp = (stats.attributeMilestones && stats.attributeMilestones.sv30) ? 1.30 : 1.0;
-              const healAmt = Math.max(1, Math.round(this.player.maxHp * 0.016 * sv30Amp * instVamp.sustainMult));
-              this.player.hp = Math.min(this.player.maxHp, this.player.hp + healAmt);
+              const basePool = this._getSustainBasePool(stats);
+              const healAmt = Math.max(1, basePool * 0.016 * sv30Amp * instVamp.sustainMult);
+              this._applySustainHeal(healAmt, stats);
           }
       }
       if (stats.signatureTraits && stats.signatureTraits.harvesterSurgeDmg > 0) {

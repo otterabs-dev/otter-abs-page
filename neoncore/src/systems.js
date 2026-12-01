@@ -4333,9 +4333,11 @@ const NeonSystems = (() => {
         + 0.40 * (stats.rockShardChance || 0)
         + 0.30 * (stats.ricochetChance || 0);
       const dps = (stats.damage || 0) * (stats.fireRate || 1) * projCount * critAvg * procAvg;
-      const perkShield = (stats.specialEffects && stats.specialEffects.energyShield)
-        ? (30 + Math.floor((stats.maxHp || 100) * 0.25) * (Number(stats.specialEffects.energyShield.level) || 0))
-        : 0;
+      const perkShield = Number.isFinite(stats.aegisShieldCapacity)
+        ? Math.max(0, stats.aegisShieldCapacity)
+        : ((stats.specialEffects && stats.specialEffects.energyShield)
+          ? (30 + Math.floor((stats.preKeystoneMaxHp || stats.maxHp || 100) * 0.25) * (Number(stats.specialEffects.energyShield.level) || 0))
+          : 0);
       const shield = perkShield + (stats.bonusEnergyShield || 0);
       const hpPool = Math.max(1, (stats.maxHp || 1) + shield);
       const mitFactor = Math.max(0.48, 1 - Math.min(0.52, stats.damageMitigation || 0));

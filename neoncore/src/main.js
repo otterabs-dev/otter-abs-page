@@ -4096,9 +4096,11 @@ function renderShop() {
 
 function getEffectiveShieldTotal(s) {
   if (!s) return 0;
-  const perkShield = (s.specialEffects && s.specialEffects.energyShield)
-    ? (30 + Math.floor((s.maxHp || 100) * 0.25) * s.specialEffects.energyShield.level)
-    : 0;
+  const perkShield = Number.isFinite(s.aegisShieldCapacity)
+    ? Math.max(0, s.aegisShieldCapacity)
+    : ((s.specialEffects && s.specialEffects.energyShield)
+      ? (30 + Math.floor((s.preKeystoneMaxHp || s.maxHp || 100) * 0.25) * (Number(s.specialEffects.energyShield.level) || 0))
+      : 0);
   return perkShield + (s.bonusEnergyShield || 0);
 }
 

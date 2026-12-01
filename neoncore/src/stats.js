@@ -187,21 +187,23 @@ class StatManager {
     if (current.specialEffects.crimsonDance) {
         current.critChance += 0.15;
     }
-    if (current.specialEffects.energyShield) {
-        const aegisBase = 30 + Math.floor(current.maxHp * 0.25) * current.specialEffects.energyShield.level;
-        const totalBarrier = aegisBase + (current.bonusEnergyShield || 0);
-        current.damage *= 1 + Math.min(0.85, totalBarrier / 900);
-        current.fireRate *= 1 + Math.min(0.45, totalBarrier / 1400);
-    }
+    current.preKeystoneMaxHp = Math.max(1, Math.floor(current.maxHp));
+    current.aegisShieldCapacity = 0;
+    const barrierMult = current.barrierMult !== undefined ? current.barrierMult : 1;
     if (current.specialEffects.chaosInoculation) {
-        const convertedShield = 80 + Math.floor(current.maxHp * 1.5);
-        const barrierMult = current.barrierMult !== undefined ? current.barrierMult : 1;
+        const convertedShield = 80 + Math.floor(current.preKeystoneMaxHp * 1.5);
         current.bonusEnergyShield = Math.max(0, Math.floor((current.bonusEnergyShield || 0) + convertedShield * barrierMult));
         current.maxHp = 1;
     }
     if (current.specialEffects.glassCannon) {
         current.damage *= 2.5;
         current.maxHp = 1;
+    }
+    if (current.specialEffects.energyShield) {
+        current.aegisShieldCapacity = Math.max(0, Math.round((30 + Math.floor(current.preKeystoneMaxHp * 0.25) * current.specialEffects.energyShield.level) * barrierMult));
+        const totalBarrier = current.aegisShieldCapacity + (current.bonusEnergyShield || 0);
+        current.damage *= 1 + Math.min(0.85, totalBarrier / 900);
+        current.fireRate *= 1 + Math.min(0.45, totalBarrier / 1400);
     }
     if (current.specialEffects.ancestralBond) {
         const mechSynergy = Math.min(4, Math.max(0, Math.floor(current.pierce || 0)) + Math.max(0, Math.floor(current.bounce || 0)));

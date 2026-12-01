@@ -769,9 +769,21 @@ const NeonSystems = (() => {
     const s0 = mod.sockets[0];
     const s1 = mod.sockets[1];
     if (!s0 || !s1 || !s0.element || !s1.element) return null;
+    const t0 = s0.tier === 2 ? 2 : 1;
+    const t1 = s1.tier === 2 ? 2 : 1;
+    const tierSum = t0 + t1;
+    const seqTier = tierSum >= 4 ? 3 : (tierSum === 3 ? 2 : 1);
+    const aspectPowerMult = seqTier === 3 ? 1.28 : (seqTier === 2 ? 1.15 : 1.0);
     const named = HARMONIC_SEQUENCES[`${s0.element}+${s1.element}`]
       || HARMONIC_SEQUENCES[`${s1.element}+${s0.element}`];
-    if (named) return named;
+    if (named) {
+      return {
+        ...named,
+        elements: [...named.elements],
+        seqTier,
+        aspectPowerMult
+      };
+    }
     if (!SHARD_ELEMENTS.includes(s0.element) || !SHARD_ELEMENTS.includes(s1.element)) return null;
     if (s0.element === s1.element) {
       const el = s0.element;
@@ -780,7 +792,9 @@ const NeonSystems = (() => {
         name: `Pure ${_capFirst(el)} Resonance`,
         elements: [el],
         bonus: 0.14,
-        desc: `+14% ${_capFirst(el)} Damage & +15 Attenuation`
+        desc: `+14% ${_capFirst(el)} Damage & +15 Attenuation`,
+        seqTier,
+        aspectPowerMult
       };
     }
     const pair = [s0.element, s1.element].sort();
@@ -789,7 +803,9 @@ const NeonSystems = (() => {
       name: 'Dual Harmonic Link',
       elements: [pair[0], pair[1]],
       bonus: 0.08,
-      desc: `+8% ${_capFirst(pair[0])}/${_capFirst(pair[1])} Damage, +6% Output & +10 Attenuation`
+      desc: `+8% ${_capFirst(pair[0])}/${_capFirst(pair[1])} Damage, +6% Output & +10 Attenuation`,
+      seqTier,
+      aspectPowerMult
     };
   }
 
@@ -2024,44 +2040,90 @@ const NeonSystems = (() => {
     return result;
   }
 
-  function _applyHarmonicSynergy(seq, current, stateAcc) {
+  function _applyHarmonicSynergy(seq, current, stateAcc, statMult = 1.0) {
     if (!seq) return;
+    if (!current.socketedElemBonuses) {
+      current.socketedElemBonuses = {
+        fire: 0, frost: 0, storm: 0, toxin: 0, blood: 0, holy: 0, earth: 0
+      };
+    }
+    if (!current.harmonicTraits) {
+      current.harmonicTraits = {
+        plasmaSurge: 0,
+        crystallineBastion: 0,
+        bioSiphon: 0,
+        solarEquilibrium: 0,
+        purePenBonus: 0,
+        pureFocusWeights: {},
+        dualReactionMult: 1.0,
+        dualStatusDurMult: 1.0
+      };
+    }
+    const sm = Number.isFinite(statMult) && statMult > 0 ? statMult : 1.0;
+    const effTier = _clampInt(seq.seqTier, 1, 3, 1);
+    const aspectMult = Number.isFinite(seq.aspectPowerMult) && seq.aspectPowerMult > 0
+      ? seq.aspectPowerMult
+      : (effTier === 3 ? 1.28 : (effTier === 2 ? 1.15 : 1.0));
     if (seq.id && seq.id.startsWith('pure_') && seq.elements && seq.elements[0]) {
       const el = seq.elements[0];
-      current.elemBonuses[el] = (current.elemBonuses[el] || 0) + seq.bonus;
-      stateAcc.rawAttenuation += 15;
+      current.elemBonuses[el] = (current.elemBonuses[el] || 0) + seq.bonus * sm;
+      current.socketedElemBonuses[el] = (current.socketedElemBonuses[el] || 0) + seq.bonus * sm;
+      stateAcc.rawAttenuation += Math.round(15 * sm);
+      const purePen = effTier === 3 ? 0.08 : (effTier === 2 ? 0.06 : 0.04);
+      current.harmonicTraits.purePenBonus = (current.harmonicTraits.purePenBonus || 0) + purePen;
+      current.harmonicTraits.pureFocusWeights[el] = Math.max(current.harmonicTraits.pureFocusWeights[el] || 1.0, 1.75);
       return;
     }
     if (seq.id && seq.id.startsWith('dual_') && Array.isArray(seq.elements)) {
       for (const el of seq.elements) {
-        current.elemBonuses[el] = (current.elemBonuses[el] || 0) + seq.bonus;
+        current.elemBonuses[el] = (current.elemBonuses[el] || 0) + seq.bonus * sm;
+        current.socketedElemBonuses[el] = (current.socketedElemBonuses[el] || 0) + seq.bonus * sm;
       }
-      stateAcc.additiveDamagePct += 0.06;
-      stateAcc.rawAttenuation += 10;
+      stateAcc.additiveDamagePct += 0.06 * sm;
+      stateAcc.rawAttenuation += Math.round(10 * sm);
+      const tierDual = effTier === 3 ? 0.18 : (effTier === 2 ? 0.15 : 0.12);
+      const dupCnt = Math.max(1, Math.floor(Number(seq.duplicateCount) || 1));
+      const dupExtra = dupCnt > 1 ? (dupCnt - 1) * 0.03 : 0;
+      const prevBonus = Math.max(0, (current.harmonicTraits.dualReactionMult || 1.0) - 1.0);
+      const addedBonus = prevBonus > 0 ? (tierDual * 0.5 + dupExtra) : (tierDual + dupExtra);
+      current.harmonicTraits.dualReactionMult = _roundTo(Math.min(1.24, 1.0 + prevBonus + addedBonus), 3);
+      current.harmonicTraits.dualStatusDurMult = 1.15;
       return;
     }
     switch (seq.id) {
       case 'fire+storm':
-        current.elemBonuses.fire += seq.bonus;
-        current.elemBonuses.storm += seq.bonus;
-        stateAcc.additiveDamagePct += seq.bonus;
+        current.elemBonuses.fire += seq.bonus * sm;
+        current.elemBonuses.storm += seq.bonus * sm;
+        current.socketedElemBonuses.fire += seq.bonus * sm;
+        current.socketedElemBonuses.storm += seq.bonus * sm;
+        stateAcc.additiveDamagePct += seq.bonus * sm;
+        current.harmonicTraits.plasmaSurge = Math.max(current.harmonicTraits.plasmaSurge || 0, aspectMult);
         break;
       case 'frost+earth':
-        current.elemBonuses.frost += seq.bonus;
-        current.elemBonuses.earth += seq.bonus;
-        current.shieldRechargeMult += seq.bonus;
-        stateAcc.rawAttenuation += 15;
+        current.elemBonuses.frost += seq.bonus * sm;
+        current.elemBonuses.earth += seq.bonus * sm;
+        current.socketedElemBonuses.frost += seq.bonus * sm;
+        current.socketedElemBonuses.earth += seq.bonus * sm;
+        current.shieldRechargeMult += seq.bonus * sm;
+        stateAcc.rawAttenuation += Math.round(15 * sm);
+        current.harmonicTraits.crystallineBastion = Math.max(current.harmonicTraits.crystallineBastion || 0, aspectMult);
         break;
       case 'blood+toxin':
-        current.elemBonuses.blood += seq.bonus;
-        current.elemBonuses.toxin += seq.bonus;
-        current.lifesteal = (current.lifesteal || 0) + seq.bonus;
+        current.elemBonuses.blood += seq.bonus * sm;
+        current.elemBonuses.toxin += seq.bonus * sm;
+        current.socketedElemBonuses.blood += seq.bonus * sm;
+        current.socketedElemBonuses.toxin += seq.bonus * sm;
+        current.lifesteal = (current.lifesteal || 0) + seq.bonus * sm;
+        current.harmonicTraits.bioSiphon = Math.max(current.harmonicTraits.bioSiphon || 0, aspectMult);
         break;
       case 'holy+fire':
-        current.elemBonuses.holy += seq.bonus;
-        current.elemBonuses.fire += seq.bonus;
-        current.discoveryMult += seq.bonus;
-        current.burnDamageMult += seq.bonus;
+        current.elemBonuses.holy += seq.bonus * sm;
+        current.elemBonuses.fire += seq.bonus * sm;
+        current.socketedElemBonuses.holy += seq.bonus * sm;
+        current.socketedElemBonuses.fire += seq.bonus * sm;
+        current.discoveryMult += seq.bonus * sm;
+        current.burnDamageMult += seq.bonus * sm;
+        current.harmonicTraits.solarEquilibrium = Math.max(current.harmonicTraits.solarEquilibrium || 0, aspectMult);
         break;
     }
   }
@@ -2215,6 +2277,20 @@ const NeonSystems = (() => {
     for (const el of SHARD_ELEMENTS) {
       if (typeof current.elemBonuses[el] !== 'number') current.elemBonuses[el] = 0;
     }
+    current.socketedElemBonuses = {
+      fire: 0, frost: 0, storm: 0, toxin: 0, blood: 0, holy: 0, earth: 0
+    };
+    current.harmonicPowerMult = 1.0;
+    current.harmonicTraits = {
+      plasmaSurge: 0,
+      crystallineBastion: 0,
+      bioSiphon: 0,
+      solarEquilibrium: 0,
+      purePenBonus: 0,
+      pureFocusWeights: {},
+      dualReactionMult: 1.0,
+      dualStatusDurMult: 1.0
+    };
 
     const resolved = _resolveMeta(meta);
     if (!resolved) return current;
@@ -2262,6 +2338,7 @@ const NeonSystems = (() => {
       current.critChance += _hyp(pSR, 65, 0.34);
       current.matterMult += _hyp(pSR, 65, 0.55);
     }
+    current.harmonicPowerMult = pSR > 0 ? _roundTo(1 + Math.min(0.32, _hyp(pSR, 50, 0.45)), 3) : 1.0;
 
     current.attributeMilestones = {
       dp15: pDP >= 15,
@@ -2279,6 +2356,7 @@ const NeonSystems = (() => {
     };
 
     // 2. Apply Equipped Modules, Slot Implicits, Synergy Affixes, Shards, Harmonic Sequences & Signatures/Relics
+    const seqGroups = new Map();
     for (const slot of ALL_SLOT_KEYS) {
       const mod = equipped[slot];
       if (!mod || typeof mod !== 'object') continue;
@@ -2305,6 +2383,7 @@ const NeonSystems = (() => {
           if (!socket || !SHARD_ELEMENTS.includes(socket.element)) continue;
           const bonus = SHARD_TIER_BONUSES[socket.tier === 2 ? 2 : 1];
           current.elemBonuses[socket.element] += bonus.elemDamage;
+          current.socketedElemBonuses[socket.element] += bonus.elemDamage;
           stateAcc.rawAttenuation += bonus.attenuation;
           current.socketedShardCount += 1;
           if (!current.dominantShardElement) current.dominantShardElement = socket.element;
@@ -2312,7 +2391,13 @@ const NeonSystems = (() => {
         const seq = detectHarmonicSequence(mod);
         if (seq) {
           current.harmonicSequences.push(seq);
-          _applyHarmonicSynergy(seq, current, stateAcc);
+          const prev = seqGroups.get(seq.id);
+          if (prev) {
+            prev.count += 1;
+            if ((seq.seqTier || 1) > prev.maxTier) prev.maxTier = seq.seqTier || 1;
+          } else {
+            seqGroups.set(seq.id, { seq, count: 1, maxTier: seq.seqTier || 1 });
+          }
         }
       }
 
@@ -2322,6 +2407,19 @@ const NeonSystems = (() => {
       if (mod.relicId && APEX_RELIC_CATALOG[mod.relicId]) {
         _applySignatureEffects(APEX_RELIC_CATALOG[mod.relicId], current, stateAcc);
       }
+    }
+
+    for (const group of seqGroups.values()) {
+      const effTier = Math.min(3, group.maxTier + group.count - 1);
+      const effAspectMult = effTier === 3 ? 1.28 : (effTier === 2 ? 1.15 : 1.0);
+      const statMult = Math.min(1.60, 1.0 + (group.count - 1) * 0.25);
+      const effSeq = {
+        ...group.seq,
+        seqTier: effTier,
+        aspectPowerMult: effAspectMult,
+        duplicateCount: group.count
+      };
+      _applyHarmonicSynergy(effSeq, current, stateAcc, statMult);
     }
 
     if (current.socketedShardCount > 0) {
@@ -2367,7 +2465,8 @@ const NeonSystems = (() => {
 
     const attrPen = ((current.attributeMilestones && current.attributeMilestones.dp50) ? 0.08 : 0)
       + Math.min(0.14, (pSR || 0) * 0.003);
-    current.elementalPenetration = Math.min(0.40, _roundTo((current.elementalPenetration || 0) + attrPen + masteryPen, 3));
+    const purePen = (current.harmonicTraits && current.harmonicTraits.purePenBonus) || 0;
+    current.elementalPenetration = Math.min(0.40, _roundTo((current.elementalPenetration || 0) + purePen + attrPen + masteryPen, 3));
 
     // 3. Structural Vitality Barrier bonus when Barrier > 0 (from modules, Aegis Matrix, or Synthetic Singularity)
     const hasBarrier = current.bonusEnergyShield > 0

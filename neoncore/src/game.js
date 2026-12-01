@@ -248,6 +248,8 @@ class Game {
     this.ambushWarningActive = false;
     this.siphonWindowTimer = 0;
     this.siphonHealedThisSec = 0;
+    this._lastHarmonicSustainAt = -10;
+    this._lastBastionFloatAt = -10;
     this.harmonicBlessingTimer = 0;
     this.activeVolatilePact = null;
     this._codexKillBuffer = 0;
@@ -1564,11 +1566,11 @@ class Game {
     return (stats && stats.maxHp) || (this.player ? this.player.maxHp : 0) || 100;
   }
 
-  _hasSustainHeadroom(stats) {
+  _hasSustainHeadroom(stats, opts = {}) {
     if (!this.player) return false;
     const fx = stats && stats.specialEffects ? stats.specialEffects : null;
     if (fx && fx.glassCannon) return false;
-    if (fx && fx.chaosInoculation) {
+    if ((opts && opts.preferShield) || (fx && fx.chaosInoculation)) {
       return (this.player.maxEnergyShield || 0) > 0 && (this.player.energyShield || 0) < this.player.maxEnergyShield;
     }
     return (this.player.hp || 0) < (this.player.maxHp || 0);
@@ -1579,12 +1581,12 @@ class Game {
     const fx = stats && stats.specialEffects ? stats.specialEffects : null;
     if (fx && fx.glassCannon) return 0;
 
-    if (fx && fx.chaosInoculation) {
+    if ((opts && opts.preferShield) || (fx && fx.chaosInoculation)) {
       const maxShield = this.player.maxEnergyShield || 0;
       if (maxShield <= 0) return 0;
       const curShield = this.player.energyShield || 0;
       if (curShield >= maxShield) return 0;
-      let heal = rawAmount * 0.60;
+      let heal = (fx && fx.chaosInoculation) ? rawAmount * 0.60 : rawAmount;
       if (opts && opts.useSiphonCap) {
         const inst = opts.instability || this.getVoidInstability();
         const capPerSec = Math.max(3, maxShield * 0.055 * inst.sustainMult);
@@ -1870,6 +1872,23 @@ class Game {
           NeonAudio.playHitFeedback('shatter');
       }
       return true;
+  }
+
+  _applyScaledDot(e, dmg, dur, type = 'poison') {
+      if (!e || typeof e.applyDot !== 'function') return;
+      const amped = (e._virulentAmpUntil || 0) > (this.runTime || 0);
+      const scaledDmg = amped ? dmg * 1.12 : dmg;
+      const prevLen = Array.isArray(e.dots) ? e.dots.length : 0;
+      e.applyDot(scaledDmg, dur, type);
+      if (amped && Array.isArray(e.dots)) {
+          if (e.dots.length > prevLen) {
+              e.dots[e.dots.length - 1]._virulentAmped = true;
+          } else {
+              for (let i = 0; i < e.dots.length; i++) {
+                  if (e.dots[i] && e.dots[i].type === type) e.dots[i]._virulentAmped = true;
+              }
+          }
+      }
   }
 
   _getBroadphase() {
@@ -4897,13 +4916,23 @@ class Game {
   }
 
   getWeightedRandomElement(stats) {
-      if (stats.specialEffects && stats.specialEffects.avatarOfFire) return 'fire'; // Absolute Ignition forces fire
+      if (stats && stats.specialEffects && stats.specialEffects.avatarOfFire) return 'fire'; // Absolute Ignition forces fire
 
       const canUse = (el) => typeof Meta === 'undefined' || !Meta.isSectorConquered || Meta.isSectorConquered(el);
       const eb = (stats && stats.elemBonuses) ? stats.elemBonuses : {};
-      const elWeight = (el) => (canUse(el) ? (stats[el + 'Mastery'] || 0) * 15 : 0) + Math.round(Math.max(0, eb[el] || 0) * 520);
+      const seb = (stats && stats.socketedElemBonuses) ? stats.socketedElemBonuses : {};
+      const pureWeights = (stats && stats.harmonicTraits && stats.harmonicTraits.pureFocusWeights) ? stats.harmonicTraits.pureFocusWeights : {};
+      const elWeight = (el) => {
+          const totalBonus = Math.max(0, Number(eb[el]) || 0);
+          const socketedBonus = Math.min(totalBonus, Math.max(0, Number(seb[el]) || 0));
+          const passiveBonus = Math.max(0, totalBonus - socketedBonus);
+          const pureMult = Math.max(1.0, Number(pureWeights[el]) || 1.0);
+          const masteryWeight = canUse(el) ? (stats[el + 'Mastery'] || 0) * 15 : 0;
+          return masteryWeight + Math.round((passiveBonus + socketedBonus * 1.6) * 520 * pureMult);
+      };
+      const noneWeight = Math.max(45, 100 - Math.max(0, Math.floor((stats && stats.socketedShardCount) || 0)) * 8);
       let weights = {
-          'none': 100,
+          'none': noneWeight,
           'fire': elWeight('fire'),
           'frost': elWeight('frost'),
           'toxin': elWeight('toxin'),
@@ -6569,7 +6598,10 @@ class Game {
             if (p.enemyHitCounts) p.enemyHitCounts.set(e, hitCountOnE + 1);
             const effectiveEl = (stats.specialEffects && stats.specialEffects.avatarOfFire) ? 'fire' : p.element;
             const dmgOpts = (stats.attributeMilestones && stats.attributeMilestones.dp50) ? { ignoreShieldAndResist: 0.25 } : null;
-            const statusDurMult = (stats.attributeMilestones && stats.attributeMilestones.sr15) ? 1.30 : 1.0;
+            const ht = stats.harmonicTraits || {};
+            const harmonicPowerMult = stats.harmonicPowerMult || 1.0;
+            const dualReactionMult = ht.dualReactionMult || 1.0;
+            const statusDurMult = ((stats.attributeMilestones && stats.attributeMilestones.sr15) ? 1.30 : 1.0) * (ht.dualStatusDurMult || 1.0);
 
             let dmg = p.damage * (effectiveEl && effectiveEl !== 'none' ? this.getElemDamageMult(stats, effectiveEl) : 1.0);
             const defEl = e.biomeElement || e.monolithElement || e.biomeInfusion || null;
@@ -6592,7 +6624,8 @@ class Game {
               e.holyMarkedTimer = Math.max(e.holyMarkedTimer || 0, 4.0 * statusDurMult);
             }
             const preBurning = Boolean(e.dots && e.dots.some(d => d.type === 'burn'));
-            const preChillFreeze = Boolean((e.status && e.status.chilled > 0) || (e.status && e.status.frozen > 0));
+            const preChilled = Boolean(e.status && e.status.chilled > 0);
+            const preChillFreeze = Boolean(preChilled || (e.status && e.status.frozen > 0));
             const preToxShock = Boolean((e.status && e.status.shocked > 0) || (e.dots && e.dots.some(d => d.type === 'poison')));
 
             const syn = stats.synergyBonuses || {};
@@ -6608,7 +6641,59 @@ class Game {
             if (syn.kineticNovaEvery > 0 && this.hitsLanded % syn.kineticNovaEvery === 0) {
                 this.triggerLocalKineticPulse(e.x, e.y, 95, stats.damage * 0.85, '#00eeff', stats);
             }
-            if ((stats.socketedShardCount || 0) > 0 && this.hitsLanded % 6 === 0) {
+            if ((ht.plasmaSurge || 0) > 0) {
+                if (this.hitsLanded % 5 === 0) {
+                    const isFireConv = Boolean(stats.specialEffects && stats.specialEffects.avatarOfFire);
+                    const arcEl = this._resolveProcElement(stats, 'storm');
+                    const arcColor = isFireConv ? '#ff6622' : '#55eeff';
+                    const arcRange = 210 * this.getPulseRadiusMult(stats);
+                    const arcCoef = Math.min(0.45, 0.28 * ht.plasmaSurge * harmonicPowerMult);
+                    const arcDmg = stats.damage * arcCoef * this.getElemDamageMult(stats, arcEl);
+                    const arcList = bp
+                      ? bp.queryRadiusInto(e.x, e.y, arcRange, this._broadphaseProcScratch, false)
+                      : this.enemies;
+                    let arcHits = 0;
+                    let prevArcX = e.x;
+                    let prevArcY = e.y;
+                    for (let ai = 0; ai < arcList.length; ai++) {
+                        const oe = arcList[ai];
+                        if (!oe || oe === e || oe.markedForDeletion || oe.hp <= 0) continue;
+                        if (Math.hypot(oe.x - e.x, oe.y - e.y) <= arcRange + (oe.radius || 14)) {
+                            if (this.lightnings) {
+                                this.lightnings.push(new Lightning(prevArcX, prevArcY, oe.x, oe.y, arcColor, false));
+                            }
+                            if (isFireConv) {
+                                const wasBurn = Boolean(oe.dots && oe.dots.some(d => d.type === 'burn'));
+                                oe.takeDamage(arcDmg, dmgOpts);
+                                this._applyScaledDot(oe, Math.max(2, arcDmg * 0.55 * (stats.burnDamageMult || 1.0)), 2.5 * statusDurMult, 'burn');
+                                this._triggerThermalFlare(oe, stats, wasBurn, dmgOpts);
+                            } else {
+                                oe.takeDamage(arcDmg, dmgOpts);
+                                oe.status.shocked = Math.max(oe.status.shocked || 0, 1.5 * statusDurMult);
+                            }
+                            prevArcX = oe.x;
+                            prevArcY = oe.y;
+                            arcHits++;
+                            if (arcHits >= 2) break;
+                        }
+                    }
+                    if (arcHits === 0 && !e.markedForDeletion && e.hp > 0) {
+                        const startX = this.player ? this.player.x : e.x;
+                        const startY = this.player ? this.player.y : e.y - 60;
+                        if (this.lightnings) {
+                            this.lightnings.push(new Lightning(startX, startY, e.x, e.y, arcColor, false));
+                        }
+                        if (isFireConv) {
+                            e.takeDamage(arcDmg, dmgOpts);
+                            this._applyScaledDot(e, Math.max(2, arcDmg * 0.55 * (stats.burnDamageMult || 1.0)), 2.5 * statusDurMult, 'burn');
+                            this._triggerThermalFlare(e, stats, preBurning, dmgOpts);
+                        } else {
+                            e.takeDamage(arcDmg, dmgOpts);
+                            e.status.shocked = Math.max(e.status.shocked || 0, 1.5 * statusDurMult);
+                        }
+                    }
+                }
+            } else if ((stats.socketedShardCount || 0) > 0 && this.hitsLanded % 6 === 0) {
                 const domEl = stats.dominantShardElement || 'storm';
                 const pulseBonus = (stats.elemBonuses && stats.elemBonuses[domEl]) || 0.07;
                 const shardPulseColors = { fire: '#ff4422', frost: '#44aaff', storm: '#00eeff', toxin: '#33ff66', blood: '#ff0055', holy: '#ffee88', earth: '#cc8844' };
@@ -6695,10 +6780,10 @@ class Game {
               }
               if (stats.specialEffects.crimsonDance) {
                   if (stats.specialEffects.avatarOfFire) {
-                      e.applyDot(dmg * 0.35 * stats.critMultiplier * (stats.burnDamageMult || 1.0) * this.getElemDamageMult(stats, 'fire'), 4.0 * statusDurMult, "burn");
+                      this._applyScaledDot(e, dmg * 0.35 * stats.critMultiplier * (stats.burnDamageMult || 1.0) * this.getElemDamageMult(stats, 'fire'), 4.0 * statusDurMult, "burn");
                   } else {
                       const bloodMult = this.getElemDamageMult(stats, 'blood');
-                      e.applyDot(dmg * 0.35 * stats.critMultiplier * bloodMult, 4.0 * statusDurMult, "bleed");
+                      this._applyScaledDot(e, dmg * 0.35 * stats.critMultiplier * bloodMult, 4.0 * statusDurMult, "bleed");
                       let bleedStacks = 0;
                       if (e.dots) {
                           for (let bi = 0; bi < e.dots.length; bi++) {
@@ -6807,7 +6892,7 @@ class Game {
 
             const burnMult = stats.burnDamageMult || 1.0;
             if (stats.specialEffects.avatarOfFire) {
-                e.applyDot(Math.max(2, dmg * 0.6 * burnMult * this.getElemDamageMult(stats, 'fire')), 3.0 * statusDurMult, "burn");
+                this._applyScaledDot(e, Math.max(2, dmg * 0.6 * burnMult * this.getElemDamageMult(stats, 'fire')), 3.0 * statusDurMult, "burn");
                 this._triggerThermalFlare(e, stats, preBurning, dmgOpts);
             }
 
@@ -6851,20 +6936,20 @@ class Game {
                       this.igniteHitCounter = (this.igniteHitCounter || 0) + 1;
                       const ignChance = Math.min(0.60, 0.28 + ((p.specialEffects.ignite.level || 1) - 1) * 0.10);
                       if (this.igniteHitCounter % 4 === 0 || Math.random() < ignChance) {
-                          e.applyDot(dmg * 0.28 * (1 + (stats.fireMastery || 0) * 0.1) * burnMult * fireElemMult, 3.0 * statusDurMult, "burn");
+                          this._applyScaledDot(e, dmg * 0.28 * (1 + (stats.fireMastery || 0) * 0.1) * burnMult * fireElemMult, 3.0 * statusDurMult, "burn");
                       }
                   }
                   if (stats.fireMastery > 0) {
-                      e.applyDot(stats.fireMastery * (2 + stats.damage * 0.08) * burnMult * fireElemMult, 3.0 * statusDurMult, "burn");
+                      this._applyScaledDot(e, stats.fireMastery * (2 + stats.damage * 0.08) * burnMult * fireElemMult, 3.0 * statusDurMult, "burn");
                   }
               } else if (e.type !== 'golem') {
                   // Element Mastery Hit Effects
                   switch (p.element) {
                       case 'fire':
-                          if (stats.fireMastery > 0) e.applyDot(stats.fireMastery * (2 + stats.damage * 0.08) * burnMult * this.getElemDamageMult(stats, 'fire'), 3.0 * statusDurMult, "burn");
+                          if (stats.fireMastery > 0) this._applyScaledDot(e, stats.fireMastery * (2 + stats.damage * 0.08) * burnMult * this.getElemDamageMult(stats, 'fire'), 3.0 * statusDurMult, "burn");
                           break;
                       case 'toxin':
-                          if (stats.toxinMastery > 0) e.applyDot(stats.toxinMastery * (2 + stats.damage * 0.08) * this.getElemDamageMult(stats, 'toxin'), 4.0 * statusDurMult, "poison");
+                          if (stats.toxinMastery > 0) this._applyScaledDot(e, stats.toxinMastery * (2 + stats.damage * 0.08) * this.getElemDamageMult(stats, 'toxin'), 4.0 * statusDurMult, "poison");
                           break;
                       case 'frost':
                           if (stats.frostMastery > 0) {
@@ -6879,7 +6964,7 @@ class Game {
                           }
                           break;
                       case 'blood':
-                          if (stats.bloodMastery > 0) e.applyDot(stats.bloodMastery * (2 + stats.damage * 0.08) * this.getElemDamageMult(stats, 'blood'), 3.0 * statusDurMult, "bleed");
+                          if (stats.bloodMastery > 0) this._applyScaledDot(e, stats.bloodMastery * (2 + stats.damage * 0.08) * this.getElemDamageMult(stats, 'blood'), 3.0 * statusDurMult, "bleed");
                           break;
                       case 'holy':
                           if (stats.holyMastery > 0) e.takeDamage(stats.holyMastery * (3 + stats.damage * 0.1) * this.getElemDamageMult(stats, 'holy'), hitOpts);
@@ -6890,12 +6975,12 @@ class Game {
                   }
 
                   // Perk Effects
-                  if (p.specialEffects.applyPoison) e.applyDot(dmg * 0.2 * (1 + (stats.toxinMastery || 0) * 0.2) * this.getElemDamageMult(stats, 'toxin'), 5.0 * statusDurMult, "poison");
+                  if (p.specialEffects.applyPoison) this._applyScaledDot(e, dmg * 0.2 * (1 + (stats.toxinMastery || 0) * 0.2) * this.getElemDamageMult(stats, 'toxin'), 5.0 * statusDurMult, "poison");
                   if (p.specialEffects.ignite) {
                       this.igniteHitCounter = (this.igniteHitCounter || 0) + 1;
                       const ignChance = Math.min(0.60, 0.28 + ((p.specialEffects.ignite.level || 1) - 1) * 0.10);
                       if (this.igniteHitCounter % 4 === 0 || Math.random() < ignChance) {
-                          e.applyDot(dmg * 0.28 * (1 + (stats.fireMastery || 0) * 0.1) * burnMult * this.getElemDamageMult(stats, 'fire'), 3.0 * statusDurMult, "burn");
+                          this._applyScaledDot(e, dmg * 0.28 * (1 + (stats.fireMastery || 0) * 0.1) * burnMult * this.getElemDamageMult(stats, 'fire'), 3.0 * statusDurMult, "burn");
                       }
                   }
                   if (p.specialEffects.chill && !e.isBossPylon) e.status.chilled = Math.max(e.status.chilled || 0, 2.0 * (1 + (stats.frostMastery || 0) * 0.5) * statusDurMult);
@@ -6924,25 +7009,90 @@ class Game {
                   }
               }
 
+              // Crystalline Bastion Aspect (frost+earth): shrapnel burst & barrier recharge on chilled/frozen/petrified targets
+              const bastionScale = ht.crystallineBastion || 0;
+              if (
+                  bastionScale > 0 &&
+                  !p.isSplitChild &&
+                  e.status &&
+                  (e.status.chilled > 0 || e.status.frozen > 0 || e.status.petrified > 0) &&
+                  ((this.runTime || 0) - (e._lastBastionAt ?? -10)) >= 0.9
+              ) {
+                  e._lastBastionAt = this.runTime || 0;
+                  const shrapnelEl = this._resolveProcElement(stats, 'frost');
+                  const shrapnelColor = shrapnelEl === 'fire' ? '#ff6622' : '#77ddff';
+                  const shrapnelCoef = Math.min(0.40, 0.24 * bastionScale * harmonicPowerMult);
+                  const shrapnelDmg = stats.damage * shrapnelCoef * this.getElemDamageMult(stats, shrapnelEl);
+                  const activeNow = this.getActiveCombatProjectileCount() + newProjectiles.length;
+                  if (activeNow >= 18) {
+                      this.triggerLocalKineticPulse(e.x, e.y, 78, shrapnelDmg * 1.25, shrapnelColor, stats);
+                  } else {
+                      const room = Math.max(0, 18 - activeNow);
+                      const shardCount = Math.min(3, room);
+                      const baseAng = Math.atan2(p.vy || 0, p.vx || 1);
+                      const childSpeed = Math.max(260, Math.hypot(p.vx || 0, p.vy || 0) * 0.85);
+                      const childStats = {
+                          ...stats,
+                          damage: shrapnelDmg,
+                          pierce: 0,
+                          bounce: 0,
+                          specialEffects: buildChildEffects(p.specialEffects || stats.specialEffects || {})
+                      };
+                      for (let si = 0; si < shardCount; si++) {
+                          const ang = baseAng + (si - (shardCount - 1) / 2) * 0.45;
+                          const child = new Projectile(
+                              e.x,
+                              e.y,
+                              Math.cos(ang) * childSpeed,
+                              Math.sin(ang) * childSpeed,
+                              childStats,
+                              false,
+                              0,
+                              shrapnelEl
+                          );
+                          child.isSplitChild = true;
+                          child.willSplit = false;
+                          child.piercedEnemies.add(e);
+                          newProjectiles.push(child);
+                      }
+                  }
+                  if (typeof FloatingText !== 'undefined' && this.floatingTexts && ((this.runTime || 0) - (this._lastBastionFloatAt ?? -10)) >= 1.2) {
+                      this._lastBastionFloatAt = this.runTime || 0;
+                      this.floatingTexts.push(new FloatingText(e.x, e.y - 34, 'CRYSTALLINE SHRAPNEL', shrapnelColor, 0.9, 0.75));
+                  }
+                  const bFx = stats.specialEffects || {};
+                  if (
+                      !bFx.glassCannon &&
+                      (this.player?.maxEnergyShield || 0) > 0 &&
+                      ((this.runTime || 0) - (this._lastHarmonicSustainAt ?? -10)) >= 1.2 &&
+                      this._hasSustainHeadroom(stats, { preferShield: true })
+                  ) {
+                      this._lastHarmonicSustainAt = this.runTime || 0;
+                      const inst = this.getVoidInstability();
+                      const rawShieldHeal = Math.max(1, (this.player.maxEnergyShield || 0) * 0.009 * bastionScale * inst.sustainMult);
+                      this._applySustainHeal(rawShieldHeal, stats, { useSiphonCap: true, preferShield: true, instability: inst });
+                  }
+              }
+
               // Cross-Elemental Reactions (throttled per enemy >= 1.4s)
-              if (effectiveEl && effectiveEl !== 'none' && (this.runTime - (e._lastReactionAt || -10)) >= 1.4) {
+              if (effectiveEl && effectiveEl !== 'none' && ((this.runTime || 0) - (e._lastReactionAt ?? -10)) >= 1.4) {
                   if ((effectiveEl === 'storm' && preChillFreeze) || (effectiveEl === 'frost' && e.status && e.status.shocked > 0)) {
                       e._lastReactionAt = this.runTime;
                       e.resistShredTimer = Math.max(e.resistShredTimer || 0, 5.0);
                       e.resistShredAmount = Math.max(e.resistShredAmount || 0, 0.35);
-                      this.triggerLocalKineticPulse(e.x, e.y, 120, dmg * 0.65, '#66eeff', stats);
+                      this.triggerLocalKineticPulse(e.x, e.y, 120, dmg * 0.65 * dualReactionMult, '#66eeff', stats);
                       if (typeof FloatingText !== 'undefined' && this.floatingTexts) {
                           this.floatingTexts.push(new FloatingText(e.x, e.y - 24, 'SUPERCONDUCT! -35% RES', '#66eeff', 1.02, 1.0));
                       }
                   } else if ((effectiveEl === 'fire' && e.dots && e.dots.some(d => d.type === 'poison')) || (effectiveEl === 'toxin' && preBurning)) {
                       e._lastReactionAt = this.runTime;
-                      this.triggerLocalKineticPulse(e.x, e.y, 130, dmg * 0.85, '#ff8822', stats);
+                      this.triggerLocalKineticPulse(e.x, e.y, 130, dmg * 0.85 * dualReactionMult, '#ff8822', stats);
                       if (typeof FloatingText !== 'undefined' && this.floatingTexts) {
                           this.floatingTexts.push(new FloatingText(e.x, e.y - 24, 'VOLATILE DETONATE!', '#ff8822', 1.02, 0.95));
                       }
                   } else if ((effectiveEl === 'holy' && e.dots && e.dots.some(d => d.type === 'bleed')) || (effectiveEl === 'blood' && (e.holyMarkedTimer || 0) > 0)) {
                       e._lastReactionAt = this.runTime;
-                      e.takeDamage(dmg * 0.75, isCrit ? { ignoreShieldAndResist: 0.65, isCrit: true } : { ignoreShieldAndResist: 0.65 });
+                      e.takeDamage(dmg * 0.75 * dualReactionMult, isCrit ? { ignoreShieldAndResist: 0.65, isCrit: true } : { ignoreShieldAndResist: 0.65 });
                       if (this._hasSustainHeadroom(stats)) {
                           const heal = Math.max(2, Math.round(this._getSustainBasePool(stats) * 0.03));
                           this._applySustainHeal(heal, stats);
@@ -6952,7 +7102,7 @@ class Game {
                       }
                   } else if ((effectiveEl === 'fire' && preChillFreeze) || (effectiveEl === 'frost' && preBurning)) {
                       e._lastReactionAt = this.runTime;
-                      this.triggerLocalKineticPulse(e.x, e.y, 110, dmg * 0.75, '#ffaa44', stats);
+                      this.triggerLocalKineticPulse(e.x, e.y, 110, dmg * 0.75 * dualReactionMult, '#ffaa44', stats);
                       if (typeof FloatingText !== 'undefined' && this.floatingTexts) {
                           this.floatingTexts.push(new FloatingText(e.x, e.y - 24, 'THERMAL DETONATION!', '#ffaa44', 1.0, 0.9));
                       }
@@ -6966,7 +7116,7 @@ class Game {
                       for (let bi = 0; bi < bioList.length; bi++) {
                           const oe = bioList[bi];
                           if (oe !== e && !oe.markedForDeletion && Math.hypot(oe.x - e.x, oe.y - e.y) <= bioRange) {
-                              oe.takeDamage(dmg * 0.55, dmgOpts);
+                              oe.takeDamage(dmg * 0.55 * dualReactionMult, dmgOpts);
                               oe.status.shocked = Math.max(oe.status.shocked || 0, 1.5 * statusDurMult);
                               this.lightnings.push(new Lightning(e.x, e.y, oe.x, oe.y, '#55ffaa', false));
                               zaps++;
@@ -6978,10 +7128,77 @@ class Game {
                       }
                   } else if (effectiveEl === 'earth' && e.status && (e.status.frozen > 0 || e.status.petrified > 0)) {
                       e._lastReactionAt = this.runTime;
-                      e.takeDamage(dmg * 0.65, hitOpts);
-                      this.triggerLocalKineticPulse(e.x, e.y, 95, dmg * 0.50, '#d4a259', stats);
+                      e.takeDamage(dmg * 0.65 * dualReactionMult, hitOpts);
+                      this.triggerLocalKineticPulse(e.x, e.y, 95, dmg * 0.50 * dualReactionMult, '#d4a259', stats);
                       if (typeof FloatingText !== 'undefined' && this.floatingTexts) {
                           this.floatingTexts.push(new FloatingText(e.x, e.y - 24, 'TECTONIC RUPTURE!', '#d4a259', 1.0, 0.9));
+                      }
+                  } else if ((ht.plasmaSurge || 0) > 0 && ((effectiveEl === 'fire' && e.status && e.status.shocked > 0) || (effectiveEl === 'storm' && preBurning))) {
+                      e._lastReactionAt = this.runTime;
+                      const overloadCoef = Math.min(0.55, 0.45 * Math.min(1.22, ht.plasmaSurge * harmonicPowerMult * dualReactionMult));
+                      const overloadColor = (stats.specialEffects && stats.specialEffects.avatarOfFire) ? '#ff6622' : '#ffaa33';
+                      this.triggerLocalKineticPulse(e.x, e.y, 105, dmg * overloadCoef, overloadColor, stats);
+                      if (typeof FloatingText !== 'undefined' && this.floatingTexts) {
+                          this.floatingTexts.push(new FloatingText(e.x, e.y - 24, 'PLASMA OVERLOAD!', overloadColor, 1.0, 0.9));
+                      }
+                  } else if (bastionScale > 0 && effectiveEl === 'earth' && preChilled) {
+                      e._lastReactionAt = this.runTime;
+                      this.triggerLocalKineticPulse(e.x, e.y, 95, dmg * 0.45 * dualReactionMult, '#d4a259', stats);
+                      if (typeof FloatingText !== 'undefined' && this.floatingTexts) {
+                          this.floatingTexts.push(new FloatingText(e.x, e.y - 24, 'TECTONIC RUPTURE!', '#d4a259', 1.0, 0.9));
+                      }
+                  } else if ((ht.bioSiphon || 0) > 0 && e.dots && ((effectiveEl === 'blood' && e.dots.some(d => d.type === 'poison')) || (effectiveEl === 'toxin' && e.dots.some(d => d.type === 'bleed')))) {
+                      e._lastReactionAt = this.runTime;
+                      const bioScale = ht.bioSiphon;
+                      let remainingDotDmg = 0;
+                      for (let di = 0; di < e.dots.length; di++) {
+                          const d = e.dots[di];
+                          if (d && d.timer > 0 && d.damage > 0) {
+                              remainingDotDmg += d.damage * d.timer;
+                          }
+                      }
+                      const burstDmg = Math.min((stats.damage || 15) * 4.0, Math.max(1, remainingDotDmg * 0.20 * bioScale * dualReactionMult));
+                      e.takeDamage(burstDmg, dmgOpts);
+                      e._virulentAmpUntil = Math.max(e._virulentAmpUntil || 0, (this.runTime || 0) + 2.5);
+                      for (let di = 0; di < e.dots.length; di++) {
+                          const d = e.dots[di];
+                          if (d && !d._virulentAmped) {
+                              d.damage *= 1.12;
+                              d._virulentAmped = true;
+                          }
+                      }
+                      const bioFx = stats.specialEffects || {};
+                      if (
+                          !bioFx.glassCannon &&
+                          ((this.runTime || 0) - (this._lastHarmonicSustainAt ?? -10)) >= 1.2 &&
+                          this._hasSustainHeadroom(stats)
+                      ) {
+                          this._lastHarmonicSustainAt = this.runTime || 0;
+                          const inst = this.getVoidInstability();
+                          const basePool = this._getSustainBasePool(stats);
+                          const sv30Amp = (stats.attributeMilestones && stats.attributeMilestones.sv30) ? 1.30 : 1.0;
+                          const rawHeal = Math.max(1, basePool * 0.014 * bioScale * sv30Amp * inst.sustainMult);
+                          this._applySustainHeal(rawHeal, stats, { useSiphonCap: true, instability: inst });
+                      }
+                      if (typeof FloatingText !== 'undefined' && this.floatingTexts) {
+                          this.floatingTexts.push(new FloatingText(e.x, e.y - 24, 'VIRULENT HEMORRHAGE!', '#66ff88', 1.0, 0.9));
+                      }
+                  } else if (
+                      (ht.solarEquilibrium || 0) > 0 && (
+                          (effectiveEl === 'holy' && preBurning) ||
+                          (effectiveEl === 'fire' && (e.holyMarkedTimer || 0) > 0) ||
+                          (stats.specialEffects && stats.specialEffects.avatarOfFire && p.element === 'holy' && preBurning)
+                      )
+                  ) {
+                      e._lastReactionAt = this.runTime;
+                      const flareEl = this._resolveProcElement(stats, 'holy');
+                      const flareColor = flareEl === 'fire' ? '#ff7733' : '#ffdd66';
+                      const flareCoef = Math.min(0.85, 0.70 * ht.solarEquilibrium * harmonicPowerMult * dualReactionMult);
+                      this.triggerLocalKineticPulse(e.x, e.y, 95, dmg * flareCoef, flareColor, stats);
+                      e.resistShredTimer = Math.max(e.resistShredTimer || 0, 3.5);
+                      e.resistShredAmount = Math.max(e.resistShredAmount || 0, 0.20);
+                      if (typeof FloatingText !== 'undefined' && this.floatingTexts) {
+                          this.floatingTexts.push(new FloatingText(e.x, e.y - 24, 'SOLAR FLARE!', flareColor, 1.0, 0.9));
                       }
                   }
               }

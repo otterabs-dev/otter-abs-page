@@ -647,6 +647,7 @@ const NeonAudio = {
   currentBiome: 'void',
   _lastBiomeTransitionTime: -10000,
   _lastImpactTime: -10000,
+  _lastShatterImpactTime: -10000,
   _lastTelegraphTime: -10000,
   _lastShieldBreakTime: -10000,
   _lastWarpTickTime: -10000,
@@ -1196,8 +1197,13 @@ const NeonAudio = {
   playHitFeedback(kind = 'armor') {
     if (this._isMuted() || !this._hasCombatHeadroom()) return;
     const now = this._nowMs();
-    if (now - this._lastImpactTime < 65) return;
-    this._lastImpactTime = now;
+    if (kind === 'shatter') {
+      if (now - this._lastShatterImpactTime < 65) return;
+      this._lastShatterImpactTime = now;
+    } else {
+      if (now - this._lastImpactTime < 65) return;
+      this._lastImpactTime = now;
+    }
     if (kind === 'shield') {
       this._noiseBurst('bandpass', 2400, 1450, 7.0, 0.055, 0.095, 'combat');
       this._tone(920, 620, 0.06, 'triangle', 0.10, 0, 'combat', 0.025);
@@ -1702,7 +1708,7 @@ const NeonMusic = (() => {
     const inten = Math.max(0, Math.min(1, _intensity));
     if (_scene === 'sanctum') {
       return {
-        stems: { sub: 0.38, pad: 0.24, arp: 0.42, drums: 0.0001, reese: 0.0001 },
+        stems: { sub: 0.38, pad: 0.34, arp: 0.42, drums: 0.0001, reese: 0.0001 },
         musicCutoff: 450,
         reeseCutoff: 400,
         reeseQ: 4.5,
@@ -1711,8 +1717,8 @@ const NeonMusic = (() => {
     }
     if (_scene === 'exploration') {
       return {
-        stems: { sub: 0.34, pad: 0.46, arp: 0.34, drums: 0.22, reese: 0.0001 },
-        musicCutoff: 1900,
+        stems: { sub: 0.36, pad: 0.52, arp: 0.36, drums: 0.0001, reese: 0.0001 },
+        musicCutoff: 1800,
         reeseCutoff: 500,
         reeseQ: 4.5,
         fadeSec: 1.5
@@ -1721,8 +1727,8 @@ const NeonMusic = (() => {
     if (_scene === 'boss') {
       if (_bossPhase === 0 || (_bossDropPending && !_bossDropReady)) {
         return {
-          stems: { sub: 0.36, pad: 0.30, arp: 0.44, drums: 0.16, reese: 0.16 },
-          musicCutoff: _bossRiserActive ? 3400 : 1200,
+          stems: { sub: 0.38, pad: 0.40, arp: 0.44, drums: 0.0001, reese: 0.18 },
+          musicCutoff: _bossRiserActive ? 3200 : 1200,
           reeseCutoff: 950,
           reeseQ: 5.5,
           fadeSec: 0.45
@@ -1731,28 +1737,28 @@ const NeonMusic = (() => {
       const pBoost = _bossPhase >= 3 ? 1.0 : (_bossPhase === 2 ? 0.55 : 0.15);
       return {
         stems: {
-          sub: 0.74,
-          pad: 0.18,
-          arp: _bossPhase >= 3 ? 0.70 : (_bossPhase === 2 ? 0.56 : 0.42),
-          drums: _bossPhase >= 3 ? 0.90 : 0.84,
-          reese: _bossPhase >= 3 ? 0.78 : 0.70
+          sub: 0.62,
+          pad: 0.38,
+          arp: _bossPhase >= 3 ? 0.62 : (_bossPhase === 2 ? 0.50 : 0.40),
+          drums: 0.0001,
+          reese: _bossPhase >= 3 ? 0.46 : 0.38
         },
-        musicCutoff: 5600 + pBoost * 2400,
+        musicCutoff: 4800 + pBoost * 2200,
         reeseCutoff: 980 + pBoost * 1100,
         reeseQ: _bossPhase >= 3 ? 8.5 : (_bossPhase === 2 ? 6.8 : 5.0),
-        fadeSec: 0.12
+        fadeSec: 0.18
       };
     }
     if (_scene === 'descent') {
       return {
         stems: {
-          sub: 0.72,
-          pad: 0.22,
-          arp: 0.36 + depthNorm * 0.28,
-          drums: 0.80 + depthNorm * 0.08,
-          reese: 0.64 + depthNorm * 0.12
+          sub: 0.60,
+          pad: 0.42,
+          arp: 0.36 + depthNorm * 0.24,
+          drums: 0.0001,
+          reese: 0.34 + depthNorm * 0.10
         },
-        musicCutoff: 2400 + depthNorm * 3800,
+        musicCutoff: 2400 + depthNorm * 3400,
         reeseCutoff: 540 + depthNorm * 1350,
         reeseQ: 4.4 + depthNorm * 3.4,
         fadeSec: 1.4
@@ -1761,13 +1767,13 @@ const NeonMusic = (() => {
     // combat
     return {
       stems: {
-        sub: 0.68,
-        pad: 0.20,
-        arp: 0.30 + inten * 0.20,
-        drums: 0.78,
-        reese: 0.64
+        sub: 0.56,
+        pad: 0.40,
+        arp: 0.32 + inten * 0.18,
+        drums: 0.0001,
+        reese: 0.32
       },
-      musicCutoff: 4400 + inten * 2200,
+      musicCutoff: 3800 + inten * 2000,
       reeseCutoff: 760 + inten * 620,
       reeseQ: 4.5 + inten * 1.2,
       fadeSec: 1.4
@@ -1988,7 +1994,7 @@ const NeonMusic = (() => {
         const riseF = bassRoot * (1 + step * 0.02);
         _scheduleOscVoice(ctx, riseF * 0.5, riseF * 0.65, 'sine', _stems.sub, t0, halfBarDur, 0.28, 0.04);
       }
-      if (step % 2 === 0 && bufs) {
+      if (step % 2 === 0 && bufs && _stemTargets.drums > 0.02) {
         const cut = 700 + (step / 14) * 3800;
         _scheduleBufferHit(ctx, bufs.hat, _stems.drums, t0, 0.04, 0.16, 'bandpass', cut, 2.4);
       }
@@ -2918,7 +2924,8 @@ function init() {
   if (btnClaimAllContracts) {
     btnClaimAllContracts.addEventListener('click', () => {
       if (typeof NeonSystems === 'undefined' || !NeonSystems.claimAllCompletedContracts) return;
-      NeonSystems.claimAllCompletedContracts(Meta);
+      const res = NeonSystems.claimAllCompletedContracts(Meta);
+      _onContractClaimedFeedback(res, res && res.totalMatter, res && res.totalAttrPoints, res && res.claimedCount);
       renderSanctumHub();
     });
   }
@@ -4545,7 +4552,8 @@ function renderGameOverQuickBar() {
     btn.className = 'nc-quick-chip nc-quick-gold';
     btn.textContent = `✓ CLAIM ${notif.sanctum} CONTRACT${notif.sanctum > 1 ? 'S' : ''}`;
     btn.addEventListener('click', () => {
-      NeonSystems.claimAllCompletedContracts(Meta);
+      const res = NeonSystems.claimAllCompletedContracts(Meta);
+      _onContractClaimedFeedback(res, res && res.totalMatter, res && res.totalAttrPoints, res && res.claimedCount);
       renderGameOverQuickBar();
       updateHubBadges();
     });
@@ -5337,6 +5345,9 @@ function renderPhasesTab() {
     const unlocked = maxPhase >= p;
     const isSelected = selPhase === p;
 
+    const pConq = (typeof Meta.getConqueredSectorsForPhase === 'function')
+      ? Meta.getConqueredSectorsForPhase(p, p === 4 ? singLvl : 1).length
+      : 0;
     const card = document.createElement('div');
     card.className = `nc-phase-card${unlocked ? '' : ' locked'}${isSelected ? ' selected' : ''}`;
     card.innerHTML = `
@@ -5346,7 +5357,7 @@ function renderPhasesTab() {
       </div>
       <div style="font-size:0.78rem;color:#cce6ff;">
         Enemy HP x${cfg.hpMult.toFixed(2)} | Dmg x${cfg.dmgMult.toFixed(2)}<br/>
-        Attenuation -${cfg.attenuationPenalty} | Rewards x${cfg.rewardMult.toFixed(2)} | Elite Mods: ${cfg.eliteMods}
+        Attenuation -${cfg.attenuationPenalty} | Rewards x${cfg.rewardMult.toFixed(2)} | Elite Mods: ${cfg.eliteMods} | Citadels: ${pConq}/7
       </div>
       ${!unlocked ? `<div style="font-size:0.74rem;color:#ff8899;">${lockHints[p] || ''}</div>` : ''}
     `;
@@ -5501,6 +5512,29 @@ const CODEX_INFO = {
 function openSanctumHub(tabId = 'hubTabArchivist') {
   const fromGame = (currentState === STATE.PLAYING || currentState === STATE.PAUSED);
   openCommandHub('sanctum', fromGame ? 'game' : null);
+  if (tabId && tabId !== 'hubTabArchivist') {
+    switchSanctumTab(tabId);
+  }
+}
+
+function _onContractClaimedFeedback(res, matterGain, attrGain, count = 1) {
+  if (!res || !res.ok) return;
+  const availAttrs = typeof Meta !== 'undefined' && typeof Meta.getAvailableAttributePoints === 'function'
+    ? Meta.getAvailableAttributePoints()
+    : 0;
+  if (arsUnspentAttr) arsUnspentAttr.textContent = availAttrs;
+  if (unifiedHubActive) renderAttributesTab();
+  if (game && typeof game.updatePlayerStats === 'function') game.updatePlayerStats();
+  if (typeof NeonAudio !== 'undefined' && NeonAudio && typeof NeonAudio.playRelicOrShrine === 'function') {
+    NeonAudio.playRelicOrShrine();
+  }
+  const mVal = Math.max(0, Math.floor(Number(matterGain) || 0));
+  const aVal = Math.max(0, Math.floor(Number(attrGain) || 0));
+  const nCnt = Math.max(1, Math.floor(Number(count) || 1));
+  showNeonNotice(
+    `+${mVal} Void Matter, +${aVal} Attr Pt${aVal === 1 ? '' : 's'} (Unspent Attr Pts: ${availAttrs}). Spend in CORE ARSENAL -> ATTRIBUTES.`,
+    { title: nCnt > 1 ? `${nCnt} CONTRACTS CLAIMED` : 'CONTRACT REWARD CLAIMED', tone: 'success' }
+  );
 }
 
 function closeSanctumHub() {
@@ -5583,6 +5617,9 @@ function renderBiomeMasterySection() {
 function renderSanctumHub() {
   if (typeof NeonSystems === 'undefined' || !NeonSystems || typeof Meta === 'undefined' || !Meta.data) return;
   syncCrystalExchangeUI();
+  if (arsUnspentAttr && typeof Meta.getAvailableAttributePoints === 'function') {
+    arsUnspentAttr.textContent = Meta.getAvailableAttributePoints();
+  }
   renderArchivistTab();
   renderBiomeMasterySection();
   renderPhasesTab();
@@ -5626,7 +5663,10 @@ function renderArchivistTab() {
     claimBtn.textContent = c.completed ? 'CLAIM REWARD' : 'IN PROGRESS';
     claimBtn.addEventListener('click', () => {
       const res = NeonSystems.claimContract(Meta, c.id);
-      if (res && res.ok) renderSanctumHub();
+      if (res && res.ok) {
+        _onContractClaimedFeedback(res, res.rewards && res.rewards.matter, res.rewards && res.rewards.bonusAttributePoints, 1);
+        renderSanctumHub();
+      }
     });
     card.appendChild(claimBtn);
     contractsContainer.appendChild(card);
@@ -5893,10 +5933,14 @@ function renderBrokerTab() {
     return;
   }
 
-  brokerStatusBanner.textContent = `Acquire Mystery Capsules (55 M), Synthesize Crystals (escalating cost), or wager ${stake} ◆ in the 3x3 Signal Matrix.`;
+  const capCost = (typeof NeonSystems !== 'undefined' && typeof NeonSystems.getBrokerCapsuleCost === 'function')
+    ? NeonSystems.getBrokerCapsuleCost(Meta)
+    : 55;
+  const capCostFmt = _formatCompactMatter(capCost);
+  brokerStatusBanner.textContent = `Acquire Mystery Capsules (${capCostFmt} M, escalating cost), Synthesize Crystals (escalating cost), or wager ${stake} ◆ in the 3x3 Signal Matrix.`;
   if (btnBrokerCapsule) {
-    btnBrokerCapsule.disabled = Meta.getCurrency() < 55;
-    btnBrokerCapsule.textContent = 'OPEN MYSTERY CAPSULE (55 M)';
+    btnBrokerCapsule.disabled = Meta.getCurrency() < capCost;
+    btnBrokerCapsule.textContent = `OPEN MYSTERY CAPSULE (${capCostFmt} M)`;
   }
   if (btnMatrixStart) {
     btnMatrixStart.disabled = matrixState.active || Meta.getPremium() < stake;
@@ -5921,9 +5965,10 @@ function handleBuyBrokerCapsule() {
   }
   if (brokerResultBox) {
     const propsText = (res.mod.properties || []).map(p => NeonSystems.formatModuleProperty(p)).join(', ');
+    const nextFmt = _formatCompactMatter(res.nextCost || res.cost);
     brokerResultBox.innerHTML = `
       <strong style="color:${res.jackpot ? '#ff6622' : '#00eeff'};">${res.jackpot ? 'JACKPOT SIGNATURE! ' : ''}${res.mod.name}</strong>
-      <div style="font-size:0.78rem;color:#d6efff;">T${res.mod.itemTier} ${res.mod.quality.toUpperCase()} — ${propsText}</div>
+      <div style="font-size:0.78rem;color:#d6efff;">T${res.mod.itemTier} ${res.mod.quality.toUpperCase()} — ${propsText} (Next Capsule: ${nextFmt} M)</div>
     `;
   }
   renderSanctumHub();

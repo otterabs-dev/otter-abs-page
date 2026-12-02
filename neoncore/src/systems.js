@@ -1595,14 +1595,25 @@ const NeonSystems = (() => {
     return { ok: true, claimedCount, totalMatter, totalAttrPoints };
   }
 
+  function getBrokerCapsuleCost(meta) {
+    const resolved = _resolveMeta(meta);
+    const bought = resolved ? Math.max(0, Math.floor(Number(resolved.state.brokerCapsulesBought) || 0)) : 0;
+    const phase = resolved ? _clampInt(resolved.state.maxUnlockedPhase || resolved.state.selectedPhase || 1, 1, 4, 1) : 1;
+    if (bought === 0 && phase <= 1) return 55;
+    const base = 55 + (phase - 1) * 90;
+    const scaled = base * Math.pow(1.38, Math.min(bought, 35));
+    return Math.min(5000000, Math.round(scaled / 5) * 5);
+  }
+
   function buyBrokerCapsule(meta, rng = Math.random) {
     const resolved = _resolveMeta(meta);
     if (!resolved) return { ok: false, reason: 'invalid_meta' };
     const { state } = resolved;
-    const cost = 55;
+    const cost = getBrokerCapsuleCost(meta);
     if (!_spendMatter(meta, state, cost)) {
       return { ok: false, reason: 'insufficient_matter', cost };
     }
+    state.brokerCapsulesBought = Math.max(0, Math.floor(Number(state.brokerCapsulesBought) || 0)) + 1;
 
     const phase = _clampInt(state.maxUnlockedPhase || state.selectedPhase || 1, 1, 4, 1);
     let itemTier = phase;
@@ -1621,7 +1632,15 @@ const NeonSystems = (() => {
     const jackpot = mod.quality === 'signature';
     const inventoryResult = addModuleToInventory(meta, mod);
     _persist(meta);
-    return { ok: true, mod, jackpot, cost, inventoryResult };
+    return {
+      ok: true,
+      mod,
+      jackpot,
+      cost,
+      nextCost: getBrokerCapsuleCost(meta),
+      capsulesBought: state.brokerCapsulesBought,
+      inventoryResult
+    };
   }
 
   const SIGNAL_MATRIX_STAKE_CRYSTALS = 2;
@@ -1985,8 +2004,12 @@ const NeonSystems = (() => {
     if (!contract.completed) return { ok: false, reason: 'incomplete' };
 
     _addMatter(meta, state, contract.rewardMatter);
-    const attrReward = contract.rewardAttrPoints || 1;
-    state.bonusAttributePoints = Math.max(0, Math.floor(Number(state.bonusAttributePoints) || 0)) + attrReward;
+    const attrReward = Math.max(1, Math.floor(Number(contract.rewardAttrPoints) || 1));
+    if (meta && typeof meta.addBonusAttributePoints === 'function') {
+      meta.addBonusAttributePoints(attrReward);
+    } else {
+      state.bonusAttributePoints = Math.max(0, Math.floor(Number(state.bonusAttributePoints) || 0)) + attrReward;
+    }
 
     const shardEl = SHARD_ELEMENTS.includes(contract.rewardShardElement)
       ? contract.rewardShardElement
@@ -5443,6 +5466,7 @@ const NeonSystems = (() => {
     recalibrateModule,
     amplifyModule,
     overdriveModule,
+    getBrokerCapsuleCost,
     buyBrokerCapsule,
     SIGNAL_MATRIX_STAKE_CRYSTALS,
     createSignalMatrixBoard,

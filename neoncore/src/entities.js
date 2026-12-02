@@ -18,13 +18,13 @@ function _isBroadphase(enemiesOrBroadphase) {
   return Boolean(enemiesOrBroadphase && typeof enemiesOrBroadphase.queryRadiusInto === 'function');
 }
 
-function _pushEntityParticle(activeGame, x, y, color, priority = false) {
+function _pushEntityParticle(activeGame, x, y, color, priority = false, opts = null) {
   if (!activeGame) return null;
   if (typeof activeGame._pushParticle === 'function') {
-    return activeGame._pushParticle(x, y, color, priority);
+    return activeGame._pushParticle(x, y, color, priority, opts);
   }
   if (activeGame.particles && activeGame.particles.length < 250 && typeof Particle !== 'undefined') {
-    const pt = new Particle(x, y, color);
+    const pt = new Particle(x, y, color, opts);
     activeGame.particles.push(pt);
     return pt;
   }
@@ -215,16 +215,16 @@ class Enemy extends Entity {
         case 'grunt': radius = 12; color = '#ff3366'; damage = 18; break;
         case 'brute': radius = 20; color = '#ff0000'; hp *= 3; speed *= 0.76; damage = 44; break;
         case 'ranger': radius = 10; color = '#ffff00'; hp *= 0.8; speed *= 1.16; damage = 22; break;
-        case 'rogue': radius = 8; color = '#00ffff'; hp *= 0.6; speed *= 1.60; damage = 20; break;
+        case 'rogue': radius = 8; color = '#00ffff'; hp *= 0.6; speed *= 1.92; damage = 20; break;
         case 'golem': radius = 25; color = '#888888'; hp *= 5; speed *= 0.54; damage = 42; break;
-        case 'zergling': radius = 6; color = '#ff9900'; hp *= 0.2; speed *= 1.56; damage = 11; break;
+        case 'zergling': radius = 6; color = '#ff9900'; hp *= 0.2; speed *= 1.82; damage = 11; break;
         case 'shieldbearer': radius = 15; color = '#4444ff'; hp *= 2; speed *= 0.84; damage = 26; break;
         case 'medic': radius = 12; color = '#00ff00'; hp *= 0.8; speed *= 1.06; damage = 13; break;
         case 'commander': radius = 16; color = '#ff00ff'; hp *= 2; speed *= 0.65; damage = 25; break;
         case 'hive': radius = 30; color = '#990099'; hp *= 4; speed *= 0.46; damage = 30; break;
         case 'artillery': radius = 14; color = '#aa5500'; hp *= 1.2; speed *= 0.68; damage = 30; break;
-        case 'kamikaze': radius = 10; color = '#ff6600'; hp *= 0.5; speed *= 1.72; damage = 54; break;
-        case 'wraith': radius = 12; color = '#aaaaff'; hp *= 0.7; speed *= 1.10; damage = 26; break;
+        case 'kamikaze': radius = 10; color = '#ff6600'; hp *= 0.5; speed *= 1.80; damage = 54; break;
+        case 'wraith': radius = 12; color = '#aaaaff'; hp *= 0.7; speed *= 1.35; damage = 26; break;
         case 'sentinel': radius = 18; color = '#eeeeee'; hp *= 1.5; speed *= 0.88; damage = 24; break;
         case 'slime': radius = 15; color = '#33cc33'; hp *= 1.5; speed *= 0.86; damage = 19; break;
         case 'minislime': radius = 8; color = '#55ff55'; hp *= 0.3; speed *= 1.50; damage = 12; break;
@@ -253,7 +253,7 @@ class Enemy extends Entity {
     this.stateTimer = 0;
     this.fireTimer = Math.random() * 1.4;
     this.dodgeCooldown = 0;
-    this.teleportCooldown = 2.8 + Math.random() * 2.2;
+    this.teleportCooldown = 2.1 + Math.random() * 1.5;
     this.spawnTimer = 0;
     this.shieldAngle = 0; 
     this.orbitAngle = 0;
@@ -262,7 +262,7 @@ class Enemy extends Entity {
     this._dodgeDashTimer = 0;
     this._dodgeDashDirX = 0;
     this._dodgeDashDirY = 0;
-    this._lungeCooldown = 1.8 + Math.random() * 1.1;
+    this._lungeCooldown = 1.2 + Math.random() * 0.8;
     this._lungeWindupTimer = 0;
     this._lungeTimer = 0;
     this._burstRemaining = 0;
@@ -359,6 +359,8 @@ class Enemy extends Entity {
     this.nemesisCallsign = '';
     this._spawnWarmupTimer = 0;
     this._spawnWarmupMax = 0;
+    this._staggerTimer = 0;
+    this._guardBreakVisualTimer = 0;
   }
 
   applyBiomeInfusion(elementId) {
@@ -462,7 +464,12 @@ class Enemy extends Entity {
     }
   }
 
-  _queueBlink(tx, ty, color, activeGame) {
+  _queueBlink(tx, ty, color, activeGame, duration = 0.40) {
+    if (this.retreatingForBoss || (!this.isBoss && (this._staggerTimer || 0) > 0)) {
+      return false;
+    }
+    const rawDur = Number(duration);
+    const blinkDur = (Number.isFinite(rawDur) && rawDur > 0) ? rawDur : 0.40;
     const { minX = 0, minY = 0, w: bw, h: bh } = getWorldBounds(activeGame ? activeGame.canvas : null);
     const tmp = {
       x: Math.max(minX + this.radius, Math.min(bw - this.radius, tx)),
@@ -491,18 +498,19 @@ class Enemy extends Entity {
         const postSec = w.getSectorAt(tmp.x, tmp.y);
         const stillCrosses = typeof w.crossesSectorDivider === 'function' && w.crossesSectorDivider(this.x, this.y, tmp.x, tmp.y);
         if (!postSec || postSec.id !== this.homeSectorId || stillCrosses) {
-          return;
+          return false;
         }
       }
     }
     this._pendingBlink = {
       tx: tmp.x,
       ty: tmp.y,
-      timer: 0.40,
-      maxTimer: 0.40,
+      timer: blinkDur,
+      maxTimer: blinkDur,
       color: color || '#aa66ff',
       _fresh: true
     };
+    return true;
   }
 
   _updatePendingBlink(dt, activeGame) {
@@ -518,7 +526,7 @@ class Enemy extends Entity {
         return;
       }
     }
-    if (this.retreatingForBoss || !this.aggroed || this.status.frozen > 0 || this.status.petrified > 0) {
+    if (this.retreatingForBoss || !this.aggroed || (!this.isBoss && (this._staggerTimer || 0) > 0) || this.status.frozen > 0 || this.status.petrified > 0) {
       this._pendingBlink = null;
       return;
     }
@@ -600,6 +608,8 @@ class Enemy extends Entity {
    * @returns {Enemy}
    */
   beginSpawnWarmup(duration = 0.34) {
+    this._staggerTimer = 0;
+    this._guardBreakVisualTimer = 0;
     if (this.isBossPylon || this.retreatingForBoss) {
       this._spawnWarmupTimer = 0;
       this._spawnWarmupMax = 0;
@@ -649,6 +659,8 @@ class Enemy extends Entity {
     if (this._bossLockHeading > 0) this._bossLockHeading = Math.max(0, this._bossLockHeading - dt);
     if (this.resistShredTimer > 0) this.resistShredTimer = Math.max(0, this.resistShredTimer - dt);
     if (this.holyMarkedTimer > 0) this.holyMarkedTimer = Math.max(0, this.holyMarkedTimer - dt);
+    if (this._staggerTimer > 0) this._staggerTimer = Math.max(0, this._staggerTimer - dt);
+    if (this._guardBreakVisualTimer > 0) this._guardBreakVisualTimer = Math.max(0, this._guardBreakVisualTimer - dt);
 
     // Status & buff timers
     if (this.status.frozen > 0) this.status.frozen -= dt;
@@ -770,7 +782,7 @@ class Enemy extends Entity {
       }
     } else {
     let currentSpeed = this.baseSpeed;
-    if (!this.isBoss && (this.status.frozen > 0 || this.status.petrified > 0)) {
+    if (!this.isBoss && (this.status.frozen > 0 || this.status.petrified > 0 || (this._staggerTimer || 0) > 0)) {
       currentSpeed = 0;
     } else if (this.isBoss && (this.status.frozen > 0 || this.status.petrified > 0) && !(this._bossDash && this._bossDash.timer > 0)) {
       currentSpeed = 0;
@@ -1046,10 +1058,12 @@ class Enemy extends Entity {
         if (this.shieldCapacity === undefined) this.shieldCapacity = 1.0;
         
         // Smoothly rotate shield angle towards the player
-        let angleDiff = this.facingAngle - this.shieldAngle;
-        while (angleDiff > Math.PI) angleDiff -= Math.PI * 2;
-        while (angleDiff < -Math.PI) angleDiff += Math.PI * 2;
-        this.shieldAngle += angleDiff * 1.5 * dt; // Turn speed of 1.5 radians per second
+        if (this.isBoss || !(this._staggerTimer > 0)) {
+            let angleDiff = this.facingAngle - this.shieldAngle;
+            while (angleDiff > Math.PI) angleDiff -= Math.PI * 2;
+            while (angleDiff < -Math.PI) angleDiff += Math.PI * 2;
+            this.shieldAngle += angleDiff * 1.5 * dt; // Turn speed of 1.5 radians per second
+        }
     }
 
     this._isDashing = false;
@@ -1088,7 +1102,7 @@ class Enemy extends Entity {
                         this._chargeLockAngle = null;
                     }
                 } else if (this.stateTimer < 2.50) {
-                    currentSpeed *= 4.7; // Extended high-speed bull charge (~300-350px reach)
+                    currentSpeed *= 5.4; // Extended high-speed bull charge (~350-400px reach)
                     this._isDashing = true;
                     this._chargeTelegraphProg = 0;
                     if (this._chargeLockAngle == null) this._chargeLockAngle = desiredHeading;
@@ -1146,7 +1160,7 @@ class Enemy extends Entity {
                     currentSpeed *= 0.28;
                     this._chargeTelegraphProg = Math.max(0, Math.min(1, 1 - (this._lungeWindupTimer / 0.28)));
                     if (this._lungeWindupTimer <= 0) {
-                        this._lungeTimer = 0.45;
+                        this._lungeTimer = 0.52;
                         this._chargeTelegraphProg = 0;
                     }
                     dodged = true;
@@ -1156,12 +1170,12 @@ class Enemy extends Entity {
                     this.facingAngle = this._chargeLockAngle;
                     moveDirX = Math.cos(this._chargeLockAngle);
                     moveDirY = Math.sin(this._chargeLockAngle);
-                    currentSpeed *= 3.3;
+                    currentSpeed *= 3.9;
                     this._isDashing = true;
                     this._chargeTelegraphProg = 0;
                     if (this._lungeTimer <= 0) {
                         this._chargeLockAngle = null;
-                        this._lungeCooldown = 3.6;
+                        this._lungeCooldown = 2.5;
                     }
                     dodged = true;
                 } else {
@@ -1183,7 +1197,7 @@ class Enemy extends Entity {
                             }
                         }
                     }
-                    if (!dodged && this._lungeCooldown <= 0 && playerDist >= 120 && playerDist <= 340) {
+                    if (!dodged && this._lungeCooldown <= 0 && playerDist >= 100 && playerDist <= 440) {
                         this._lungeWindupTimer = 0.28;
                         this._chargeLockAngle = desiredHeading;
                         this.facingAngle = this._chargeLockAngle;
@@ -1206,9 +1220,9 @@ class Enemy extends Entity {
                     if (!hasDividerApi || !activeGame.world.crossesSectorDivider(this.x, this.y, playerX, playerY)) {
                         // Queue 0.40s arrival rift around player before warping
                         const tAngle = Math.random() * Math.PI * 2;
-                        const tDist = 140 + Math.random() * 80;
+                        const tDist = 110 + Math.random() * 65;
                         this._queueBlink(playerX + Math.cos(tAngle) * tDist, playerY + Math.sin(tAngle) * tDist, '#aaaaff', activeGame);
-                        this.teleportCooldown = 2.8 + Math.random() * 2.2;
+                        this.teleportCooldown = 2.1 + Math.random() * 1.5;
                     }
                 }
             }
@@ -1304,6 +1318,12 @@ class Enemy extends Entity {
             }
         }
 
+        if (this.type === 'kamikaze' && (this._fuseWarningFrac || 0) > 0) {
+            const _kSec = (activeGame && activeGame.world && typeof activeGame.world.getSectorAt === 'function')
+                ? activeGame.world.getSectorAt(this.x, this.y) : null;
+            const _highThreat = !!(activeGame && activeGame.isDescentMode) || !!(_kSec && (_kSec.zoneLevel || 1) >= 5);
+            currentSpeed *= _highThreat ? 1.24 : 1.10;
+        }
         this.vx = moveDirX * currentSpeed;
         this.vy = moveDirY * currentSpeed;
     } else {
@@ -1335,9 +1355,9 @@ class Enemy extends Entity {
                 this._fuseAudioPlayed = false;
                 activeGame.enemyExplosions.push(new EnemyExplosion(this.x, this.y, 90, this.damage * 1.8));
                 this.markedForDeletion = true;
-            } else if (this.aggroed && !this.retreatingForBoss && this.status.petrified <= 0 && playerDist < 175) {
-                const span = Math.max(1, 175 - armDist);
-                this._fuseWarningFrac = Math.max(0, Math.min(1, (175 - playerDist) / span));
+            } else if (this.aggroed && !this.retreatingForBoss && this.status.petrified <= 0 && playerDist < 200) {
+                const span = Math.max(1, 200 - armDist);
+                this._fuseWarningFrac = Math.max(0, Math.min(1, (200 - playerDist) / span));
                 if (this._fuseWarningFrac >= 0.5 && !this._fuseAudioPlayed) {
                     this._fuseAudioPlayed = true;
                     if (typeof NeonAudio !== 'undefined' && NeonAudio && typeof NeonAudio.playEnemyTelegraph === 'function') {
@@ -1562,18 +1582,15 @@ class Enemy extends Entity {
     }
 
     // Biome Elemental Infusion periodic abilities (Phase II+ Cross-Biome Leakage)
-    if (this.biomeInfusion && this.aggroed && !isCrossSectorTarget && this.status.frozen <= 0 && this.status.petrified <= 0) {
+    if (this.biomeInfusion && this.aggroed && !isCrossSectorTarget && (this.isBoss || !(this._staggerTimer > 0)) && this.status.frozen <= 0 && this.status.petrified <= 0) {
         if (this.biomeInfusion === 'storm') {
             this._infusionSurgeTimer -= dt;
             if (this._infusionSurgeTimer <= 0) {
-                this._infusionSurgeTimer = 4.5;
-                if (playerDist > 110 && mode === 'HUNT' && (!hasDividerApi || !activeGame.world.crossesSectorDivider(this.x, this.y, playerX, playerY))) {
+                if (!this._pendingBlink && playerDist > 110 && mode === 'HUNT' && (!hasDividerApi || !activeGame.world.crossesSectorDivider(this.x, this.y, playerX, playerY))) {
                     const stepD = Math.min(75, playerDist - 65);
                     const sAng = Math.atan2(playerY - this.y, playerX - this.x);
-                    this.x += Math.cos(sAng) * stepD;
-                    this.y += Math.sin(sAng) * stepD;
-                    if (activeGame && activeGame.particles) {
-                        for (let k = 0; k < 4; k++) _pushEntityParticle(activeGame, this.x, this.y, '#00eeff', false);
+                    if (this._queueBlink(this.x + Math.cos(sAng) * stepD, this.y + Math.sin(sAng) * stepD, '#00eeff', activeGame, 0.28)) {
+                        this._infusionSurgeTimer = 4.5;
                     }
                 }
             }
@@ -1605,7 +1622,7 @@ class Enemy extends Entity {
     }
 
     // Elite Modifier behaviors (only when aggroed and not frozen/petrified)
-    if (this.eliteModifiers && this.eliteModifiers.length > 0 && this.aggroed && !isCrossSectorTarget && this.status.frozen <= 0 && this.status.petrified <= 0) {
+    if (this.eliteModifiers && this.eliteModifiers.length > 0 && this.aggroed && !isCrossSectorTarget && (this.isBoss || !(this._staggerTimer > 0)) && this.status.frozen <= 0 && this.status.petrified <= 0) {
         const eliteCanReachPlayer = !hasDividerApi || !activeGame.world.crossesSectorDivider(this.x, this.y, playerX, playerY);
         if (this.eliteModifiers.includes('thermal_nova') && eliteCanReachPlayer) {
             this._novaTimer -= dt;
@@ -1665,7 +1682,7 @@ class Enemy extends Entity {
     this.kbX *= kbDecay;
     this.kbY *= kbDecay;
 
-    if (isCrossSectorTarget) {
+    if (isCrossSectorTarget || (!this.isBoss && (this._staggerTimer || 0) > 0)) {
         this._pendingBlink = null;
         this._burstRemaining = 0;
     } else if (!isWarmingUp) {
@@ -1806,8 +1823,10 @@ class Enemy extends Entity {
     const warmupProg = isWarmingUp ? Math.max(0, Math.min(1, 1 - warmupRem / warmupMax)) : 1;
 
     // Custom shape drawing based on type
+    const staggerRem = (!this.isBoss && Number.isFinite(this._staggerTimer) && this._staggerTimer > 0) ? this._staggerTimer : 0;
+    const staggerJitterX = staggerRem > 0 ? Math.sin(staggerRem * 54) * 1.8 : 0;
     ctx.save();
-    ctx.translate(this.x, this.y);
+    ctx.translate(this.x + staggerJitterX, this.y);
     ctx.rotate(this.facingAngle);
     let hitPulseFrac = 0;
     if (this._hitPulseTimer > 0) {
@@ -2047,6 +2066,87 @@ class Enemy extends Entity {
         ctx.strokeStyle = '#aaeeff';
         ctx.lineWidth = 2.5;
         ctx.stroke();
+        ctx.restore();
+    }
+
+    // Stagger Fracture Arcs (interrupted cyan/white crystal cracks while staggered)
+    if (staggerRem > 0 && !this.retreatingForBoss) {
+        const frac = Math.max(0, Math.min(1, staggerRem / 0.38));
+        const safeR = Math.max(6, Number.isFinite(this.radius) ? this.radius : 12);
+        const fR = safeR + 7;
+        const fx = this.x + staggerJitterX;
+        const fy = this.y;
+        const rotOff = (1 - frac) * 0.45;
+        ctx.save();
+        ctx.shadowBlur = 0;
+        ctx.strokeStyle = '#00eeff';
+        ctx.lineWidth = 2.2;
+        ctx.globalAlpha = 0.45 + 0.50 * frac;
+        for (let a = 0; a < 3; a++) {
+            const sa = rotOff + a * ((Math.PI * 2) / 3);
+            ctx.beginPath();
+            ctx.arc(fx, fy, fR, sa, sa + 0.78);
+            ctx.stroke();
+        }
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.4;
+        ctx.globalAlpha = 0.55 + 0.45 * frac;
+        for (let a = 0; a < 2; a++) {
+            const wa = rotOff + 0.35 + a * Math.PI;
+            ctx.beginPath();
+            ctx.arc(fx, fy, fR - 3, wa, wa + 0.55);
+            ctx.stroke();
+        }
+        for (let c = 0; c < 3; c++) {
+            const ca = rotOff + c * ((Math.PI * 2) / 3) + 0.39;
+            ctx.beginPath();
+            ctx.moveTo(fx + Math.cos(ca) * (fR - 4), fy + Math.sin(ca) * (fR - 4));
+            ctx.lineTo(fx + Math.cos(ca) * (fR + 4), fy + Math.sin(ca) * (fR + 4));
+            ctx.stroke();
+        }
+        ctx.restore();
+    }
+
+    // Shieldbearer Aegis Guard-Break shattered shield contour
+    if (
+        this.type === 'shieldbearer' &&
+        (this.shieldCapacity || 0) <= 0 &&
+        Number.isFinite(this._guardBreakVisualTimer) &&
+        this._guardBreakVisualTimer > 0 &&
+        !this.retreatingForBoss
+    ) {
+        const gbFrac = Math.max(0, Math.min(1, this._guardBreakVisualTimer / 0.45));
+        const safeR = Math.max(6, Number.isFinite(this.radius) ? this.radius : 12);
+        const burstR = safeR + 6 + (1 - gbFrac) * 8;
+        const baseAng = Number.isFinite(this.shieldAngle)
+            ? this.shieldAngle
+            : (Number.isFinite(this.facingAngle) ? this.facingAngle : 0);
+        const baseSpread = Math.PI / 4;
+        const gap = 0.14 + (1 - gbFrac) * 0.28;
+        const wingOut = (1 - gbFrac) * 0.22;
+        ctx.save();
+        ctx.shadowBlur = 0;
+        ctx.strokeStyle = '#6688ff';
+        ctx.lineWidth = 3.2 * (0.4 + 0.6 * gbFrac);
+        ctx.globalAlpha = 0.35 + 0.65 * gbFrac;
+        ctx.beginPath();
+        ctx.arc(this.x, this.y, burstR, baseAng - baseSpread - wingOut, baseAng - gap);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(this.x, this.y, burstR, baseAng + gap, baseAng + baseSpread + wingOut);
+        ctx.stroke();
+
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.6;
+        ctx.globalAlpha = 0.45 + 0.55 * gbFrac;
+        if (ctx.setLineDash) ctx.setLineDash([4, 4]);
+        ctx.beginPath();
+        ctx.arc(this.x, this.y, burstR, baseAng - baseSpread - wingOut, baseAng - gap);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(this.x, this.y, burstR, baseAng + gap, baseAng + baseSpread + wingOut);
+        ctx.stroke();
+        if (ctx.setLineDash) ctx.setLineDash([]);
         ctx.restore();
     }
 
@@ -2532,6 +2632,127 @@ class Enemy extends Entity {
     this.dots.push({ damage, timer: duration, tickTimer: 0.5, tickInterval: 0.5, type });
   }
   
+  /**
+   * Handles shield shatter reactions (stagger interrupts, boss poise shake, shockwave, shards, callout, audio).
+   * @param {'matrix'|'aegis'} [kind='matrix']
+   * @param {object|null} [options=null]
+   * @returns {boolean}
+   */
+  _onShieldShatter(kind = 'matrix', options = null) {
+    if (this.retreatingForBoss || this.isBossPylon) return false;
+    const activeGame = (typeof game !== 'undefined' && game) ? game : (typeof globalThis !== 'undefined' ? globalThis.game : null);
+    const canStagger = !this.markedForDeletion && (options && options.canStagger !== undefined ? Boolean(options.canStagger) : this.hp > 0);
+    const isAegis = kind === 'aegis';
+
+    let hitAng = 0;
+    if (options && Number.isFinite(options.hitAngle)) {
+      hitAng = options.hitAngle;
+    } else if (activeGame && activeGame.player) {
+      const dx = this.x - activeGame.player.x;
+      const dy = this.y - activeGame.player.y;
+      if (Math.hypot(dx, dy) > 1e-4) {
+        hitAng = Math.atan2(dy, dx);
+      } else if (Number.isFinite(this._lastHitAngle)) {
+        hitAng = this._lastHitAngle;
+      }
+    } else if (Number.isFinite(this._lastHitAngle)) {
+      hitAng = this._lastHitAngle;
+    }
+
+    if (!this.isBoss && !this.isBossPylon && canStagger) {
+      this._staggerTimer = Math.max(this._staggerTimer || 0, 0.38);
+      this.vx = 0;
+      this.vy = 0;
+      this._isDashing = false;
+      this._dodgeDashTimer = 0;
+      this._lungeWindupTimer = 0;
+      this._lungeTimer = 0;
+      this._burstRemaining = 0;
+      this._burstTimer = 0;
+      this._chargeTelegraphProg = 0;
+      this._chargeLockAngle = null;
+      this._novaTelegraphProg = 0;
+      this._pendingBlink = null;
+      if (this.type === 'brute') {
+        this.stateTimer = 0;
+      }
+      if (Array.isArray(this.eliteModifiers) && this.eliteModifiers.includes('thermal_nova')) {
+        this._novaTimer = Math.max(this._novaTimer || 0, 1.15);
+      }
+      if ((this._fireTelegraphProg || 0) > 0 || (this._fireLockAngle !== null && this._fireLockAngle !== undefined)) {
+        this.fireTimer = Math.max(this.fireTimer || 0, 0.55);
+      }
+      if (typeof this._resetCombatTelegraphs === 'function') {
+        this._resetCombatTelegraphs();
+      }
+      const kbSpeed = 210 * (this._infusionKbMult ?? 1.0);
+      this.kbX = Math.cos(hitAng) * kbSpeed;
+      this.kbY = Math.sin(hitAng) * kbSpeed;
+    } else if (this.isBoss) {
+      if (activeGame && typeof activeGame.triggerShake === 'function') {
+        activeGame.triggerShake(4.5, 0.14);
+      }
+      if (!this._bossDash && (this._bossLockHeading || 0) <= 0) {
+        this._bossActionTimer = Math.max(this._bossActionTimer || 0, 0.35);
+      }
+    }
+
+    this._guardBreakVisualTimer = Math.max(this._guardBreakVisualTimer || 0, isAegis ? 0.45 : 0.36);
+
+    const swColor = isAegis ? '#6688ff' : '#00eeff';
+    const baseR = Number.isFinite(this.radius) ? this.radius : 12;
+    const swMaxR = baseR + (this.isBoss ? 120 : ((this.isElite || isAegis) ? 78 : 54));
+    const swLife = this.isBoss ? 0.42 : ((this.isElite || isAegis) ? 0.34 : 0.28);
+    if (activeGame && typeof activeGame._pushShockwave === 'function') {
+      activeGame._pushShockwave({
+        x: this.x,
+        y: this.y,
+        r: Math.max(10, baseR),
+        maxR: swMaxR,
+        color: swColor,
+        life: swLife,
+        maxLife: swLife
+      }, Boolean(this.isBoss || this.isElite));
+    }
+
+    const isHighTier = Boolean(this.isElite || this.type === 'shieldbearer' || isAegis);
+    const shardCount = this.isBoss ? 10 : (isHighTier ? 8 : 6);
+    const baseSpd = this.isBoss ? 250 : (isHighTier ? 215 : 185);
+    const shardRad = this.isBoss ? 3.2 : (isHighTier ? 2.7 : 2.3);
+    for (let i = 0; i < shardCount; i++) {
+      const t = shardCount > 1 ? (i / (shardCount - 1)) * 2 - 1 : 0;
+      const spread = t * 0.85 + (Math.random() - 0.5) * 0.24;
+      const ang = hitAng + spread;
+      const spd = baseSpd + Math.random() * 110;
+      const col = (i % 3 === 0) ? '#ffffff' : swColor;
+      if (!_pushEntityParticle(activeGame, this.x, this.y, col, false, {
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd,
+        life: 0.26 + Math.random() * 0.14,
+        radius: shardRad
+      })) break;
+    }
+
+    const alwaysShowText = Boolean(this.isBoss || this.isElite || this.type === 'shieldbearer');
+    if (activeGame && typeof FloatingText !== 'undefined' && activeGame.floatingTexts) {
+      const nowRun = Number.isFinite(activeGame.runTime) ? activeGame.runTime : 0;
+      const lastAt = Number.isFinite(activeGame._lastShatterTextAt) ? activeGame._lastShatterTextAt : -10;
+      if (alwaysShowText || (nowRun - lastAt) >= 0.70) {
+        if (!alwaysShowText) {
+          activeGame._lastShatterTextAt = nowRun;
+        }
+        const txt = isAegis ? 'GUARD BREAK!' : 'MATRIX SHATTER!';
+        const yOff = (Number.isFinite(this.radius) ? this.radius : 14) + 18;
+        activeGame.floatingTexts.push(new FloatingText(this.x, this.y - yOff, txt, swColor, (this.isBoss || this.isElite) ? 1.15 : 1.0, 1.05));
+      }
+    }
+
+    if (typeof NeonAudio !== 'undefined' && NeonAudio && typeof NeonAudio.playHitFeedback === 'function') {
+      NeonAudio.playHitFeedback('shatter');
+    }
+    return true;
+  }
+
   takeDamage(amount, options = null) {
     if (!this.aggroed) {
       this.triggerAggro((typeof game !== 'undefined' && game) ? game : globalThis.game, true);
@@ -2561,17 +2782,21 @@ class Enemy extends Entity {
         }
     }
 
-    if (this.matrixShield > 0) {
+    const preMatrix = this.matrixShield;
+    if (preMatrix > 0) {
         const shieldBypass = pen > 0 ? finalDamage * pen : 0;
         const shieldAbsorb = finalDamage - shieldBypass;
         if (this.matrixShield >= shieldAbsorb) {
             this.matrixShield -= shieldAbsorb;
             finalDamage = shieldBypass;
-            if (finalDamage <= 0) return;
         } else {
             finalDamage = (shieldAbsorb - this.matrixShield) + shieldBypass;
             this.matrixShield = 0;
         }
+        if (preMatrix > 0 && this.matrixShield <= 0 && typeof this._onShieldShatter === 'function') {
+            this._onShieldShatter('matrix', { ...(options || {}), canStagger: (this.hp - finalDamage) > 0 });
+        }
+        if (finalDamage <= 0) return;
     }
     
     this.hp -= finalDamage;
@@ -3873,6 +4098,7 @@ class VoidWorld {
         this.outpostBeacons = [];
         this.biomeGateways = [];
         this.decorProps = [];
+        this.sectorDecals = [];
         this.boostStrips = [];
         this.shrines = [];
         this.perkVaults = [];
@@ -4301,6 +4527,10 @@ class VoidWorld {
         this.decorProps.push({ kind, x, y, color, scale, rot });
     }
 
+    _addSectorDecal(kind, x, y, color, scale = 1, rot = 0) {
+        this.sectorDecals.push({ kind, x, y, color, scale, rot });
+    }
+
     /** Push ward-respecting enemies cleanly outside the sacred Sanctum rim. */
     resolveSanctumWard(entity) {
         if (this.isDescentMap) return false;
@@ -4321,7 +4551,10 @@ class VoidWorld {
 
     isForceGateOpen(gate) {
         if (!gate) return true;
-        if (typeof Meta !== 'undefined' && Meta.isSectorConquered && Meta.isSectorConquered(gate.element)) {
+        const conqueredFn = (typeof Meta !== 'undefined' && (Meta.isSectorConqueredInPhase || Meta.isSectorConquered))
+            ? (Meta.isSectorConqueredInPhase ? Meta.isSectorConqueredInPhase.bind(Meta) : Meta.isSectorConquered.bind(Meta))
+            : null;
+        if (conqueredFn && conqueredFn(gate.element)) {
             return true;
         }
         return this.monoliths.some(m => m.element === gate.element && m.state === 'conquered');
@@ -4671,20 +4904,121 @@ class VoidWorld {
             }
         }
 
-        // Ring 3 Deep Abyss ruin deflectors (framing deep approach without blocking beacons/vaults)
-        const d1a = this._polar(28400, ang - 0.09);
-        const d1b = this._polar(29900, ang - 0.05);
-        const d2a = this._polar(28400, ang + 0.09);
-        const d2b = this._polar(29900, ang + 0.05);
-        this._addWall(d1a.x, d1a.y, d1b.x, d1b.y, def.color, 13);
-        this._addWall(d2a.x, d2a.y, d2b.x, d2b.y, def.color, 13);
+        // Ring 3 Biome-Specific Neon Level Architecture (r = 28400 .. 38500)
+        if (def.id === 'fire') {
+            // Staggered Obsidian Caldera V-flanks channeling deep lava lanes
+            for (const [rBase, daBase, spanR] of [[28600, 0.14, 1500], [35400, 0.17, 1500]]) {
+                for (const side of [-1, 1]) {
+                    const p1 = this._polar(rBase, ang + side * daBase);
+                    const p2 = this._polar(rBase + spanR * 0.55, ang + side * (daBase + 0.055));
+                    const p3 = this._polar(rBase + spanR, ang + side * (daBase - 0.02));
+                    this._addWall(p1.x, p1.y, p2.x, p2.y, def.color, 15);
+                    this._addWall(p2.x, p2.y, p3.x, p3.y, def.color, 14);
+                }
+            }
+        } else if (def.id === 'frost') {
+            // Mirrored 60-degree Crystalline Diamond Prisms
+            for (const rPrism of [28800, 35600]) {
+                for (const side of [-1, 1]) {
+                    const c = this._polar(rPrism, ang + side * 0.18);
+                    const pAng = ang + side * (Math.PI / 3);
+                    const ax1 = Math.cos(pAng) * 380;
+                    const ay1 = Math.sin(pAng) * 380;
+                    const ax2 = Math.cos(pAng + Math.PI / 2) * 210;
+                    const ay2 = Math.sin(pAng + Math.PI / 2) * 210;
+                    this._addWall(c.x - ax1, c.y - ay1, c.x + ax2, c.y + ay2, def.color, 13);
+                    this._addWall(c.x + ax1, c.y + ay1, c.x - ax2, c.y - ay2, def.color, 13);
+                }
+            }
+        } else if (def.id === 'storm') {
+            // Rectilinear PCB Bus Gates + Deep Conduit Accelerator Boost Strip
+            for (const rGate of [28600, 35600]) {
+                const bc = this._polar(rGate, ang);
+                for (const side of [-1, 1]) {
+                    const lat = side * 640;
+                    const x0 = bc.x + px * lat - ux * 520;
+                    const y0 = bc.y + py * lat - uy * 520;
+                    const x1 = bc.x + px * lat + ux * 520;
+                    const y1 = bc.y + py * lat + uy * 520;
+                    const x2 = bc.x + px * (side * 1080) + ux * 520;
+                    const y2 = bc.y + py * (side * 1080) + uy * 520;
+                    this._addWall(x0, y0, x1, y1, def.color, 12);
+                    this._addWall(x1, y1, x2, y2, def.color, 12);
+                }
+            }
+            const sb1 = this._polar(34200, ang);
+            const sb2 = this._polar(36600, ang);
+            this._addBoostStrip(sb1.x, sb1.y, sb2.x, sb2.y, 115, def.color, def.id);
+        } else if (def.id === 'toxin') {
+            // Open Hexagonal Bio-Bastion Pockets
+            for (const rHex of [29000, 35800]) {
+                for (const side of [-1, 1]) {
+                    const hc = this._polar(rHex, ang + side * 0.16);
+                    const hexR = 440;
+                    const rot = ang + side * 0.25;
+                    for (let k = 0; k < 3; k++) {
+                        const a1 = rot + (k * Math.PI) / 3;
+                        const a2 = rot + ((k + 1) * Math.PI) / 3;
+                        this._addWall(
+                            hc.x + Math.cos(a1) * hexR,
+                            hc.y + Math.sin(a1) * hexR,
+                            hc.x + Math.cos(a2) * hexR,
+                            hc.y + Math.sin(a2) * hexR,
+                            def.color,
+                            12
+                        );
+                    }
+                }
+            }
+        } else if (def.id === 'blood') {
+            // Ring-3 Crimson Cathedral Rib Colonnades
+            for (const d of [28600, 31600, 35200]) {
+                for (const side of [-1, 1]) {
+                    const c1 = this._polar(d, ang);
+                    const c2 = this._polar(d + 980, ang);
+                    const offX = px * side * 460;
+                    const offY = py * side * 460;
+                    this._addWall(c1.x + offX, c1.y + offY, c2.x + offX, c2.y + offY, def.color, 13);
+                    const cm = this._polar(d + 490, ang);
+                    this._addWall(cm.x + offX, cm.y + offY, cm.x + px * side * 880, cm.y + py * side * 880, def.color, 11);
+                }
+            }
+        } else if (def.id === 'holy') {
+            // Symmetrical Astral Chevron Pavilions
+            for (const rPav of [28800, 35800]) {
+                for (const side of [-1, 1]) {
+                    const tip = this._polar(rPav + 700, ang + side * 0.14);
+                    const wingIn = this._polar(rPav, ang + side * 0.08);
+                    const wingOut = this._polar(rPav - 200, ang + side * 0.24);
+                    this._addWall(tip.x, tip.y, wingIn.x, wingIn.y, def.color, 12);
+                    this._addWall(tip.x, tip.y, wingOut.x, wingOut.y, def.color, 12);
+                }
+            }
+        } else if (def.id === 'earth') {
+            // Stepped Heavy Basalt Citadel Fortifications
+            for (const rBase of [28600, 35600]) {
+                for (const side of [-1, 1]) {
+                    this._addArcWall(rBase, ang + side * 0.09, ang + side * 0.27, 2, def.color, 18);
+                    const pOut = this._polar(rBase + 850, ang + side * 0.14);
+                    const pIn = this._polar(rBase + 150, ang + side * 0.10);
+                    this._addWall(pOut.x, pOut.y, pIn.x, pIn.y, def.color, 18);
+                }
+            }
+        } else {
+            const d1a = this._polar(28400, ang - 0.09);
+            const d1b = this._polar(29900, ang - 0.05);
+            const d2a = this._polar(28400, ang + 0.09);
+            const d2b = this._polar(29900, ang + 0.05);
+            this._addWall(d1a.x, d1a.y, d1b.x, d1b.y, def.color, 13);
+            this._addWall(d2a.x, d2a.y, d2b.x, d2b.y, def.color, 13);
 
-        const r1a = this._polar(37200, ang - 0.08);
-        const r1b = this._polar(38500, ang - 0.035);
-        const r2a = this._polar(37200, ang + 0.08);
-        const r2b = this._polar(38500, ang + 0.035);
-        this._addWall(r1a.x, r1a.y, r1b.x, r1b.y, def.color, 13);
-        this._addWall(r2a.x, r2a.y, r2b.x, r2b.y, def.color, 13);
+            const r1a = this._polar(37200, ang - 0.08);
+            const r1b = this._polar(38500, ang - 0.035);
+            const r2a = this._polar(37200, ang + 0.08);
+            const r2b = this._polar(38500, ang + 0.035);
+            this._addWall(r1a.x, r1a.y, r1b.x, r1b.y, def.color, 13);
+            this._addWall(r2a.x, r2a.y, r2b.x, r2b.y, def.color, 13);
+        }
 
         // Tactical flanking cover bars across Rings 1-3 for directional cover & kite paths
         const coverSpecs = [
@@ -5504,31 +5838,60 @@ class VoidWorld {
             }
         }
 
-        // Biome Environmental Decor Props across Rings 1-4
+        // Biome Environmental Decor Props (2-tier variants) & Non-Colliding Floor Decals across Rings 1-4
         const propKinds = {
-            fire: 'obsidian_pillar',
-            frost: 'ice_crystal',
-            storm: 'pcb_node',
-            toxin: 'spore_pod',
-            blood: 'blood_obelisk',
-            holy: 'astral_star',
-            earth: 'tectonic_monolith'
+            fire: ['obsidian_pillar', 'ember_brazier'],
+            frost: ['ice_crystal', 'cryo_obelisk'],
+            storm: ['pcb_node', 'tesla_coil_pylon'],
+            toxin: ['spore_pod', 'acid_vat_ring'],
+            blood: ['blood_obelisk', 'crimson_spire'],
+            holy: ['astral_star', 'solar_halo_pillar'],
+            earth: ['tectonic_monolith', 'basalt_chevron']
         };
         const propRadii = [3800, 5600, 7600, 10000, 12800, 15400, 18200, 22400, 24800, 28600, 32600, 36800, 41200];
         const propAngles = [-0.32, -0.17, 0.17, 0.32];
         for (let i = 0; i < count; i++) {
             const def = this.sectorDefs[i];
-            const pKind = propKinds[def.id] || 'obsidian_pillar';
+            const variants = propKinds[def.id] || ['obsidian_pillar', 'ember_brazier'];
             for (let ri = 0; ri < propRadii.length; ri++) {
                 for (let ai = 0; ai < propAngles.length; ai++) {
-                    if ((ri + ai + i) % 2 !== 0) continue;
+                    if ((ri + ai + i) % 3 === 2) continue;
+                    const pKind = variants[(ri + ai) % variants.length];
                     const r = propRadii[ri] + ((i * 97 + ri * 53 + ai * 31) % 420) - 210;
                     const a = def.angle + propAngles[ai] + (((i + ri) % 3) - 1) * 0.025;
                     const pt = this._polar(r, a);
-                    if (!isSpotClearOfLandmarks(pt.x, pt.y, 320)) continue;
+                    if (!isSpotClearOfLandmarks(pt.x, pt.y, 300)) continue;
                     const scale = 0.85 + ((i * 7 + ri * 11 + ai * 13) % 5) * 0.14;
                     const rot = ((i * 1.3 + ri * 0.7 + ai * 0.9) % (Math.PI * 2));
                     this._addDecorProp(pKind, pt.x, pt.y, def.color, scale, rot);
+                }
+            }
+        }
+
+        const decalKinds = {
+            fire: 'magma_fissure_ring',
+            frost: 'cryo_prism_sigil',
+            storm: 'circuit_capacitor_pad',
+            toxin: 'bio_hive_cell',
+            blood: 'crimson_ritual_seal',
+            holy: 'astral_compass_rose',
+            earth: 'tectonic_plate_joint'
+        };
+        const decalRadii = [3200, 6200, 9400, 12800, 16400, 21200, 25400, 30200, 35200, 40400];
+        const decalAngles = [-0.26, 0, 0.26];
+        for (let i = 0; i < count; i++) {
+            const def = this.sectorDefs[i];
+            const dKind = decalKinds[def.id] || 'magma_fissure_ring';
+            for (let ri = 0; ri < decalRadii.length; ri++) {
+                for (let ai = 0; ai < decalAngles.length; ai++) {
+                    if ((ri + ai) % 2 === 1 && decalAngles[ai] !== 0) continue;
+                    const r = decalRadii[ri] + ((i * 61 + ri * 43 + ai * 29) % 260) - 130;
+                    const a = def.angle + decalAngles[ai];
+                    const pt = this._polar(r, a);
+                    if (!isSpotClearOfLandmarks(pt.x, pt.y, 260)) continue;
+                    const scale = 0.9 + ((i + ri + ai) % 4) * 0.16;
+                    const rot = def.angle + ((ri * 0.55 + ai * 0.85) % (Math.PI * 2));
+                    this._addSectorDecal(dKind, pt.x, pt.y, def.color, scale, rot);
                 }
             }
         }

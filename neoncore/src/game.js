@@ -3,6 +3,105 @@
 const _isMarkedForDeletion = (item) => !item || item.markedForDeletion;
 const _isConsumedPortal = (portal) => !portal || portal.consumed;
 
+const BIOME_VISUAL_THEMES = Object.freeze({
+  void: Object.freeze({
+    id: 'void',
+    primary: '#00ffff',
+    accent: '#88eeff',
+    deepGlow: '#00d8ff',
+    washColor: '#001824',
+    glowAlpha: 0.06,
+    washAlpha: 0,
+    vignetteAlpha: 0,
+    patternKind: 'sanctum',
+    moteKind: 'none'
+  }),
+  fire: Object.freeze({
+    id: 'fire',
+    primary: '#ff4411',
+    accent: '#ffaa33',
+    deepGlow: '#ff2800',
+    washColor: '#2a0602',
+    glowAlpha: 0.145,
+    washAlpha: 0.068,
+    vignetteAlpha: 0.11,
+    patternKind: 'fissures',
+    moteKind: 'embers'
+  }),
+  frost: Object.freeze({
+    id: 'frost',
+    primary: '#44b8ff',
+    accent: '#d0f2ff',
+    deepGlow: '#2288ff',
+    washColor: '#041a32',
+    glowAlpha: 0.14,
+    washAlpha: 0.06,
+    vignetteAlpha: 0.095,
+    patternKind: 'prism',
+    moteKind: 'shards'
+  }),
+  storm: Object.freeze({
+    id: 'storm',
+    primary: '#00eeff',
+    accent: '#99ffff',
+    deepGlow: '#00bbee',
+    washColor: '#021b26',
+    glowAlpha: 0.135,
+    washAlpha: 0.055,
+    vignetteAlpha: 0.09,
+    patternKind: 'circuit',
+    moteKind: 'sparks'
+  }),
+  toxin: Object.freeze({
+    id: 'toxin',
+    primary: '#22ee55',
+    accent: '#b8ff33',
+    deepGlow: '#11cc33',
+    washColor: '#03240a',
+    glowAlpha: 0.145,
+    washAlpha: 0.068,
+    vignetteAlpha: 0.105,
+    patternKind: 'hex',
+    moteKind: 'spores'
+  }),
+  blood: Object.freeze({
+    id: 'blood',
+    primary: '#ff0055',
+    accent: '#ff6699',
+    deepGlow: '#cc0038',
+    washColor: '#28020f',
+    glowAlpha: 0.14,
+    washAlpha: 0.065,
+    vignetteAlpha: 0.105,
+    patternKind: 'ritual',
+    moteKind: 'crimson'
+  }),
+  holy: Object.freeze({
+    id: 'holy',
+    primary: '#ffdd66',
+    accent: '#fff8cc',
+    deepGlow: '#ffcc33',
+    washColor: '#241c04',
+    glowAlpha: 0.135,
+    washAlpha: 0.055,
+    vignetteAlpha: 0.09,
+    patternKind: 'astral',
+    moteKind: 'stars'
+  }),
+  earth: Object.freeze({
+    id: 'earth',
+    primary: '#d48838',
+    accent: '#ffc466',
+    deepGlow: '#aa6622',
+    washColor: '#221304',
+    glowAlpha: 0.14,
+    washAlpha: 0.06,
+    vignetteAlpha: 0.095,
+    patternKind: 'monolith',
+    moteKind: 'dust'
+  })
+});
+
 function createSeededRng(seedStr) {
   let h = 2166136261 >>> 0;
   const seedText = String(seedStr || '0');
@@ -202,6 +301,7 @@ class Game {
     this.killStreakTimer = 0;
     this.bestKillStreak = 0;
     this.currentSectorId = this.isDescentMode ? 'singularity_descent' : 'void';
+    this._biomeEntryPulse = 0;
     if (typeof NeonAudio !== 'undefined' && NeonAudio && typeof NeonAudio.setBiome === 'function') {
       NeonAudio.setBiome(this.currentSectorId);
     }
@@ -212,6 +312,7 @@ class Game {
     this._damageSourceAngle = null;
     this._critShakeCd = 0;
     this._killShakeCd = 0;
+    this._lastShatterTextAt = -10;
     this.lastSanctumReturnAt = -999;
     this.safeExtractBonus = 0;
     this.returnPortals = [];
@@ -473,8 +574,8 @@ class Game {
           ? this.activeBossArena.bossRef
           : scanBossRef);
       if (activeBoss) {
-        if (activeBoss.isArchitectBoss && activeBoss._bossEnraged) bossPhase = 3;
-        else if (activeBoss._enteredPhase2 || activeBoss._bossEnraged) bossPhase = 2;
+        if (activeBoss.isArchitectBoss && (activeBoss._bossEnraged || (activeBoss._archPhase || 1) >= 4)) bossPhase = 3;
+        else if (activeBoss._enteredPhase2 || activeBoss._bossEnraged || (activeBoss._archPhase || 1) >= 2) bossPhase = 2;
         else bossPhase = 1;
       }
     }
@@ -597,7 +698,7 @@ class Game {
     const earlyZone = sec && (sec.zoneLevel || 1) <= 4;
     if (roll < 0.26) {
       // Fast flanker / rusher variant
-      en.baseSpeed *= earlyZone ? (1.12 + r2 * 0.10) : (1.18 + r2 * 0.12);
+      en.baseSpeed *= earlyZone ? (1.14 + r2 * 0.10) : (1.30 + r2 * 0.16);
       en._paceTier = 'fast';
     } else if (roll < 0.74) {
       // Standard variant with light spread
@@ -1414,18 +1515,45 @@ class Game {
     return this.returnPortals[this.returnPortals.length - 1];
   }
 
+  _isSectorConqueredActivePhase(element) {
+    if (!element || element === 'void') return false;
+    if (typeof Meta === 'undefined' || !Meta) return false;
+    if (typeof Meta.isSectorConqueredInPhase === 'function') {
+      const cfg = this.getActivePhaseConfig();
+      return Meta.isSectorConqueredInPhase(element, cfg.phase, cfg.singularityLevel);
+    }
+    return Boolean(typeof Meta.isSectorConquered === 'function' && Meta.isSectorConquered(element));
+  }
+
+  _isArchitectFightActive() {
+    if (this.bossPrelude && this.bossPrelude.kind === 'architect') return true;
+    if (
+      this.activeBossEncounter &&
+      this.activeBossEncounter.kind === 'architect' &&
+      this.activeBossEncounter.bossRef &&
+      !this.activeBossEncounter.bossRef.markedForDeletion &&
+      this.activeBossEncounter.bossRef.hp > 0
+    ) {
+      return true;
+    }
+    if (Array.isArray(this.enemies) && this.enemies.some(e => e && e.isArchitectBoss && !e.markedForDeletion && e.hp > 0)) {
+      return true;
+    }
+    return false;
+  }
+
   _isEchoPadUnlocked(pad) {
     if (!pad) return false;
     if (pad.kind === 'outpost') {
       const metaDisc = typeof Meta !== 'undefined' && Meta.data && Array.isArray(Meta.data.discoveredSectors) && Meta.data.discoveredSectors.includes(`outpost_${pad.element}`);
       const beaconActive = Boolean(this.world && this.world.outpostBeacons && this.world.outpostBeacons.some(ob => ob.element === pad.element && ob.activatedThisRun));
-      const conquered = typeof Meta !== 'undefined' && Meta.isSectorConquered && Meta.isSectorConquered(pad.element);
+      const conquered = this._isSectorConqueredActivePhase(pad.element);
       return Boolean(metaDisc || beaconActive || conquered);
     }
     if (pad.kind === 'deep') {
       return Boolean(typeof Meta !== 'undefined' && Meta.isDeepBeaconUnlocked && Meta.isDeepBeaconUnlocked(pad.element));
     }
-    return Boolean(typeof Meta !== 'undefined' && Meta.isSectorConquered && Meta.isSectorConquered(pad.element));
+    return this._isSectorConqueredActivePhase(pad.element);
   }
 
   getActivePhaseConfig() {
@@ -2922,7 +3050,7 @@ class Game {
         if (!e || e.retreatingForBoss || e.markedForDeletion || e._lodSkipThisTick) continue;
 
         // Medic and Commander abilities
-        if ((e._spawnWarmupTimer || 0) <= 0 && !e.isBossPylon && e.type === 'medic' && e.status.frozen <= 0) {
+        if ((e._spawnWarmupTimer || 0) <= 0 && (e.isBoss || (e._staggerTimer || 0) <= 0) && !e.isBossPylon && e.type === 'medic' && e.status.frozen <= 0) {
             const medicList = this._broadphase
               ? this._broadphase.queryRadiusInto(e.x, e.y, 200, auraScratch, false)
               : this.enemies;
@@ -2933,7 +3061,7 @@ class Game {
                     if (Math.random() < 0.1) this._pushParticle(oe.x, oe.y, '#00ff00', false);
                 }
             }
-        } else if ((e._spawnWarmupTimer || 0) <= 0 && !e.isBossPylon && e.type === 'commander' && e.status.frozen <= 0) {
+        } else if ((e._spawnWarmupTimer || 0) <= 0 && (e.isBoss || (e._staggerTimer || 0) <= 0) && !e.isBossPylon && e.type === 'commander' && e.status.frozen <= 0) {
             const cmdList = this._broadphase
               ? this._broadphase.queryRadiusInto(e.x, e.y, 250, auraScratch, false)
               : this.enemies;
@@ -3098,6 +3226,7 @@ class Game {
     const matterMult = (stats.matterMult || 1.0) * (phaseCfg.rewardMult || 1.0) * (1 + (keyDef?.matterBonus || 0)) * overdriveLootMult;
 
     if (!this.isDescentMode) {
+      if (this._biomeEntryPulse > 0) this._biomeEntryPulse = Math.max(0, this._biomeEntryPulse - dt);
       // 1. Sector transitions & first discovery reward
       const sec = this.world.getSectorAt(this.player.x, this.player.y);
       if (sec.id !== this.currentSectorId || sec.ring !== this.currentSectorRing) {
@@ -3105,6 +3234,11 @@ class Game {
         const sectorChanged = sec.id !== this.currentSectorId;
         this.currentSectorId = sec.id;
         this.currentSectorRing = sec.ring;
+        if (sectorChanged && sec.id !== 'void') {
+          this._biomeEntryPulse = 1.4;
+        } else if (sectorChanged && sec.id === 'void') {
+          this._biomeEntryPulse = 0;
+        }
         if (sectorChanged && typeof NeonAudio !== 'undefined' && NeonAudio && typeof NeonAudio.setBiome === 'function') {
           NeonAudio.setBiome(sec.id);
         }
@@ -3148,11 +3282,17 @@ class Game {
         }
       }
 
+      const architectArenaClean = this._isArchitectFightActive();
+
       // 1a. Outer-Rim & Boss Return Portals -> Teleport to Void Sanctum center
-      this._handleReturnPortals(dt, stats);
+      if (!architectArenaClean) {
+        this._handleReturnPortals(dt, stats);
+      } else {
+        this._activePortalId = null;
+      }
 
       // 1b. Sanctum Echo Entities & Architect Conduit
-      if (this.world.sanctumEntities) {
+      if (!architectArenaClean && this.world.sanctumEntities) {
         for (const ent of this.world.sanctumEntities) {
           if (ent.cooldown > 0) ent.cooldown = Math.max(0, ent.cooldown - dt);
           if (ent.hintCooldown > 0) ent.hintCooldown = Math.max(0, ent.hintCooldown - dt);
@@ -3160,13 +3300,16 @@ class Game {
           if (dist <= ent.radius + this.player.radius) {
             if (ent.id === 'architectConduit') {
               if (ent.summonedThisRun) continue;
-              const conqueredCount = (typeof Meta !== 'undefined' && Meta.data && Array.isArray(Meta.data.conqueredSectors))
-                ? Meta.data.conqueredSectors.length
-                : this.world.monoliths.filter(m => m.state === 'conquered').length;
+              const phaseCfg = this.getActivePhaseConfig();
+              const conqueredCount = (typeof Meta !== 'undefined' && typeof Meta.getConqueredSectorsForPhase === 'function')
+                ? Meta.getConqueredSectorsForPhase(phaseCfg.phase, phaseCfg.singularityLevel).length
+                : ((typeof Meta !== 'undefined' && Meta.data && Array.isArray(Meta.data.conqueredSectors))
+                    ? Meta.data.conqueredSectors.length
+                    : this.world.monoliths.filter(m => m.state === 'conquered').length);
               if (conqueredCount < 7) {
                 if (!ent.hintCooldown && typeof FloatingText !== 'undefined') {
                   ent.hintCooldown = 2.5;
-                  this.floatingTexts.push(new FloatingText(ent.x, ent.y - 44, `CONQUER ALL 7 CITADELS (${conqueredCount}/7)`, '#ffffff', 1.1, 1.6));
+                  this.floatingTexts.push(new FloatingText(ent.x, ent.y - 44, `PHASE ${phaseCfg.phase}: CONQUER ALL 7 CITADELS (${conqueredCount}/7)`, '#ffffff', 1.1, 1.6));
                 }
                 continue;
               }
@@ -3221,6 +3364,7 @@ class Game {
 
       // 2. Sanctum Echo Warp Pads (Outpost + Citadel + Deep Abyss Warps, bidirectional repeatable)
       for (const pad of this.world.echoPads) {
+        if (architectArenaClean) continue;
         if (!this._isEchoPadUnlocked(pad)) continue;
         const dist = Math.hypot(this.player.x - pad.x, this.player.y - pad.y);
         if (pad._cooldown > 0) {
@@ -3372,7 +3516,7 @@ class Game {
 
       // 3. Daily Seeded Rift Pad in Void Sanctum (first 30s)
       const dp = this.world.dailyPad;
-      if (dp && !this.isDailyRun && !dp.active && this.runTime < 30) {
+      if (!architectArenaClean && dp && !this.isDailyRun && !dp.active && this.runTime < 30) {
         const dist = Math.hypot(this.player.x - dp.x, this.player.y - dp.y);
         if (dist <= dp.radius + this.player.radius) {
           dp.progress += dt;
@@ -3386,7 +3530,7 @@ class Game {
 
       // 4. Elemental Monoliths & Guardians (conquered monoliths also serve as return warps to Sanctum)
       for (const m of this.world.monoliths) {
-        const isConquered = m.state === 'conquered' || (typeof Meta !== 'undefined' && Meta.isSectorConquered && Meta.isSectorConquered(m.element));
+        const isConquered = m.state === 'conquered' || this._isSectorConqueredActivePhase(m.element);
         if (isConquered) {
           m.state = 'conquered';
           const portalBusy = Boolean(this._activePortalId);
@@ -4573,13 +4717,20 @@ class Game {
         this.floatingTexts.push(new FloatingText(m.x, m.y - 45, `${m.name} CITADEL ARENA SEALED!`, m.color, 1.25, 1.8));
       }
     } else if (bp.kind === 'architect') {
-      const baseHp = Math.max(900, (14 + this.runTime * 0.35 + Math.pow(Math.max(0, this.runTime - 40) / 13, 2.2)) * 3.8);
+      const phaseCfg = this.getActivePhaseConfig();
+      const pNum = Math.max(1, phaseCfg.phase || 1);
+      const sLvl = pNum >= 4 ? Math.max(1, phaseCfg.singularityLevel || 1) : 1;
+      const adapt = typeof this.getAdaptiveScaling === 'function' ? this.getAdaptiveScaling() : { hpMult: 1, dmgMult: 1 };
+      const endgameFloor = 3800 + (pNum - 1) * 1800 + (sLvl - 1) * 1600;
+      const runTerm = (14 + this.runTime * 0.35 + Math.pow(Math.max(0, this.runTime - 40) / 13, 2.2)) * 4.5;
+      const baseHp = Math.max(endgameFloor, runTerm) * Math.max(1.0, adapt.hpMult || 1.0);
       const archSec = (!this.isDescentMode && this.world) ? this.world.getSectorAt(bx, by) : null;
       bossSectorId = (archSec && archSec.id && archSec.id !== 'void') ? archSec.id : null;
-      boss = new Enemy(bx, by, baseHp, 138, true, false, 'commander');
+      boss = new Enemy(bx, by, baseHp, 146, true, false, 'commander');
       boss.radius = 50;
-      boss.damage *= 1.65;
+      boss.damage *= (1.65 + (pNum - 1) * 0.25 + (sLvl - 1) * 0.20) * Math.max(1.0, adapt.dmgMult || 1.0);
       boss.isArchitectBoss = true;
+      boss._archPhase = 1;
       if (bossSectorId) boss.homeSectorId = bossSectorId;
       boss.bossKit = 'architect';
       boss.hasDirectionalArmor = true;
@@ -4589,7 +4740,7 @@ class Game {
       this.enemies.push(boss);
       retinuePool = ['sentinel', 'rogue', 'shieldbearer', 'commander'];
       retinueCount = 4;
-      retinueScale = { hpScaling: Math.max(45, baseHp * 0.04), dmgMult: 1.4, speedScaling: 112 };
+      retinueScale = { hpScaling: Math.max(45, baseHp * 0.03), dmgMult: 1.15, speedScaling: 118 };
     } else {
       const scale = this._getZoneScaling(this.player.x, this.player.y, Math.max(1, bp.level || this.player.level || 1));
       retinueScale = scale;
@@ -4621,6 +4772,17 @@ class Game {
         if (bossSectorId) esc.homeSectorId = bossSectorId;
         esc.aggroed = true;
         this.applyPhaseAndModifiersToEnemy(esc);
+        if (bp.kind === 'architect') {
+          const maxEscHp = Math.max(80, Math.round(boss.maxHp * (esc.isElite ? 0.055 : 0.030)));
+          if (esc.maxHp > maxEscHp) {
+            esc.maxHp = maxEscHp;
+            esc.hp = maxEscHp;
+          }
+          const maxEscDmg = boss.damage * 0.45;
+          if (esc.damage > maxEscDmg) {
+            esc.damage = maxEscDmg;
+          }
+        }
         if (this.world) {
           this.world.resolveCircleWalls(esc);
           if (this.world.resolveCircleChasms) this.world.resolveCircleChasms(esc, esc.type === 'wraith');
@@ -6276,45 +6438,100 @@ class Game {
       e._bossLockHeading = 0;
     }
 
-    // Phase Transitions (Architect 3-Phase / Other Bosses 50% Overdrive Enrage)
+    // Phase Transitions (Architect 5-Phase Escalation / Other Bosses 50% Overdrive Enrage)
     if (e.isArchitectBoss) {
-      if (e.hp <= e.maxHp * 0.65 && !e._enteredPhase2) {
+      const grantArchBarrier = () => {
+        const shieldAmt = Math.max(60, Math.round(e.maxHp * 0.10));
+        e.maxMatrixShield = Math.max(e.maxMatrixShield || 0, shieldAmt);
+        e.matrixShield = Math.max(e.matrixShield || 0, shieldAmt);
+      };
+      if (e.hp <= e.maxHp * 0.80 && !e._enteredPhase2) {
+        e._archPhase = Math.max(e._archPhase || 1, 2);
+        grantArchBarrier();
         this._triggerBossPhaseShift(e, {
           flag: '_enteredPhase2',
-          speedMult: 1.18,
+          speedMult: 1.12,
           recolor: '#ffd700',
           haltDur: 0.38,
           cutColor: '#ffd700',
           cutDur: 0.34,
           cutLabel: 'PHASE II: OVERDRIVE',
           transmissionId: 'architect_phase2',
-          shakeIntensity: 9,
-          shakeDuration: 0.35,
+          shakeIntensity: 8,
+          shakeDuration: 0.32,
           audioPhase: 2,
           floatText: 'ARCHITECT PHASE II: OVERDRIVE!',
           floatColor: '#ffd700',
+          floatScale: 1.28,
+          floatDur: 1.9,
+          floatOffsetY: 54
+        });
+      }
+      if (e.hp <= e.maxHp * 0.60 && !e._enteredPhase3) {
+        e._archPhase = Math.max(e._archPhase || 1, 3);
+        e._bossPylonCd = Math.min(e._bossPylonCd || 0, 2.0);
+        grantArchBarrier();
+        this._triggerBossPhaseShift(e, {
+          flag: '_enteredPhase3',
+          speedMult: 1.10,
+          recolor: '#00eeff',
+          haltDur: 0.38,
+          cutColor: '#00eeff',
+          cutDur: 0.34,
+          cutLabel: 'PHASE III: PRISM FRACTURE',
+          transmissionId: 'architect_phase3',
+          shakeIntensity: 9,
+          shakeDuration: 0.35,
+          audioPhase: 2,
+          floatText: 'ARCHITECT PHASE III: PRISM FRACTURE!',
+          floatColor: '#00eeff',
           floatScale: 1.3,
           floatDur: 1.9,
           floatOffsetY: 54
         });
       }
-      if (e.hp <= e.maxHp * 0.30 && !e._bossEnraged) {
+      if (e.hp <= e.maxHp * 0.40 && !e._enteredPhase4) {
+        e._archPhase = Math.max(e._archPhase || 1, 4);
+        grantArchBarrier();
+        this._triggerBossPhaseShift(e, {
+          flag: '_enteredPhase4',
+          speedMult: 1.10,
+          recolor: '#aa44ff',
+          haltDur: 0.40,
+          cutColor: '#aa44ff',
+          cutDur: 0.36,
+          cutLabel: 'PHASE IV: VOID COLLAPSE',
+          transmissionId: null,
+          shakeIntensity: 10,
+          shakeDuration: 0.36,
+          audioPhase: 3,
+          floatText: 'ARCHITECT PHASE IV: VOID COLLAPSE!',
+          floatColor: '#aa44ff',
+          floatScale: 1.32,
+          floatDur: 1.9,
+          floatOffsetY: 55
+        });
+      }
+      if (e.hp <= e.maxHp * 0.25 && !e._bossEnraged) {
+        e._archPhase = 5;
+        e._bossPylonCd = Math.min(e._bossPylonCd || 0, 1.5);
+        grantArchBarrier();
         this._triggerBossPhaseShift(e, {
           flag: '_bossEnraged',
-          speedMult: 1.16,
+          speedMult: 1.10,
           recolor: '#ff00ff',
           haltDur: 0.42,
           cutColor: '#ff00ff',
           cutDur: 0.38,
-          cutLabel: 'PHASE III: SINGULARITY',
+          cutLabel: 'PHASE V: SINGULARITY APEX',
           transmissionId: 'architect_phase3',
-          shakeIntensity: 10,
-          shakeDuration: 0.4,
+          shakeIntensity: 11,
+          shakeDuration: 0.42,
           audioPhase: 3,
-          floatText: 'ARCHITECT PHASE III: SINGULARITY!',
+          floatText: 'ARCHITECT PHASE V: SINGULARITY APEX!',
           floatColor: '#ff00ff',
-          floatScale: 1.35,
-          floatDur: 2.0,
+          floatScale: 1.38,
+          floatDur: 2.1,
           floatOffsetY: 56
         });
       }
@@ -6379,20 +6596,24 @@ class Game {
 
     // Resonance Aegis Pylon Deployment
     const pylonDelay = e.isArchitectBoss ? 2.5 : 5.2;
-    if ((e._bossUptime || 0) >= pylonDelay && (e._bossPylonCd || 0) <= 0 && e._activePylonCount === 0 && (e._pylonsSummoned || 0) < 2 && (!e.isArchitectBoss || e._enteredPhase2) && this.enemies.length < 135) {
+    const maxPylonWaves = e.isArchitectBoss ? 3 : 2;
+    if ((e._bossUptime || 0) >= pylonDelay && (e._bossPylonCd || 0) <= 0 && e._activePylonCount === 0 && (e._pylonsSummoned || 0) < maxPylonWaves && (!e.isArchitectBoss || e._enteredPhase2) && this.enemies.length < 135) {
       let spawned = 0;
       const perp = angToPlayer + Math.PI / 2;
+      const pylonHp = e.isArchitectBoss
+        ? Math.min(e.maxHp * 0.08, Math.max(85, e.maxHp * 0.06))
+        : Math.max(85, e.maxHp * 0.14);
       for (const side of [-1, 1]) {
         const px = Math.max(ab.minX + 60, Math.min(ab.maxX - 60, e.x + Math.cos(perp) * 175 * side));
         const py = Math.max(ab.minY + 60, Math.min(ab.maxY - 60, e.y + Math.sin(perp) * 175 * side));
-        const pylon = new Enemy(px, py, Math.max(85, e.maxHp * 0.14), 0, false, false, 'sentinel');
+        const pylon = new Enemy(px, py, pylonHp, 0, false, false, 'sentinel');
         pylon.isBossPylon = true;
         pylon.parentBoss = e;
         pylon.isBoss = false;
         pylon.isElite = false;
         pylon.type = 'pylon';
         pylon.radius = 22;
-        pylon.hp = Math.max(85, e.maxHp * 0.14);
+        pylon.hp = pylonHp;
         pylon.maxHp = pylon.hp;
         pylon.baseSpeed = 0;
         pylon.rawSpeed = 0;
@@ -6407,23 +6628,30 @@ class Game {
       }
       e._activePylonCount = spawned;
       e._pylonsSummoned = (e._pylonsSummoned || 0) + 1;
-      e._bossPylonCd = 24.0;
+      e._bossPylonCd = e.isArchitectBoss ? 18.0 : 24.0;
       if (typeof FloatingText !== 'undefined' && this.floatingTexts) {
         this.floatingTexts.push(new FloatingText(e.x, e.y - 52, 'AEGIS PYLONS DEPLOYED!', '#00ffff', 1.2, 1.7));
       }
     }
 
-    // Architect Phase II+ occasional construct summons
+    // Architect Phase II+ occasional construct summons (capped relative to Architect, never double-scaled above Boss)
     if (e.isArchitectBoss && e._enteredPhase2) {
       e._archSummonTimer = (e._archSummonTimer ?? 7.0) - dt;
       if (e._archSummonTimer <= 0 && this.enemies.length < 135) {
         e._archSummonTimer = e._bossEnraged ? 7.5 : 10.0;
         for (let s = 0; s < 2; s++) {
           const sa = angToPlayer + (s === 0 ? -0.9 : 0.9);
-          const construct = new Enemy(e.x + Math.cos(sa) * 105, e.y + Math.sin(sa) * 105, Math.max(40, e.maxHp * 0.045), 125, false, s === 0, s === 0 ? 'sentinel' : 'rogue');
+          const construct = new Enemy(e.x + Math.cos(sa) * 105, e.y + Math.sin(sa) * 105, Math.max(40, e.maxHp * 0.03), 125, false, s === 0, s === 0 ? 'sentinel' : 'rogue');
           construct.homeSectorId = e.homeSectorId || null;
           construct.aggroed = true;
           this.applyPhaseAndModifiersToEnemy(construct, s === 0 ? 1 : 0);
+          const maxConstructHp = Math.max(60, Math.round(e.maxHp * (construct.isElite ? 0.055 : 0.028)));
+          construct.maxHp = maxConstructHp;
+          construct.hp = maxConstructHp;
+          const maxConstructDmg = e.damage * 0.42;
+          if (construct.damage > maxConstructDmg) {
+            construct.damage = maxConstructDmg;
+          }
           if (this.world && this.world.resolveCircleWalls) this.world.resolveCircleWalls(construct);
           this._applySpawnMaterialize(construct, 0.32);
           this.enemies.push(construct);
@@ -6435,7 +6663,12 @@ class Game {
 
     e._bossActionStep = (e._bossActionStep || 0) + 1;
     const step = e._bossActionStep;
-    const cd = kit === 'architect' ? (e._bossEnraged ? 1.8 : 2.35) : (e._bossEnraged ? 2.1 : 2.85);
+    const aPhase = e.isArchitectBoss
+      ? Math.max(1, Math.min(5, e._archPhase || (e._bossEnraged ? 5 : (e._enteredPhase4 ? 4 : (e._enteredPhase3 ? 3 : (e._enteredPhase2 ? 2 : 1))))))
+      : 1;
+    const cd = kit === 'architect'
+      ? [2.35, 2.10, 1.85, 1.60, 1.35][aPhase - 1]
+      : (e._bossEnraged ? 2.1 : 2.85);
     e._bossActionTimer = cd;
 
     const fireFan = (count, spread, speed, projDmgMult = 0.62) => {
@@ -6450,17 +6683,38 @@ class Game {
     };
 
     if (kit === 'architect') {
-      const m = step % 4;
+      const m = step % 5;
       if (m === 1) {
-        for (const off of [-0.24, 0, 0.24]) {
-          this.spawnBossTelegraph({ kind: 'line_beam', boss: e, angle: angToPlayer + off, length: 640, width: 32, duration: 0.9, damage: e.damage * 1.15, color: kitColor });
+        const offsets = aPhase >= 5
+          ? [0, Math.PI / 3, (2 * Math.PI) / 3, Math.PI, (4 * Math.PI) / 3, (5 * Math.PI) / 3]
+          : (aPhase >= 3 ? [-0.46, -0.23, 0, 0.23, 0.46] : [-0.24, 0, 0.24]);
+        for (const off of offsets) {
+          this.spawnBossTelegraph({ kind: 'line_beam', boss: e, angle: angToPlayer + off, length: 680, width: aPhase >= 4 ? 36 : 32, duration: Math.max(0.68, 0.90 - (aPhase - 1) * 0.05), damage: e.damage * (1.15 + (aPhase - 1) * 0.08), color: kitColor });
         }
       } else if (m === 2) {
-        this.spawnBossTelegraph({ kind: 'ring_donut', boss: e, innerRadius: 135, radius: 345, duration: 1.05, damage: e.damage * 1.25, color: kitColor, exposeOnInside: true });
+        this.spawnBossTelegraph({ kind: 'ring_donut', boss: e, innerRadius: 135, radius: 360, duration: Math.max(0.75, 1.05 - (aPhase - 1) * 0.06), damage: e.damage * (1.25 + (aPhase - 1) * 0.08), color: kitColor, exposeOnInside: true });
+        if (aPhase >= 3) fireFan(5 + aPhase, 1.05, 280, 0.55);
       } else if (m === 3) {
-        this.spawnBossTelegraph({ kind: 'line_dash', boss: e, angle: angToPlayer, length: 460, width: 52, duration: 0.85, dashDuration: 0.34, damage: e.damage * 1.35, color: kitColor });
+        this.spawnBossTelegraph({ kind: 'line_dash', boss: e, angle: angToPlayer, length: 480, width: aPhase >= 4 ? 60 : 52, duration: Math.max(0.62, 0.85 - (aPhase - 1) * 0.05), dashDuration: 0.34, damage: e.damage * (1.35 + (aPhase - 1) * 0.08), color: kitColor });
+        if (aPhase >= 4) {
+          this.spawnBossTelegraph({ kind: 'line_beam', boss: e, angle: angToPlayer + Math.PI / 2, length: 620, width: 32, duration: 0.78, damage: e.damage * 1.15, color: kitColor });
+        }
+      } else if (m === 4) {
+        const tx = aPhase >= 2 ? this.player.x : e.x;
+        const ty = aPhase >= 2 ? this.player.y : e.y;
+        this.spawnBossTelegraph({ kind: 'circle', boss: e, x: tx, y: ty, radius: aPhase >= 4 ? 210 : 190, duration: Math.max(0.72, 1.0 - (aPhase - 1) * 0.06), damage: e.damage * (1.2 + (aPhase - 1) * 0.08), color: kitColor, burstCount: 8 + aPhase * 2, exposeOnMiss: true });
       } else {
-        this.spawnBossTelegraph({ kind: 'circle', boss: e, x: e.x, y: e.y, radius: 195, duration: 1.0, damage: e.damage * 1.2, color: kitColor, burstCount: e._enteredPhase2 ? 12 : 8, exposeOnMiss: true });
+        if (aPhase >= 2) {
+          const rot = step * 0.4;
+          for (let q = 0; q < 4; q++) {
+            this.spawnBossTelegraph({ kind: 'line_beam', boss: e, angle: rot + (Math.PI / 2) * q, length: 680, width: 32, duration: Math.max(0.70, 0.92 - (aPhase - 1) * 0.05), damage: e.damage * 1.18, color: kitColor });
+          }
+          if (aPhase >= 5) {
+            this.spawnBossTelegraph({ kind: 'circle', boss: e, x: e.x, y: e.y, radius: 175, duration: 0.82, damage: e.damage * 1.25, color: kitColor, burstCount: 16 });
+          }
+        } else {
+          this.spawnBossTelegraph({ kind: 'circle', boss: e, x: e.x, y: e.y, radius: 195, duration: 1.0, damage: e.damage * 1.2, color: kitColor, burstCount: 8, exposeOnMiss: true });
+        }
       }
     } else if (kit === 'earth' || kit === 'golem' || kit === 'brute' || kit === 'shieldbearer') {
       const m = step % 3;
@@ -6669,6 +6923,8 @@ class Game {
           const dist = Math.hypot(p.x - e.x, p.y - e.y);
           if (dist < p.radius + e.radius) {
             if (p.enemyHitCounts) p.enemyHitCounts.set(e, hitCountOnE + 1);
+            const prevMatrixShield = e.matrixShield || 0;
+            let aegisShattered = false;
             const effectiveEl = (stats.specialEffects && stats.specialEffects.avatarOfFire) ? 'fire' : p.element;
             const dmgOpts = (stats.attributeMilestones && stats.attributeMilestones.dp50) ? { ignoreShieldAndResist: 0.25 } : null;
             const ht = stats.harmonicTraits || {};
@@ -6789,6 +7045,7 @@ class Game {
                 const spread = (Math.PI / 4) * e.shieldCapacity;
                 if (angleDiff < spread) {
                     // Hit the shield!
+                    const prevCap = e.shieldCapacity;
                     e.shieldCapacity -= 0.15; // Breaks completely after ~7 hits
                     if (e.shieldCapacity < 0) e.shieldCapacity = 0;
                     dmg *= 0.15; // Only 15% damage penetrates the shield
@@ -6796,7 +7053,20 @@ class Game {
                     for (let i = 0; i < 5; i++) {
                         this._pushParticle(p.x, p.y, '#4444ff', false);
                     }
-                    if (typeof NeonAudio !== 'undefined' && NeonAudio && typeof NeonAudio.playHitFeedback === 'function') {
+                    if (prevCap > 0 && e.shieldCapacity <= 0) {
+                        aegisShattered = true;
+                        const sDx = e.x - p.x;
+                        const sDy = e.y - p.y;
+                        const aegisHitAng = Math.hypot(sDx, sDy) > 1e-4
+                            ? Math.atan2(sDy, sDx)
+                            : (Math.hypot(p.vx || 0, p.vy || 0) >= 1 ? Math.atan2(p.vy, p.vx) : 0);
+                        if (typeof e._onShieldShatter === 'function') {
+                            e._onShieldShatter('aegis', {
+                                hitAngle: aegisHitAng,
+                                canStagger: e.hp > 0 && !e.markedForDeletion
+                            });
+                        }
+                    } else if (typeof NeonAudio !== 'undefined' && NeonAudio && typeof NeonAudio.playHitFeedback === 'function') {
                         NeonAudio.playHitFeedback('shield');
                     }
                 }
@@ -7305,12 +7575,23 @@ class Game {
             // Knockback (Bosses have 92% Poise Resistance and full immunity during dash/windup; Pylons anchored)
             const bossKbScale = e.isBossPylon ? 0 : (e.isBoss ? ((e._bossDash || (e._bossLockHeading || 0) > 0) ? 0 : 0.08) : 1.0);
             const kbMult = (stats.knockbackMult || 1.0) * (e._infusionKbMult !== undefined ? e._infusionKbMult : 1.0);
+            const shatteredThisHit = aegisShattered || (prevMatrixShield > 0 && (e.matrixShield || 0) <= 0);
+            let nextKbX = null;
+            let nextKbY = null;
             if (p.specialEffects.knockback || p.specialEffects.sniper) {
-                e.kbX = p.vx * 0.5 * kbMult * bossKbScale;
-                e.kbY = p.vy * 0.5 * kbMult * bossKbScale;
+                nextKbX = p.vx * 0.5 * kbMult * bossKbScale;
+                nextKbY = p.vy * 0.5 * kbMult * bossKbScale;
             } else if (kbMult > 1.05) {
-                e.kbX = p.vx * 0.25 * (kbMult - 1) * bossKbScale;
-                e.kbY = p.vy * 0.25 * (kbMult - 1) * bossKbScale;
+                nextKbX = p.vx * 0.25 * (kbMult - 1) * bossKbScale;
+                nextKbY = p.vy * 0.25 * (kbMult - 1) * bossKbScale;
+            }
+            if (nextKbX !== null) {
+                const curKbSq = (e.kbX || 0) * (e.kbX || 0) + (e.kbY || 0) * (e.kbY || 0);
+                const nextKbSq = nextKbX * nextKbX + nextKbY * nextKbY;
+                if (!shatteredThisHit || nextKbSq > curKbSq) {
+                    e.kbX = nextKbX;
+                    e.kbY = nextKbY;
+                }
             }
 
             for (let i = 0; i < 3; i++) this._pushParticle(e.x, e.y, isCrit ? '#ffffff' : '#ff3366', false);
@@ -7704,8 +7985,15 @@ class Game {
       if (this.isDescentMode) {
         this._drawDescentArenaGround(ctx, cam, vw, vh, viewMinX, viewMaxX, viewMinY, viewMaxY);
       } else {
-        // Textured high-contrast parallax ground, motion ticks & Sanctum lanes
+        // Textured high-contrast parallax ground, sector decals, motion ticks & Sanctum lanes
         this._drawTexturedGround(ctx, cam, vw, vh, viewMinX, viewMaxX, viewMinY, viewMaxY, sec);
+        if (this.world.sectorDecals) {
+          for (let di = 0; di < this.world.sectorDecals.length; di++) {
+            const dec = this.world.sectorDecals[di];
+            if (!dec || dec.x + 160 < viewMinX || dec.x - 160 > viewMaxX || dec.y + 160 < viewMinY || dec.y - 160 > viewMaxY) continue;
+            this._drawSectorDecal(ctx, dec, this.runTime);
+          }
+        }
         this._drawSanctumCenterSignposts(ctx, viewMinX, viewMaxX, viewMinY, viewMaxY);
       }
 
@@ -7798,8 +8086,10 @@ class Game {
         }
       }
 
-      // 7 Grand Biome Gateways along Sanctum Rim
-      if (!this.isDescentMode && this.world.biomeGateways) {
+      const architectArenaClean = this._isArchitectFightActive();
+
+      // 7 Grand Biome Gateways along Sanctum Rim (cleared during Architect Sanctum fight)
+      if (!this.isDescentMode && !architectArenaClean && this.world.biomeGateways) {
         this._drawBiomeGateways(ctx, viewMinX, viewMaxX, viewMinY, viewMaxY, this.runTime);
       }
 
@@ -7850,7 +8140,7 @@ class Game {
       }
 
       // Sanctum Echo Warp Pads (Outpost, Citadel & Deep Abyss — Bidirectional Repeatable)
-      if (!this.isDescentMode && this.world.echoPads) {
+      if (!this.isDescentMode && !architectArenaClean && this.world.echoPads) {
         for (const pad of this.world.echoPads) {
           if (pad.x + 80 < viewMinX || pad.x - 80 > viewMaxX || pad.y + 80 < viewMinY || pad.y - 80 > viewMaxY) continue;
           const unlocked = this._isEchoPadUnlocked(pad);
@@ -7929,7 +8219,7 @@ class Game {
 
       // Daily Seeded Rift Pad
       const dp = this.world.dailyPad;
-      if (!this.isDescentMode && dp && dp.x >= viewMinX && dp.x <= viewMaxX && dp.y >= viewMinY && dp.y <= viewMaxY && (this.isDailyRun || this.runTime < 30)) {
+      if (!this.isDescentMode && !architectArenaClean && dp && dp.x >= viewMinX && dp.x <= viewMaxX && dp.y >= viewMinY && dp.y <= viewMaxY && (this.isDailyRun || this.runTime < 30)) {
         ctx.save();
         ctx.globalAlpha = dp.active ? 0.9 : 0.75;
         ctx.strokeStyle = dp.color;
@@ -7953,7 +8243,7 @@ class Game {
       if (!this.isDescentMode && this.world.monoliths) {
         for (const m of this.world.monoliths) {
           if (m.x + m.radius < viewMinX || m.x - m.radius > viewMaxX || m.y + m.radius < viewMinY || m.y - m.radius > viewMaxY) continue;
-          const isConquered = m.state === 'conquered' || (typeof Meta !== 'undefined' && Meta.isSectorConquered && Meta.isSectorConquered(m.element));
+          const isConquered = m.state === 'conquered' || this._isSectorConqueredActivePhase(m.element);
           ctx.save();
           ctx.strokeStyle = m.color;
           ctx.fillStyle = m.color;
@@ -8147,8 +8437,8 @@ class Game {
         }
       }
 
-      // Sanctum Echo Entity Pads & Architect Conduit
-      if (!this.isDescentMode && this.world.sanctumEntities) {
+      // Sanctum Echo Entity Pads & Architect Conduit (cleared during Architect fight)
+      if (!this.isDescentMode && !architectArenaClean && this.world.sanctumEntities) {
         for (const ent of this.world.sanctumEntities) {
           if (ent.x + 120 < viewMinX || ent.x - 120 > viewMaxX || ent.y + 120 < viewMinY || ent.y - 120 > viewMaxY) continue;
           const isConduit = ent.id === 'architectConduit';
@@ -8501,7 +8791,7 @@ class Game {
       const portalList = [];
       if (this.world.rimPortals) portalList.push(...this.world.rimPortals);
       if (this.returnPortals) portalList.push(...this.returnPortals);
-      if (!this.isDescentMode && portalList.length > 0) {
+      if (!this.isDescentMode && !architectArenaClean && portalList.length > 0) {
         const spin = this.runTime * 2.2;
         const hasAnyFocused = Boolean(this._activePortalId);
         for (const portal of portalList) {
@@ -9009,6 +9299,9 @@ class Game {
     this.player.draw(ctx);
     ctx.globalAlpha = 1.0;
     this._drawGrazeArcs(ctx);
+    if (!this.isDescentMode && this.world) {
+      this._drawBiomeAtmosphere(ctx, cam, vw, vh, viewMinX, viewMaxX, viewMinY, viewMaxY, this.world.getSectorAt(this.player.x, this.player.y));
+    }
 
     if (this.floatingTexts) {
       for (let i = 0; i < this.floatingTexts.length; i++) {
@@ -9240,6 +9533,144 @@ class Game {
         ctx.lineTo(14, 0);
         ctx.lineTo(0, 14);
         ctx.lineTo(-14, 0);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        break;
+      }
+      case 'ember_brazier': {
+        ctx.fillStyle = '#1d0704';
+        ctx.strokeStyle = '#ff4411';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(0, 0, 22, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        const flameR = 11 + Math.sin(t * 5 + p.x) * 2.5;
+        ctx.fillStyle = '#ff8822';
+        ctx.globalAlpha = 0.72;
+        ctx.beginPath();
+        ctx.arc(0, 0, flameR, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#ffd27a';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        for (let k = 0; k < 4; k++) {
+          const a = (k * Math.PI) / 2 + t * 0.6;
+          ctx.moveTo(Math.cos(a) * 14, Math.sin(a) * 14);
+          ctx.lineTo(Math.cos(a) * 26, Math.sin(a) * 26);
+        }
+        ctx.stroke();
+        break;
+      }
+      case 'cryo_obelisk': {
+        ctx.fillStyle = 'rgba(18, 80, 150, 0.34)';
+        ctx.strokeStyle = '#88ddff';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.moveTo(0, -28);
+        ctx.lineTo(15, -6);
+        ctx.lineTo(11, 22);
+        ctx.lineTo(-11, 22);
+        ctx.lineTo(-15, -6);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.strokeStyle = '#e0f8ff';
+        ctx.globalAlpha = 0.55;
+        ctx.beginPath();
+        ctx.moveTo(0, -20);
+        ctx.lineTo(0, 16);
+        ctx.moveTo(-8, 0);
+        ctx.lineTo(8, 0);
+        ctx.stroke();
+        break;
+      }
+      case 'tesla_coil_pylon': {
+        ctx.fillStyle = 'rgba(2, 24, 38, 0.78)';
+        ctx.strokeStyle = '#00eeff';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.arc(0, 0, 18, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.strokeStyle = '#aaffff';
+        ctx.globalAlpha = 0.65;
+        ctx.beginPath();
+        ctx.arc(0, 0, 26, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = '#ffffff';
+        ctx.globalAlpha = 0.55 + 0.35 * Math.sin(t * 6 + p.y);
+        ctx.beginPath();
+        ctx.arc(0, 0, 6, 0, Math.PI * 2);
+        ctx.fill();
+        break;
+      }
+      case 'acid_vat_ring': {
+        ctx.fillStyle = 'rgba(6, 48, 16, 0.66)';
+        ctx.strokeStyle = '#33ff66';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(0, 0, 23, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.strokeStyle = '#b8ff44';
+        ctx.globalAlpha = 0.65;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(Math.cos(t * 2 + p.x) * 6, Math.sin(t * 2 + p.y) * 6, 8, 0, Math.PI * 2);
+        ctx.stroke();
+        break;
+      }
+      case 'crimson_spire': {
+        ctx.fillStyle = '#22030e';
+        ctx.strokeStyle = '#ff0055';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        for (let k = 0; k < 3; k++) {
+          const a = (k * Math.PI * 2) / 3 - Math.PI / 2;
+          const r = 24;
+          if (k === 0) ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+          else ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+        }
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#ff6699';
+        ctx.globalAlpha = 0.5 + 0.35 * Math.sin(t * 3 + p.x);
+        ctx.beginPath();
+        ctx.arc(0, 0, 6, 0, Math.PI * 2);
+        ctx.fill();
+        break;
+      }
+      case 'solar_halo_pillar': {
+        ctx.strokeStyle = '#ffdd66';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.arc(0, 0, 22, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = 'rgba(255, 224, 110, 0.28)';
+        ctx.beginPath();
+        ctx.arc(0, 0, 12, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#fff8cc';
+        ctx.beginPath();
+        ctx.moveTo(-26, 0); ctx.lineTo(26, 0);
+        ctx.moveTo(0, -26); ctx.lineTo(0, 26);
+        ctx.stroke();
+        break;
+      }
+      case 'basalt_chevron': {
+        ctx.fillStyle = '#20150a';
+        ctx.strokeStyle = '#d48838';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(-22, 12);
+        ctx.lineTo(0, -20);
+        ctx.lineTo(22, 12);
+        ctx.lineTo(10, 12);
+        ctx.lineTo(0, -4);
+        ctx.lineTo(-10, 12);
         ctx.closePath();
         ctx.fill();
         ctx.stroke();
@@ -9837,7 +10268,7 @@ class Game {
     };
     if (this.world.monoliths) {
       for (const m of this.world.monoliths) {
-        const conquered = m.state === 'conquered' || (typeof Meta !== 'undefined' && Meta.isSectorConquered && Meta.isSectorConquered(m.element));
+        const conquered = m.state === 'conquered' || this._isSectorConqueredActivePhase(m.element);
         if (!conquered) check(m.x, m.y, `${m.element.toUpperCase()} CITADEL`, m.color);
       }
     }
@@ -10084,31 +10515,41 @@ class Game {
   }
 
   _drawTexturedGround(ctx, cam, vw, vh, viewMinX, viewMaxX, viewMinY, viewMaxY, sec) {
-    const secCol = (sec && sec.color) ? sec.color : '#00ffff';
+    const secId = (sec && sec.id) ? sec.id : 'void';
+    const theme = BIOME_VISUAL_THEMES[secId] || BIOME_VISUAL_THEMES.void;
+    const secCol = theme.primary || (sec && sec.color) || '#00ffff';
 
-    // Subtle radial ambient biome floor glow under camera
+    // Single cached radial biome floor glow under camera + optional atmosphere color wash
     ctx.save();
     if (typeof ctx.createRadialGradient === 'function') {
       const camZoom = Math.max(0.70, Math.min(1.0, (cam && Number.isFinite(cam.zoom)) ? cam.zoom : 1.0));
-      const gradR = (Math.max(vw, vh) * 0.75) / camZoom;
+      const gradR = (Math.max(vw, vh) * 0.78) / camZoom;
       const qR = Math.max(120, Math.round(gradR / 32) * 32);
-      const grad = this._getCachedRadialGradient(ctx, `ground|${secCol}|${qR}`, 40, qR, [
-        [0, secCol],
+      const grad = this._getCachedRadialGradient(ctx, `ground|${theme.deepGlow}|${qR}`, 40, qR, [
+        [0, theme.deepGlow],
         [1, 'rgba(0, 0, 0, 0)']
       ]);
       if (grad) {
         ctx.translate(cam.x, cam.y);
-        ctx.globalAlpha = 0.055;
+        ctx.globalAlpha = theme.glowAlpha || 0.06;
         ctx.fillStyle = grad;
         ctx.fillRect(viewMinX - cam.x, viewMinY - cam.y, viewMaxX - viewMinX, viewMaxY - viewMinY);
       }
     }
     ctx.restore();
 
-    // Parallax void dust / stars (creates clear velocity & motion feel)
+    if (theme.washAlpha > 0) {
+      ctx.save();
+      ctx.globalAlpha = theme.washAlpha;
+      ctx.fillStyle = theme.washColor;
+      ctx.fillRect(viewMinX, viewMinY, viewMaxX - viewMinX, viewMaxY - viewMinY);
+      ctx.restore();
+    }
+
+    // Parallax void dust / stars (biome-tinted for clear motion & sector mood)
     const parallaxLayers = [
       { factor: 0.72, cell: 320, size: 1.8, alpha: 0.24 },
-      { factor: 0.88, cell: 240, size: 2.3, alpha: 0.34 }
+      { factor: 0.88, cell: 240, size: 2.4, alpha: 0.36 }
     ];
     for (let li = 0; li < parallaxLayers.length; li++) {
       const layer = parallaxLayers[li];
@@ -10119,7 +10560,7 @@ class Game {
       const ly0 = Math.floor((viewMinY - shiftY) / layer.cell);
       const ly1 = Math.ceil((viewMaxY - shiftY) / layer.cell);
       ctx.save();
-      ctx.fillStyle = li === 1 ? secCol : '#9be8ff';
+      ctx.fillStyle = li === 1 ? theme.accent : secCol;
       ctx.globalAlpha = layer.alpha;
       for (let gx = lx0; gx <= lx1; gx++) {
         for (let gy = ly0; gy <= ly1; gy++) {
@@ -10135,7 +10576,7 @@ class Game {
       ctx.restore();
     }
 
-    // Textured 180px floor tiles + 360px crosshair ticks + subtle alternating plates
+    // Textured 180px floor tiles + biome-specific batched neon vector geometry
     const gridStep = 180;
     const startX = Math.max(0, Math.floor(viewMinX / gridStep) * gridStep);
     const endX = Math.min(this.world.size, Math.ceil(viewMaxX / gridStep) * gridStep);
@@ -10144,7 +10585,7 @@ class Game {
 
     ctx.save();
     ctx.strokeStyle = secCol;
-    ctx.globalAlpha = 0.12;
+    ctx.globalAlpha = secId === 'void' ? 0.12 : 0.11;
     ctx.lineWidth = 1;
     ctx.beginPath();
     for (let gx = startX; gx <= endX; gx += gridStep) {
@@ -10157,31 +10598,9 @@ class Game {
     }
     ctx.stroke();
 
-    ctx.globalAlpha = 0.24;
-    ctx.lineWidth = 1.4;
-    ctx.beginPath();
-    for (let gx = startX; gx <= endX; gx += gridStep) {
-      if ((Math.round(gx / gridStep) & 1) !== 0) continue;
-      for (let gy = startY; gy <= endY; gy += gridStep) {
-        if ((Math.round(gy / gridStep) & 1) !== 0) continue;
-        ctx.moveTo(gx - 7, gy);
-        ctx.lineTo(gx + 7, gy);
-        ctx.moveTo(gx, gy - 7);
-        ctx.lineTo(gx, gy + 7);
-      }
-    }
-    ctx.stroke();
-
-    ctx.globalAlpha = 0.045;
-    ctx.fillStyle = secCol;
-    for (let gx = startX; gx < endX; gx += gridStep) {
-      const ix = Math.round(gx / gridStep);
-      for (let gy = startY; gy < endY; gy += gridStep) {
-        const iy = Math.round(gy / gridStep);
-        if (((ix + iy) & 1) === 0 && ((ix * 3 + iy) % 5 === 0)) {
-          ctx.fillRect(gx + 6, gy + 6, gridStep - 12, gridStep - 12);
-        }
-      }
+    const architectArenaClean = this._isArchitectFightActive();
+    if (!(architectArenaClean && secId === 'void')) {
+      this._drawBiomeFloorPattern(ctx, theme, startX, endX, startY, endY, gridStep, this.runTime || 0);
     }
 
     // World outer boundary
@@ -10199,13 +10618,13 @@ class Game {
       this.world.center - sRad - 50 <= viewMaxY
     ) {
       ctx.globalAlpha = 0.26;
-      ctx.strokeStyle = '#00ffff';
+      ctx.strokeStyle = architectArenaClean ? '#ffd700' : '#00ffff';
       ctx.lineWidth = 2.8;
       ctx.beginPath();
       ctx.arc(this.world.center, this.world.center, sRad, 0, Math.PI * 2);
       ctx.stroke();
 
-      if (this.world.sectorDefs) {
+      if (!architectArenaClean && this.world.sectorDefs) {
         for (const def of this.world.sectorDefs) {
           ctx.strokeStyle = def.color || '#00ffff';
           ctx.globalAlpha = 0.18;
@@ -10237,6 +10656,330 @@ class Game {
       ctx.arc(this.world.center, this.world.center, rg.r, 0, Math.PI * 2);
       ctx.stroke();
       if (ctx.setLineDash) ctx.setLineDash([]);
+    }
+    ctx.restore();
+  }
+
+  _drawBiomeFloorPattern(ctx, theme, startX, endX, startY, endY, gridStep, t) {
+    const kind = theme.patternKind || 'sanctum';
+    if (kind === 'sanctum') {
+      ctx.globalAlpha = 0.24;
+      ctx.strokeStyle = theme.primary;
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      for (let gx = startX; gx <= endX; gx += gridStep) {
+        if ((Math.round(gx / gridStep) & 1) !== 0) continue;
+        for (let gy = startY; gy <= endY; gy += gridStep) {
+          if ((Math.round(gy / gridStep) & 1) !== 0) continue;
+          ctx.moveTo(gx - 7, gy);
+          ctx.lineTo(gx + 7, gy);
+          ctx.moveTo(gx, gy - 7);
+          ctx.lineTo(gx, gy + 7);
+        }
+      }
+      ctx.stroke();
+
+      ctx.globalAlpha = 0.045;
+      ctx.fillStyle = theme.primary;
+      for (let gx = startX; gx < endX; gx += gridStep) {
+        const ix = Math.round(gx / gridStep);
+        for (let gy = startY; gy < endY; gy += gridStep) {
+          const iy = Math.round(gy / gridStep);
+          if (((ix + iy) & 1) === 0 && ((ix * 3 + iy) % 5 === 0)) {
+            ctx.fillRect(gx + 6, gy + 6, gridStep - 12, gridStep - 12);
+          }
+        }
+      }
+      return;
+    }
+
+    ctx.strokeStyle = theme.accent;
+    ctx.lineWidth = 1.3;
+    ctx.globalAlpha = 0.16;
+    ctx.beginPath();
+
+    for (let gx = startX; gx < endX; gx += gridStep) {
+      const ix = Math.round(gx / gridStep);
+      for (let gy = startY; gy < endY; gy += gridStep) {
+        const iy = Math.round(gy / gridStep);
+        const cx = gx + gridStep * 0.5;
+        const cy = gy + gridStep * 0.5;
+        const cellHash = Math.abs((ix * 73 + iy * 137) % 7);
+
+        if (kind === 'fissures') {
+          if (cellHash <= 2) {
+            ctx.moveTo(gx + 14, gy + 24);
+            ctx.lineTo(cx - 10, cy + 6);
+            ctx.lineTo(gx + gridStep - 18, gy + gridStep - 16);
+          } else if (cellHash === 4) {
+            ctx.moveTo(cx + 38, cy);
+            ctx.arc(cx, cy, 38, 0, Math.PI * 2);
+          }
+        } else if (kind === 'prism') {
+          if ((ix + iy) % 2 === 0) {
+            ctx.moveTo(gx, gy);
+            ctx.lineTo(gx + gridStep, gy + gridStep);
+          }
+          if (cellHash === 1 || cellHash === 5) {
+            ctx.moveTo(cx, cy - 34);
+            ctx.lineTo(cx + 28, cy);
+            ctx.lineTo(cx, cy + 34);
+            ctx.lineTo(cx - 28, cy);
+            ctx.closePath();
+          }
+        } else if (kind === 'circuit') {
+          if (cellHash <= 2) {
+            ctx.moveTo(gx + 18, cy);
+            ctx.lineTo(cx, cy);
+            ctx.lineTo(cx, gy + gridStep - 16);
+            ctx.moveTo(cx + 6, cy);
+            ctx.arc(cx, cy, 6, 0, Math.PI * 2);
+          }
+        } else if (kind === 'hex') {
+          if (cellHash <= 3) {
+            const hr = 46;
+            for (let k = 0; k < 6; k++) {
+              const a = (k * Math.PI) / 3;
+              const px = cx + Math.cos(a) * hr;
+              const py = cy + Math.sin(a) * hr;
+              if (k === 0) ctx.moveTo(px, py);
+              else ctx.lineTo(px, py);
+            }
+            ctx.closePath();
+          }
+        } else if (kind === 'ritual') {
+          if (cellHash === 1 || cellHash === 4) {
+            ctx.moveTo(cx + 48, cy);
+            ctx.arc(cx, cy, 48, 0, Math.PI * 2);
+            ctx.moveTo(cx, cy - 36);
+            ctx.lineTo(cx + 31, cy + 18);
+            ctx.lineTo(cx - 31, cy + 18);
+            ctx.closePath();
+          }
+        } else if (kind === 'astral') {
+          if (cellHash <= 2) {
+            ctx.moveTo(cx - 28, cy);
+            ctx.lineTo(cx + 28, cy);
+            ctx.moveTo(cx, cy - 28);
+            ctx.lineTo(cx, cy + 28);
+            ctx.moveTo(cx + 18, cy);
+            ctx.arc(cx, cy, 18, 0, Math.PI * 2);
+          }
+        } else if (kind === 'monolith') {
+          if (cellHash <= 3) {
+            ctx.moveTo(gx + 22, gy + 26);
+            ctx.lineTo(gx + gridStep - 30, gy + 26);
+            ctx.lineTo(gx + gridStep - 18, gy + gridStep - 24);
+            ctx.lineTo(gx + 34, gy + gridStep - 24);
+            ctx.closePath();
+          }
+        }
+      }
+    }
+    ctx.stroke();
+
+    // Subtle animated sector accent node highlight
+    ctx.fillStyle = theme.primary;
+    ctx.globalAlpha = 0.055 + 0.02 * Math.sin(t * 2.2);
+    for (let gx = startX; gx < endX; gx += gridStep) {
+      const ix = Math.round(gx / gridStep);
+      for (let gy = startY; gy < endY; gy += gridStep) {
+        const iy = Math.round(gy / gridStep);
+        if (((ix + iy) & 1) === 0 && ((ix * 3 + iy) % 5 === 0)) {
+          ctx.fillRect(gx + 10, gy + 10, gridStep - 20, gridStep - 20);
+        }
+      }
+    }
+  }
+
+  _drawSectorDecal(ctx, dec, t) {
+    const col = dec.color || '#00ffff';
+    const sc = dec.scale || 1;
+    ctx.save();
+    ctx.translate(dec.x, dec.y);
+    ctx.rotate(dec.rot || 0);
+    ctx.scale(sc, sc);
+    ctx.strokeStyle = col;
+    ctx.fillStyle = col;
+    ctx.lineWidth = 1.6;
+    ctx.globalAlpha = 0.18;
+
+    switch (dec.kind) {
+      case 'magma_fissure_ring':
+        ctx.beginPath();
+        ctx.arc(0, 0, 56, 0, Math.PI * 2);
+        for (let k = 0; k < 5; k++) {
+          const a = (k * Math.PI * 2) / 5;
+          ctx.moveTo(Math.cos(a) * 14, Math.sin(a) * 14);
+          ctx.lineTo(Math.cos(a + 0.15) * 68, Math.sin(a + 0.15) * 68);
+        }
+        ctx.stroke();
+        break;
+      case 'cryo_prism_sigil':
+        ctx.beginPath();
+        for (let k = 0; k < 6; k++) {
+          const a = (k * Math.PI) / 3;
+          ctx.moveTo(0, 0);
+          ctx.lineTo(Math.cos(a) * 58, Math.sin(a) * 58);
+        }
+        ctx.moveTo(42, 0);
+        ctx.arc(0, 0, 42, 0, Math.PI * 2);
+        ctx.stroke();
+        break;
+      case 'circuit_capacitor_pad':
+        ctx.strokeRect(-42, -42, 84, 84);
+        ctx.beginPath();
+        ctx.moveTo(-64, -18); ctx.lineTo(-42, -18);
+        ctx.moveTo(42, 18); ctx.lineTo(64, 18);
+        ctx.moveTo(0, -64); ctx.lineTo(0, 64);
+        ctx.stroke();
+        break;
+      case 'bio_hive_cell':
+        ctx.beginPath();
+        for (let k = 0; k < 6; k++) {
+          const a = (k * Math.PI) / 3;
+          const x = Math.cos(a) * 54;
+          const y = Math.sin(a) * 54;
+          if (k === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.closePath();
+        ctx.moveTo(24, 0);
+        ctx.arc(0, 0, 24, 0, Math.PI * 2);
+        ctx.stroke();
+        break;
+      case 'crimson_ritual_seal':
+        ctx.beginPath();
+        ctx.arc(0, 0, 56, 0, Math.PI * 2);
+        ctx.moveTo(0, -48);
+        ctx.lineTo(42, 24);
+        ctx.lineTo(-42, 24);
+        ctx.closePath();
+        ctx.stroke();
+        break;
+      case 'astral_compass_rose':
+        ctx.beginPath();
+        for (let k = 0; k < 8; k++) {
+          const a = (k * Math.PI) / 4;
+          const r = k % 2 === 0 ? 58 : 26;
+          if (k === 0) ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+          else ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+        }
+        ctx.closePath();
+        ctx.stroke();
+        break;
+      case 'tectonic_plate_joint':
+      default:
+        ctx.beginPath();
+        ctx.moveTo(-54, -22); ctx.lineTo(12, -46); ctx.lineTo(56, -12);
+        ctx.lineTo(38, 42); ctx.lineTo(-34, 46);
+        ctx.closePath();
+        ctx.stroke();
+        break;
+    }
+
+    ctx.globalAlpha = 0.08 + 0.04 * Math.sin((t || 0) * 2.1 + dec.x * 0.01);
+    ctx.beginPath();
+    ctx.arc(0, 0, 14, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  _drawBiomeAtmosphere(ctx, cam, vw, vh, viewMinX, viewMaxX, viewMinY, viewMaxY, sec) {
+    if (!sec || sec.id === 'void') return;
+    const theme = BIOME_VISUAL_THEMES[sec.id];
+    if (!theme || theme.moteKind === 'none') return;
+
+    const cell = 280;
+    const shiftX = cam.x * 0.14;
+    const shiftY = cam.y * 0.14;
+    const lx0 = Math.floor((viewMinX - shiftX) / cell);
+    const lx1 = Math.ceil((viewMaxX - shiftX) / cell);
+    const ly0 = Math.floor((viewMinY - shiftY) / cell);
+    const ly1 = Math.ceil((viewMaxY - shiftY) / cell);
+    const t = this.runTime || 0;
+
+    ctx.save();
+    ctx.fillStyle = theme.accent || theme.primary;
+    ctx.strokeStyle = theme.primary;
+    ctx.lineWidth = 1.4;
+
+    let drawn = 0;
+    for (let gx = lx0; gx <= lx1 && drawn < 32; gx++) {
+      for (let gy = ly0; gy <= ly1 && drawn < 32; gy++) {
+        if (((gx * 13 + gy * 7) & 1) !== 0) continue;
+        const h1 = Math.sin(gx * 91.3 + gy * 217.9) * 19453.21;
+        const h2 = Math.sin(gx * 173.7 + gy * 67.1) * 31947.83;
+        const fx = h1 - Math.floor(h1);
+        const fy = h2 - Math.floor(h2);
+        const phase = fx * Math.PI * 2;
+        let px = shiftX + (gx + fx) * cell;
+        let py = shiftY + (gy + fy) * cell;
+
+        if (theme.moteKind === 'embers' || theme.moteKind === 'crimson') {
+          py -= ((t * (28 + fy * 22) + fx * 120) % 120);
+          px += Math.sin(t * 2.2 + phase) * 14;
+        } else if (theme.moteKind === 'spores' || theme.moteKind === 'dust') {
+          px += Math.cos(t * 1.1 + phase) * 18;
+          py += Math.sin(t * 1.3 + phase) * 16;
+        } else {
+          px += Math.sin(t * 1.6 + phase) * 15;
+          py += ((t * 18 + fy * 90) % 90) - 45;
+        }
+
+        if (px < viewMinX || px > viewMaxX || py < viewMinY || py > viewMaxY) continue;
+        drawn++;
+        ctx.globalAlpha = 0.24 + 0.16 * Math.sin(t * 3.1 + phase);
+
+        if (theme.moteKind === 'embers' || theme.moteKind === 'sparks') {
+          ctx.beginPath();
+          ctx.moveTo(px, py);
+          ctx.lineTo(px + (theme.moteKind === 'sparks' ? 10 : 3), py - 9);
+          ctx.stroke();
+        } else if (theme.moteKind === 'spores') {
+          ctx.beginPath();
+          ctx.arc(px, py, 3.2 + fx * 2.5, 0, Math.PI * 2);
+          ctx.stroke();
+        } else if (theme.moteKind === 'shards' || theme.moteKind === 'crimson') {
+          ctx.beginPath();
+          ctx.moveTo(px, py - 4);
+          ctx.lineTo(px + 3.5, py);
+          ctx.lineTo(px, py + 4);
+          ctx.lineTo(px - 3.5, py);
+          ctx.closePath();
+          ctx.fill();
+        } else if (theme.moteKind === 'stars') {
+          ctx.beginPath();
+          ctx.moveTo(px - 4, py); ctx.lineTo(px + 4, py);
+          ctx.moveTo(px, py - 4); ctx.lineTo(px, py + 4);
+          ctx.stroke();
+        } else {
+          ctx.fillRect(px - 2, py - 2, 4, 4);
+        }
+      }
+    }
+    ctx.restore();
+  }
+
+  _drawBiomeMoodVignette(ctx, vw, vh, sec) {
+    if (!sec || sec.id === 'void' || this.isDescentMode) return;
+    const theme = BIOME_VISUAL_THEMES[sec.id];
+    if (!theme || !theme.vignetteAlpha) return;
+
+    const pulseBoost = Math.max(0, Math.min(1, (this._biomeEntryPulse || 0) / 1.4)) * 0.055;
+    const baseAlpha = Math.min(0.16, theme.vignetteAlpha + pulseBoost);
+    const depths = [Math.round(Math.min(vw, vh) * 0.12), Math.round(Math.min(vw, vh) * 0.06), Math.round(Math.min(vw, vh) * 0.024)];
+    const weights = [0.35, 0.55, 0.95];
+
+    ctx.save();
+    ctx.fillStyle = theme.primary;
+    for (let i = 0; i < depths.length; i++) {
+      const d = depths[i];
+      ctx.globalAlpha = baseAlpha * weights[i];
+      ctx.fillRect(0, 0, vw, d);
+      ctx.fillRect(0, vh - d, vw, d);
+      ctx.fillRect(0, d, d, Math.max(0, vh - d * 2));
+      ctx.fillRect(vw - d, d, d, Math.max(0, vh - d * 2));
     }
     ctx.restore();
   }
@@ -10717,6 +11460,9 @@ class Game {
   }
 
   _drawScreenOverlays(ctx, vw, vh = 900) {
+    if (!this.isDescentMode && this.world && this.player) {
+      this._drawBiomeMoodVignette(ctx, vw, vh, this.world.getSectorAt(this.player.x, this.player.y));
+    }
     const hs = this.hudScale || 1.0;
     const fontScale = Math.min(1.85, hs);
     const uiFont = 'system-ui, -apple-system, sans-serif';
@@ -11083,8 +11829,12 @@ class Game {
               : (nearestBoss.type === 'commander' && this.isDescentMode
                   ? 'SINGULARITY WARDEN'
                   : `APEX ${(nearestBoss.type || 'OVERLORD').toUpperCase()}`));
+        const archPhaseNum = nearestBoss.isArchitectBoss
+          ? Math.max(1, Math.min(5, nearestBoss._archPhase || (nearestBoss._bossEnraged ? 5 : (nearestBoss._enteredPhase4 ? 4 : (nearestBoss._enteredPhase3 ? 3 : (nearestBoss._enteredPhase2 ? 2 : 1))))))
+          : 1;
+        const archRoman = ['', '', ' • PHASE II', ' • PHASE III', ' • PHASE IV', ' • PHASE V'];
         const phaseSuffix = nearestBoss.isArchitectBoss
-          ? (nearestBoss._bossEnraged ? ' • PHASE III' : (nearestBoss._enteredPhase2 ? ' • PHASE II' : ''))
+          ? (archRoman[archPhaseNum] || '')
           : (nearestBoss._bossEnraged ? ' • OVERDRIVE' : '');
         const barW = Math.min(Math.round(380 * bScale), Math.max(220, vw - 44));
         const barH = Math.round(13 * bScale);
@@ -11582,7 +12332,7 @@ class Game {
     // Monoliths, Beacons, Vaults, Shrines, Rescue, Pacts, Wanderer
     for (const m of this.world.monoliths) {
       if (!inScan(m.x, m.y)) continue;
-      const conquered = m.state === 'conquered' || (typeof Meta !== 'undefined' && Meta.isSectorConquered && Meta.isSectorConquered(m.element));
+      const conquered = m.state === 'conquered' || this._isSectorConqueredActivePhase(m.element);
       ctx.fillStyle = m.color;
       ctx.strokeStyle = '#ffffff';
       ctx.globalAlpha = conquered ? 0.9 : 0.85;
@@ -11808,7 +12558,7 @@ class Game {
       let nearestCit = null;
       let nearestCitDist = Infinity;
       for (const m of this.world.monoliths) {
-        const conquered = m.state === 'conquered' || (typeof Meta !== 'undefined' && Meta.isSectorConquered && Meta.isSectorConquered(m.element));
+        const conquered = m.state === 'conquered' || this._isSectorConqueredActivePhase(m.element);
         if (conquered) continue;
         const d = Math.hypot(m.x - pxW, m.y - pyW);
         if (d < nearestCitDist) {
@@ -12260,7 +13010,7 @@ class Game {
       : 0;
     const totalVaults = this.world.perkVaults ? this.world.perkVaults.length : 0;
     const citCount = this.world.monoliths
-      ? this.world.monoliths.filter(m => typeof Meta !== 'undefined' && Meta.isSectorConquered && Meta.isSectorConquered(m.element)).length
+      ? this.world.monoliths.filter(m => this._isSectorConqueredActivePhase(m.element)).length
       : 0;
     const deepCount = this.world.deepBeacons
       ? this.world.deepBeacons.filter(b => typeof Meta !== 'undefined' && Meta.isDeepBeaconUnlocked && Meta.isDeepBeaconUnlocked(b.element)).length
@@ -12621,7 +13371,7 @@ class Game {
       const ix = toMX(m.x);
       const iy = toMY(m.y);
       const hs = 4 * iconScale;
-      const cleared = m.state === 'conquered' || (typeof Meta !== 'undefined' && Meta.isSectorConquered && Meta.isSectorConquered(m.element));
+      const cleared = m.state === 'conquered' || this._isSectorConqueredActivePhase(m.element);
       ctx.fillStyle = m.color;
       ctx.strokeStyle = '#ffffff';
       ctx.lineWidth = 1.2;
@@ -13594,28 +14344,7 @@ class Game {
           }
           let shatterTargetX = null;
           let shatterTargetY = null;
-          if (!this.isDescentMode && this.world && Math.hypot(e.x - this.world.center, e.y - this.world.center) > (this.world.sanctumRadius || 1300) + 300) {
-              const baseAng = (this.player && (Math.abs(e.x - this.player.x) > 1 || Math.abs(e.y - this.player.y) > 1))
-                ? (Math.atan2(e.y - this.player.y, e.x - this.player.x) + Math.PI * 0.5)
-                : 0;
-              const extraAvoid = [{ x: e.x, y: e.y, minDist: 160 }];
-              const retPt = this._findSafePortalSpot(e.x, e.y, baseAng + Math.PI, extraAvoid);
-              this.spawnReturnPortal(retPt.x, retPt.y, 'SANCTUM RETURN PORTAL', '#00ffff', sec ? sec.color : '#00ffff', { portalKind: 'return', holdRequired: 1.5, spawnGrace: 0.30 });
-              shatterTargetX = retPt.x;
-              shatterTargetY = retPt.y;
-              if (this.world.sectorDefs && this.world.sectorDefs.length > 1) {
-                const curIdx = sec ? this.world.sectorDefs.findIndex(s => s.id === sec.id) : -1;
-                const nextSec = this.world.sectorDefs[(curIdx >= 0 ? curIdx + 1 : 0) % this.world.sectorDefs.length];
-                if (nextSec) {
-                  const odPt = this._findSafePortalSpot(e.x, e.y, baseAng, extraAvoid);
-                  this.spawnOverdrivePortal(odPt.x, odPt.y, nextSec, { holdRequired: 1.5, spawnGrace: 0.30 });
-                  if (!Number.isFinite(shatterTargetX)) {
-                    shatterTargetX = odPt.x;
-                    shatterTargetY = odPt.y;
-                  }
-                }
-              }
-          } else if (e.monolithElement && this.world && Array.isArray(this.world.monoliths)) {
+          if (e.monolithElement && this.world && Array.isArray(this.world.monoliths)) {
               const monoRef = this.world.monoliths.find(m => m.element === e.monolithElement);
               if (monoRef) {
                 shatterTargetX = monoRef.x;
@@ -13624,6 +14353,9 @@ class Game {
           } else if (e.isArchitectBoss && this.world) {
               shatterTargetX = this.world.center;
               shatterTargetY = this.world.center;
+          } else {
+              shatterTargetX = e.x;
+              shatterTargetY = e.y;
           }
           const monoRef = (e.monolithElement && this.world && Array.isArray(this.world.monoliths))
             ? this.world.monoliths.find(m => m.element === e.monolithElement)
@@ -13757,7 +14489,7 @@ class Game {
           if (this.activeBossArena && this.activeBossArena.element === e.monolithElement) {
               this.activeBossArena = null;
           }
-          const firstClear = typeof Meta !== 'undefined' && Meta.markSectorConquered && Meta.markSectorConquered(e.monolithElement);
+          const firstClear = typeof Meta !== 'undefined' && Meta.markSectorConquered && Meta.markSectorConquered(e.monolithElement, phaseCfg.phase, phaseCfg.singularityLevel);
           this.triggerSignalCut('citadel_clear', (mono && mono.color) || e.baseColor || '#ffd700', 0.42, firstClear ? 'CITADEL ATTUNED' : 'CITADEL CLEARED');
           const crystalReward = firstClear ? 2 : 1;
           if (typeof Meta !== 'undefined' && typeof Meta.addPremium === 'function') {
@@ -14297,3 +15029,4 @@ class Game {
     }
   }
 }
+Game.BIOME_VISUAL_THEMES = BIOME_VISUAL_THEMES;

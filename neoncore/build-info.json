@@ -1,12 +1,12 @@
 {
     "app":  "NeonCore (Void Core)",
     "channel":  "LIVE WEB • TÄGLICHE UPDATES",
-    "updatedAtIso":  "2026-12-01T11:08:22+01:00",
-    "updatedDate":  "01.12.2026",
-    "updatedTime":  "11:08",
-    "branch":  "nightly/2026-12-01-r6",
-    "commit":  "624bb28",
-    "headline":  "Keystone-Kohärenz: Single-Source Barrier-Pipeline \u0026 Anti-Dead-Pick Perk-Drafting",
+    "updatedAtIso":  "2026-12-02T01:39:59+01:00",
+    "updatedDate":  "02.12.2026",
+    "updatedTime":  "01:39",
+    "branch":  "nightly/2026-12-02",
+    "commit":  "196e961",
+    "headline":  "Taktiler Shield-Shatter, Stagger-Interrupts \u0026 Storm-Surge-Telegraph",
     "adsenseClient":  "ca-pub-3667259962655426",
     "adBreakTestMode":  false
 }

@@ -19,6 +19,12 @@ const defaultSave = {
   globalXp: 0,
   globalLevel: 1,
   conqueredSectors: [],
+  phaseConqueredSectors: {
+    '1': [],
+    '2': [],
+    '3': [],
+    '4': []
+  },
   discoveredSectors: ['void'],
   foundMapPerks: [],
   unlockedDeepBeacons: [],
@@ -79,6 +85,7 @@ const defaultSave = {
   rescuedEntities: ['archivist'],
   activeContracts: [],
   completedContracts: 0,
+  brokerCapsulesBought: 0,
   codexKills: {},
   fractureKeys: {
     dense_lattice: 1,
@@ -544,6 +551,23 @@ const Meta = {
     } else {
       this.data.conqueredSectors = this.data.conqueredSectors.filter(s => typeof s === 'string');
     }
+    const rawPhaseConq = (this.data.phaseConqueredSectors && typeof this.data.phaseConqueredSectors === 'object' && !Array.isArray(this.data.phaseConqueredSectors))
+      ? this.data.phaseConqueredSectors
+      : null;
+    const validPhaseKeys = ['1', '2', '3', '4', '4_s2', '4_s3', '4_s4', '4_s5'];
+    const cleanPhaseConq = { '1': [], '2': [], '3': [], '4': [] };
+    if (rawPhaseConq) {
+      for (const pk of validPhaseKeys) {
+        if (Array.isArray(rawPhaseConq[pk])) {
+          const seen = new Set();
+          cleanPhaseConq[pk] = rawPhaseConq[pk].filter(el => typeof el === 'string' && VALID_SHARD_ELEMENTS.includes(el) && !seen.has(el) && seen.add(el));
+        }
+      }
+    } else {
+      const seen1 = new Set();
+      cleanPhaseConq['1'] = this.data.conqueredSectors.filter(el => typeof el === 'string' && VALID_SHARD_ELEMENTS.includes(el) && !seen1.has(el) && seen1.add(el));
+    }
+    this.data.phaseConqueredSectors = cleanPhaseConq;
     if (!Array.isArray(this.data.discoveredSectors)) {
       this.data.discoveredSectors = ['void'];
     } else {
@@ -622,6 +646,7 @@ const Meta = {
     }
 
     this.data.completedContracts = sanitizeNonNegInt(this.data.completedContracts, 0);
+    this.data.brokerCapsulesBought = sanitizeNonNegInt(this.data.brokerCapsulesBought, 0);
     this.data.activeContracts = Array.isArray(this.data.activeContracts)
       ? this.data.activeContracts.filter(c => c && typeof c === 'object' && typeof c.id === 'string' && typeof c.type === 'string')
       : [];
@@ -832,6 +857,16 @@ const Meta = {
     this.data.globalLevel = level;
     this.data.currentLevelXp = xp;
     this.data.xpForNextLevel = this.getXpRequirementForLevel(level);
+    if (this.data.spentAttributes) {
+      let totalSpentAttrs = 0;
+      for (const k of VALID_ATTRIBUTE_KEYS) {
+        totalSpentAttrs += sanitizeNonNegInt(this.data.spentAttributes[k], 0);
+      }
+      const minBonus = Math.max(0, totalSpentAttrs - Math.max(0, (level - 1) * 3));
+      if (sanitizeNonNegInt(this.data.bonusAttributePoints, 0) < minBonus) {
+        this.data.bonusAttributePoints = minBonus;
+      }
+    }
   },
 
   getXpRequirementForLevel(level) {
@@ -1369,6 +1404,35 @@ const Meta = {
     return Array.isArray(this.data.conqueredSectors) && this.data.conqueredSectors.includes(element);
   },
 
+  getPhaseConquestKey(phase = null, singularity = null) {
+    const p = Math.min(4, Math.max(1, sanitizeNonNegInt(phase ?? (this.data && this.data.selectedPhase), 1)));
+    const s = p === 4 ? Math.min(5, Math.max(1, sanitizeNonNegInt(singularity ?? (this.data && this.data.singularityLevel), 1))) : 1;
+    return (p === 4 && s > 1) ? `4_s${s}` : String(p);
+  },
+
+  getConqueredSectorsForPhase(phase = null, singularity = null) {
+    if (!this.data) return [];
+    const key = this.getPhaseConquestKey(phase, singularity);
+    const phaseList = (this.data.phaseConqueredSectors && Array.isArray(this.data.phaseConqueredSectors[key]))
+      ? this.data.phaseConqueredSectors[key]
+      : [];
+    if (key === '1') {
+      const merged = new Set(phaseList);
+      if (Array.isArray(this.data.conqueredSectors)) {
+        for (const el of this.data.conqueredSectors) {
+          if (typeof el === 'string' && el && el !== 'void') merged.add(el);
+        }
+      }
+      return Array.from(merged);
+    }
+    return [...phaseList];
+  },
+
+  isSectorConqueredInPhase(element, phase = null, singularity = null) {
+    if (!element || element === 'void') return false;
+    return this.getConqueredSectorsForPhase(phase, singularity).includes(element);
+  },
+
   canAccessElement(element) {
     return !element || element === 'void' || this.isSectorConquered(element);
   },
@@ -1403,16 +1467,39 @@ const Meta = {
     return false;
   },
 
-  markSectorConquered(element) {
+  markSectorConquered(element, phase = null, singularity = null) {
     if (!element || element === 'void') return false;
     if (!Array.isArray(this.data.conqueredSectors)) this.data.conqueredSectors = [];
+    if (!this.data.phaseConqueredSectors || typeof this.data.phaseConqueredSectors !== 'object') {
+      this.data.phaseConqueredSectors = { '1': [], '2': [], '3': [], '4': [] };
+    }
+    const key = this.getPhaseConquestKey(phase, singularity);
+    if (!Array.isArray(this.data.phaseConqueredSectors[key])) {
+      this.data.phaseConqueredSectors[key] = [];
+    }
+    let changed = false;
     if (!this.data.conqueredSectors.includes(element)) {
       this.data.conqueredSectors.push(element);
+      changed = true;
+    }
+    if (!this.data.phaseConqueredSectors[key].includes(element)) {
+      this.data.phaseConqueredSectors[key].push(element);
+      changed = true;
+    }
+    if (changed) {
       this.unlockPhaseForProgress();
       this.save();
       return true;
     }
     return false;
+  },
+
+  addBonusAttributePoints(amount) {
+    const add = sanitizeNonNegInt(amount, 0);
+    if (!this.data || add <= 0) return this.getAvailableAttributePoints();
+    this.data.bonusAttributePoints = sanitizeNonNegInt(this.data.bonusAttributePoints, 0) + add;
+    this.save();
+    return this.getAvailableAttributePoints();
   },
 
   getTotalAttributePoints() {

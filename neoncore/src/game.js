@@ -293,6 +293,11 @@ class Game {
     this._grazeArcs = Array.from({ length: 8 }, () => ({
       active: false, x: 0, y: 0, angle: 0, color: '#00ffff', timer: 0, maxTimer: 0.24, tier: 1
     }));
+    this._impactSparkCursor = 0;
+    this._impactSparks = Array.from({ length: 28 }, () => ({
+      active: false, x: 0, y: 0, angle: 0, color: '#ffffff', kind: 'hit', timer: 0, maxTimer: 0.14
+    }));
+    this._aimTarget = null;
     this.igniteHitCounter = 0;
     this.freezeHitCounter = 0;
     this.overchargeTimer = 0;
@@ -310,6 +315,7 @@ class Game {
     this._damageFlashTimer = 0;
     this._damageFlashColor = '#ff2244';
     this._damageSourceAngle = null;
+    this._shieldHitFeedbackCd = 0;
     this._critShakeCd = 0;
     this._killShakeCd = 0;
     this._lastShatterTextAt = -10;
@@ -1874,6 +1880,7 @@ class Game {
               this.player.energyShield = 0;
           }
       }
+      const shieldAbsorbed = Math.max(0, preShield - (this.player.energyShield || 0));
 
       const hasHolyWard = Boolean(
           stats.signatureTraits?.holyWard ||
@@ -1904,6 +1911,18 @@ class Game {
           }
       }
       
+      const resolveDamageSourceAngle = () => {
+          const src = (meta && meta.sourceEnemy)
+              ? meta.sourceEnemy
+              : ((meta && Number.isFinite(meta.sourceX) && Number.isFinite(meta.sourceY)) ? { x: meta.sourceX, y: meta.sourceY } : null);
+          if (src && this.player && Number.isFinite(src.x) && Number.isFinite(src.y)) {
+              const sdx = src.x - this.player.x;
+              const sdy = src.y - this.player.y;
+              return (Math.abs(sdx) > 0.01 || Math.abs(sdy) > 0.01) ? Math.atan2(sdy, sdx) : null;
+          }
+          return null;
+      };
+
       const shieldBroken = preShield > 0 && (this.player.energyShield || 0) <= 0;
       if (shieldBroken || dmg > 0) {
           this.grazeStreak = 0;
@@ -1914,15 +1933,37 @@ class Game {
           }
           this._damageFlashTimer = 0.22;
           this._damageFlashColor = shieldBroken ? '#00eeff' : '#ff2244';
-          const src = (meta && meta.sourceEnemy)
-              ? meta.sourceEnemy
-              : ((meta && Number.isFinite(meta.sourceX) && Number.isFinite(meta.sourceY)) ? { x: meta.sourceX, y: meta.sourceY } : null);
-          if (src && this.player && Number.isFinite(src.x) && Number.isFinite(src.y)) {
-              const sdx = src.x - this.player.x;
-              const sdy = src.y - this.player.y;
-              this._damageSourceAngle = (Math.abs(sdx) > 0.01 || Math.abs(sdy) > 0.01) ? Math.atan2(sdy, sdx) : null;
-          } else {
-              this._damageSourceAngle = null;
+          this._damageSourceAngle = resolveDamageSourceAngle();
+          if (shieldBroken && this.player) {
+              this.player._shieldHitTimer = 0.14;
+              this.player._shieldHitAngle = this._damageSourceAngle;
+          }
+          if (dmg > 0 && this.player) {
+              this.player._hitFlashTimer = 0.10;
+          }
+      } else if (shieldAbsorbed > 0 && !shieldBroken) {
+          const isHazard = Boolean(meta && meta.isHazard);
+          const isContinuous = Boolean(meta && meta.isContinuous);
+          const isDiscrete = !isHazard && !isContinuous && (
+              Number.isFinite(meta && meta.sourceX) ||
+              Boolean(meta && meta.sourceEnemy) ||
+              mitigated >= 4
+          );
+          if (isDiscrete || (this._shieldHitFeedbackCd || 0) <= 0) {
+              this._shieldHitFeedbackCd = 0.18;
+              this._damageFlashTimer = Math.max(this._damageFlashTimer || 0, 0.14);
+              this._damageFlashColor = '#33ddff';
+              this._damageSourceAngle = resolveDamageSourceAngle();
+              if (this.player) {
+                  this.player._shieldHitTimer = 0.14;
+                  this.player._shieldHitAngle = this._damageSourceAngle;
+              }
+              if (typeof NeonAudio !== 'undefined' && NeonAudio && typeof NeonAudio.playHitFeedback === 'function') {
+                  NeonAudio.playHitFeedback('shield');
+              }
+              if (mitigated >= 4 && !isHazard && !isContinuous) {
+                  this.triggerShake(2.2, 0.06);
+              }
           }
       }
 
@@ -2266,6 +2307,17 @@ class Game {
         }
       }
     }
+    if (this._impactSparks) {
+      for (let ii = 0; ii < this._impactSparks.length; ii++) {
+        const sp = this._impactSparks[ii];
+        if (!sp || !sp.active) continue;
+        sp.timer -= dt;
+        if (sp.timer <= 0) {
+          sp.timer = 0;
+          sp.active = false;
+        }
+      }
+    }
     const stats = this.statManager.getCurrentStats();
 
     if (this.overchargeTimer > 0) this.overchargeTimer = Math.max(0, this.overchargeTimer - dt);
@@ -2285,8 +2337,18 @@ class Game {
     if (this.alertFlashTimer > 0) this.alertFlashTimer = Math.max(0, this.alertFlashTimer - dt);
     if (this._critShakeCd > 0) this._critShakeCd = Math.max(0, this._critShakeCd - dt);
     if (this._killShakeCd > 0) this._killShakeCd = Math.max(0, this._killShakeCd - dt);
-    if (this.player && this.player._muzzleFlashTimer > 0) {
-      this.player._muzzleFlashTimer = Math.max(0, this.player._muzzleFlashTimer - dt);
+    if (this._shieldHitFeedbackCd > 0) this._shieldHitFeedbackCd = Math.max(0, this._shieldHitFeedbackCd - dt);
+    if (this.player) {
+      if (this.player._muzzleFlashTimer > 0) {
+        this.player._muzzleFlashTimer = Math.max(0, this.player._muzzleFlashTimer - dt);
+      }
+      if (this.player._hitFlashTimer > 0) {
+        this.player._hitFlashTimer = Math.max(0, this.player._hitFlashTimer - dt);
+      }
+      if (this.player._shieldHitTimer > 0) {
+        this.player._shieldHitTimer = Math.max(0, this.player._shieldHitTimer - dt);
+        if (this.player._shieldHitTimer === 0) this.player._shieldHitAngle = null;
+      }
     }
     if (this._damageFlashTimer > 0) {
       this._damageFlashTimer = Math.max(0, this._damageFlashTimer - dt);
@@ -3180,6 +3242,9 @@ class Game {
         compact(this.enemyProjectiles, _isMarkedForDeletion);
         compact(this.enemyExplosions, _isMarkedForDeletion);
         compact(this.enemyAcidPools, _isMarkedForDeletion);
+    }
+    if (this._aimTarget && (!this._isValidAimTarget(this._aimTarget) || (this.enemies && this.enemies.indexOf(this._aimTarget) === -1))) {
+        this._aimTarget = null;
     }
 
     // Late-game 60-FPS entity caps
@@ -4922,6 +4987,7 @@ class Game {
         minDist = minWarmupDist;
       }
     }
+    this._aimTarget = nearestEnemy || null;
 
     if (nearestEnemy) {
       // Predictive Aiming (Kinematics)
@@ -7036,6 +7102,19 @@ class Game {
                 );
             }
             
+            const hasProjVel = Math.hypot(p.vx || 0, p.vy || 0) >= 1;
+            let hitAngle = 0;
+            if (hasProjVel) {
+                hitAngle = Math.atan2(p.vy, p.vx);
+            } else if (this.player) {
+                const pdx = e.x - this.player.x;
+                const pdy = e.y - this.player.y;
+                hitAngle = (Math.abs(pdx) > 1e-4 || Math.abs(pdy) > 1e-4) ? Math.atan2(pdy, pdx) : 0;
+            }
+            let hitDeflected = false;
+            let hitDeflectColor = '#66ccff';
+            let hitWeakspot = false;
+
             // Check if shielded
             if (e.type === 'shieldbearer' && e.shieldCapacity > 0) {
                 const angleToPlayer = Math.atan2(p.y - e.y, p.x - e.x);
@@ -7066,8 +7145,12 @@ class Game {
                                 canStagger: e.hp > 0 && !e.markedForDeletion
                             });
                         }
-                    } else if (typeof NeonAudio !== 'undefined' && NeonAudio && typeof NeonAudio.playHitFeedback === 'function') {
-                        NeonAudio.playHitFeedback('shield');
+                    } else {
+                        hitDeflected = true;
+                        hitDeflectColor = '#66ccff';
+                        if (typeof NeonAudio !== 'undefined' && NeonAudio && typeof NeonAudio.playHitFeedback === 'function') {
+                            NeonAudio.playHitFeedback('shield');
+                        }
                     }
                 }
             }
@@ -7085,12 +7168,15 @@ class Game {
                 const dot = dirX * fx + dirY * fy;
                 if (dot >= 0.38 && (e.exposedTimer || 0) <= 0) {
                     dmg *= 0.65;
+                    hitDeflected = true;
+                    hitDeflectColor = '#ffd700';
                     for (let i = 0; i < 3; i++) this._pushParticle(p.x, p.y, '#ffd700', false);
                     if (typeof NeonAudio !== 'undefined' && NeonAudio && typeof NeonAudio.playHitFeedback === 'function') {
                         NeonAudio.playHitFeedback('armor');
                     }
                 } else if (dot <= -0.35) {
                     dmg *= 1.60;
+                    hitWeakspot = true;
                     for (let i = 0; i < 4; i++) this._pushParticle(p.x, p.y, '#00ffaa', false);
                     if (typeof FloatingText !== 'undefined' && this.floatingTexts && this.runTime - (e._weakspotFloatAt || -5) >= 0.9) {
                         e._weakspotFloatAt = this.runTime;
@@ -7100,11 +7186,13 @@ class Game {
                         NeonAudio.playHitFeedback('weakspot');
                     }
                 } else if ((e.exposedTimer || 0) > 0) {
+                    hitWeakspot = true;
                     if (typeof NeonAudio !== 'undefined' && NeonAudio && typeof NeonAudio.playHitFeedback === 'function') {
                         NeonAudio.playHitFeedback('weakspot');
                     }
                 }
             } else if (e.isBoss && !e.markedForDeletion && (e.exposedTimer || 0) > 0) {
+                hitWeakspot = true;
                 if (typeof NeonAudio !== 'undefined' && NeonAudio && typeof NeonAudio.playHitFeedback === 'function') {
                     NeonAudio.playHitFeedback('weakspot');
                 }
@@ -7201,15 +7289,6 @@ class Game {
               }
             }
             
-            const hasProjVel = Math.hypot(p.vx || 0, p.vy || 0) >= 1;
-            let hitAngle = 0;
-            if (hasProjVel) {
-                hitAngle = Math.atan2(p.vy, p.vx);
-            } else if (this.player) {
-                const pdx = e.x - this.player.x;
-                const pdy = e.y - this.player.y;
-                hitAngle = (Math.abs(pdx) > 1e-4 || Math.abs(pdy) > 1e-4) ? Math.atan2(pdy, pdx) : 0;
-            }
             const hitOpts = isCrit
                 ? { ...(dmgOpts || {}), isCrit: true, hitAngle }
                 : (dmgOpts ? { ...dmgOpts, hitAngle } : { hitAngle });
@@ -7240,7 +7319,29 @@ class Game {
                 this._triggerThermalFlare(e, stats, preBurning, dmgOpts);
             }
 
+            const preHitHp = e.hp;
+            const preHitMatrix = e.matrixShield || 0;
             e.takeDamage(dmg, hitOpts);
+
+            const pureMatrixAbsorb = preHitMatrix > 0 && e.hp >= preHitHp;
+            const impactColorMap = {
+                fire: '#ff6622',
+                frost: '#99ddff',
+                storm: '#00eeff',
+                toxin: '#33ff66',
+                blood: '#ff2255',
+                holy: '#ffee88',
+                earth: '#cc8844',
+                none: '#00ffff'
+            };
+            const elemColor = impactColorMap[effectiveEl] || '#00ffff';
+            if (hitDeflected || pureMatrixAbsorb) {
+                this._pushImpactSpark(p.x, p.y, hitAngle + Math.PI, hitDeflected ? hitDeflectColor : '#66ccff', 'deflect');
+            } else if (hitWeakspot || isCrit) {
+                this._pushImpactSpark(p.x, p.y, hitAngle, hitWeakspot ? '#00ffaa' : '#ffee66', hitWeakspot ? 'weakspot' : 'crit');
+            } else {
+                this._pushImpactSpark(p.x, p.y, hitAngle, elemColor, 'hit');
+            }
 
             if (!stats.specialEffects.avatarOfFire && p.stats && p.stats.signatureTraits && p.stats.signatureTraits.chillOnHitSec) {
                 e.status.chilled = Math.max(e.status.chilled || 0, p.stats.signatureTraits.chillOnHitSec * statusDurMult);
@@ -7594,8 +7695,6 @@ class Game {
                 }
             }
 
-            for (let i = 0; i < 3; i++) this._pushParticle(e.x, e.y, isCrit ? '#ffffff' : '#ff3366', false);
-
             // Split on first hit (primary projectiles only when proc succeeds, 40% damage; pulse fallback at >= 18 active)
             if (!p.isSplitChild && p.willSplit !== false && p.piercedEnemies.size === 1 && p.specialEffects.split && p.specialEffects.split.level > 0 && !p.hasSplitOnHit) {
                 p.hasSplitOnHit = true;
@@ -7693,7 +7792,7 @@ class Game {
           const bloodEnrage = (e.biomeInfusion === 'blood' && e.hp < e.maxHp * 0.5) ? 1.18 : 1.0;
           const dashMult = e._isDashing ? 1.28 : 1.0;
           const contactDps = e.damage * (e.buffs.damageTimer > 0 ? 1.25 : 1) * bloodEnrage * dashMult * 2.2;
-          this.handleDamageTaken(contactDps * dt, stats, { sourceEnemy: e });
+          this.handleDamageTaken(contactDps * dt, stats, { sourceEnemy: e, isContinuous: true });
           if (e.biomeInfusion === 'frost') {
               this.playerInfusionChillTimer = Math.max(this.playerInfusionChillTimer || 0, 1.0);
           } else if (e.biomeInfusion === 'blood' && (e._crimsonSiphonCd || 0) <= 0 && e.hp < e.maxHp) {
@@ -7711,7 +7810,7 @@ class Game {
                 const ox = e.x + Math.cos(orbAngle) * (e.radius + 15);
                 const oy = e.y + Math.sin(orbAngle) * (e.radius + 15);
                 if (Math.hypot(this.player.x - ox, this.player.y - oy) < this.player.radius + 6) {
-                    this.handleDamageTaken(e.damage * 2.5 * dt, stats, { sourceEnemy: e });
+                    this.handleDamageTaken(e.damage * 2.5 * dt, stats, { sourceEnemy: e, isContinuous: true });
                     if (this.player.hp <= 0) break;
                 }
             }
@@ -7947,6 +8046,206 @@ class Game {
       ctx.arc(this.player.x, this.player.y, r, ang - halfSpan, ang + halfSpan);
       ctx.stroke();
     }
+    ctx.restore();
+  }
+
+  /**
+   * Queues a zero-GC directional impact spark into the 28-slot ring buffer.
+   */
+  _pushImpactSpark(x, y, angle, color, kind = 'hit') {
+    if (!Array.isArray(this._impactSparks) || this._impactSparks.length === 0) return null;
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+    const cap = this._impactSparks.length;
+    const idx = ((this._impactSparkCursor || 0) % cap + cap) % cap;
+    this._impactSparkCursor = (idx + 1) % cap;
+    const slot = this._impactSparks[idx];
+    if (!slot) return null;
+    const safeKind = (kind === 'crit' || kind === 'weakspot' || kind === 'deflect') ? kind : 'hit';
+    const dur = safeKind === 'weakspot' ? 0.17 : (safeKind === 'crit' ? 0.16 : (safeKind === 'deflect' ? 0.15 : 0.13));
+    slot.active = true;
+    slot.x = x;
+    slot.y = y;
+    slot.angle = Number.isFinite(angle) ? angle : 0;
+    slot.color = (typeof color === 'string' && color) ? color : '#ffffff';
+    slot.kind = safeKind;
+    slot.timer = dur;
+    slot.maxTimer = dur;
+    return slot;
+  }
+
+  /**
+   * Renders pre-allocated directional impact sparks with zero shadowBlur.
+   */
+  _drawImpactSparks(ctx, viewMinX = -Infinity, viewMaxX = Infinity, viewMinY = -Infinity, viewMaxY = Infinity) {
+    if (!ctx || !Array.isArray(this._impactSparks) || this._impactSparks.length === 0) return;
+    let hasActive = false;
+    for (let i = 0; i < this._impactSparks.length; i++) {
+      const sp = this._impactSparks[i];
+      if (sp && sp.active && sp.timer > 0) {
+        hasActive = true;
+        break;
+      }
+    }
+    if (!hasActive) return;
+
+    ctx.save();
+    ctx.shadowBlur = 0;
+    for (let i = 0; i < this._impactSparks.length; i++) {
+      const sp = this._impactSparks[i];
+      if (!sp || !sp.active || sp.timer <= 0) continue;
+      const x = sp.x;
+      const y = sp.y;
+      if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+      if (x + 48 < viewMinX || x - 48 > viewMaxX || y + 48 < viewMinY || y - 48 > viewMaxY) continue;
+
+      const maxT = sp.maxTimer > 0 ? sp.maxTimer : 0.14;
+      const frac = Math.max(0, Math.min(1, sp.timer / maxT));
+      const prog = 1 - frac;
+      const ang = Number.isFinite(sp.angle) ? sp.angle : 0;
+      const cos = Math.cos(ang);
+      const sin = Math.sin(ang);
+      const px = -sin;
+      const py = cos;
+      const col = sp.color || '#ffffff';
+
+      if (sp.kind === 'deflect') {
+        const travel = 4 + prog * 18;
+        const len = 7 + frac * 7;
+        ctx.globalAlpha = 0.88 * frac;
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 2.2;
+        for (let s = -1; s <= 1; s += 2) {
+          const ra = ang + s * 0.52;
+          const rc = Math.cos(ra);
+          const rs = Math.sin(ra);
+          ctx.beginPath();
+          ctx.moveTo(x + rc * travel, y + rs * travel);
+          ctx.lineTo(x + rc * (travel + len), y + rs * (travel + len));
+          ctx.stroke();
+        }
+        ctx.globalAlpha = 0.92 * frac;
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(x, y, 5 + prog * 7, ang - 0.85, ang + 0.85);
+        ctx.stroke();
+      } else if (sp.kind === 'crit' || sp.kind === 'weakspot') {
+        const slashHalf = (sp.kind === 'weakspot' ? 17 : 14) * (0.65 + 0.55 * prog);
+        const tipReach = 6 + prog * 18;
+        ctx.globalAlpha = 0.90 * frac;
+        ctx.strokeStyle = col;
+        ctx.lineWidth = sp.kind === 'weakspot' ? 2.8 : 2.5;
+        ctx.beginPath();
+        ctx.moveTo(x - px * slashHalf, y - py * slashHalf);
+        ctx.lineTo(x + px * slashHalf, y + py * slashHalf);
+        ctx.moveTo(x - cos * 4, y - sin * 4);
+        ctx.lineTo(x + cos * tipReach, y + sin * tipReach);
+        ctx.stroke();
+
+        ctx.globalAlpha = 0.96 * frac;
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(x - px * (slashHalf * 0.65), y - py * (slashHalf * 0.65));
+        ctx.lineTo(x + px * (slashHalf * 0.65), y + py * (slashHalf * 0.65));
+        ctx.stroke();
+      } else {
+        const baseDist = 3 + prog * 14;
+        const len = 6 + frac * 6;
+        ctx.globalAlpha = 0.86 * frac;
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 2.0;
+        ctx.beginPath();
+        ctx.moveTo(x + cos * baseDist, y + sin * baseDist);
+        ctx.lineTo(x + cos * (baseDist + len), y + sin * (baseDist + len));
+        for (let s = -1; s <= 1; s += 2) {
+          const wa = ang + s * 0.44;
+          const wc = Math.cos(wa);
+          const ws = Math.sin(wa);
+          ctx.moveTo(x + wc * (baseDist * 0.8), y + ws * (baseDist * 0.8));
+          ctx.lineTo(x + wc * (baseDist * 0.8 + len * 0.72), y + ws * (baseDist * 0.8 + len * 0.72));
+        }
+        ctx.stroke();
+
+        ctx.globalAlpha = 0.92 * frac;
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.3;
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(x + cos * (baseDist + 4), y + sin * (baseDist + 4));
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+
+  _isValidAimTarget(tgt) {
+    return Boolean(
+      tgt &&
+      !tgt.markedForDeletion &&
+      (tgt.hp || 0) > 0 &&
+      !tgt.retreatingForBoss &&
+      !tgt._sectorSuspended &&
+      Number.isFinite(tgt.x) &&
+      Number.isFinite(tgt.y)
+    );
+  }
+
+  /**
+   * Draws four subtle corner-lock brackets around the active auto-aim target with zero shadowBlur.
+   */
+  _drawAimTargetReticle(ctx, viewMinX = -Infinity, viewMaxX = Infinity, viewMinY = -Infinity, viewMaxY = Infinity) {
+    if (!ctx || !this._aimTarget) return;
+    const tgt = this._aimTarget;
+    if (!this._isValidAimTarget(tgt)) {
+      this._aimTarget = null;
+      return;
+    }
+    const tx = tgt.x;
+    const ty = tgt.y;
+    const r = Math.max(8, Number.isFinite(tgt.radius) ? tgt.radius : 12);
+    const bR = r + 8;
+    if (tx + bR < viewMinX || tx - bR > viewMaxX || ty + bR < viewMinY || ty - bR > viewMaxY) return;
+
+    let bracketCol = '#00ffff';
+    if (tgt.isBoss && tgt.hasDirectionalArmor) {
+      if ((tgt.exposedTimer || 0) > 0) {
+        bracketCol = '#00ffaa';
+      } else if (this.player && Number.isFinite(this.player.x) && Number.isFinite(this.player.y)) {
+        const pdx = this.player.x - tx;
+        const pdy = this.player.y - ty;
+        const pLen = Math.hypot(pdx, pdy);
+        if (pLen > 1) {
+          const fx = Math.cos(tgt.facingAngle || 0);
+          const fy = Math.sin(tgt.facingAngle || 0);
+          const dot = (pdx / pLen) * fx + (pdy / pLen) * fy;
+          if (dot <= -0.35) {
+            bracketCol = '#00ffaa';
+          }
+        }
+      }
+    }
+
+    const arm = Math.max(5, Math.min(14, bR * 0.36));
+    ctx.save();
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = bracketCol;
+    ctx.globalAlpha = 0.55;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(tx - bR, ty - bR + arm);
+    ctx.lineTo(tx - bR, ty - bR);
+    ctx.lineTo(tx - bR + arm, ty - bR);
+    ctx.moveTo(tx + bR - arm, ty - bR);
+    ctx.lineTo(tx + bR, ty - bR);
+    ctx.lineTo(tx + bR, ty - bR + arm);
+    ctx.moveTo(tx + bR, ty + bR - arm);
+    ctx.lineTo(tx + bR, ty + bR);
+    ctx.lineTo(tx + bR - arm, ty + bR);
+    ctx.moveTo(tx - bR + arm, ty + bR);
+    ctx.lineTo(tx - bR, ty + bR);
+    ctx.lineTo(tx - bR, ty + bR - arm);
+    ctx.stroke();
     ctx.restore();
   }
 
@@ -9272,6 +9571,7 @@ class Game {
     this.enemyExplosions.forEach(ex => ex.draw(ctx));
     this.particles.forEach(p => p.draw(ctx));
     this.lightnings.forEach(l => l.draw(ctx));
+    this._drawImpactSparks(ctx, viewMinX, viewMaxX, viewMinY, viewMaxY);
     
     if (this.postReviveTimer > 0) {
       const revR = this.player.radius + 10 + Math.sin(this.runTime * 10) * 5;
@@ -9292,6 +9592,8 @@ class Game {
       ctx.restore();
     }
     
+    this._drawAimTargetReticle(ctx, viewMinX, viewMaxX, viewMinY, viewMaxY);
+
     if (this.phasingTimer > 0) {
       ctx.globalAlpha = 0.5;
     }

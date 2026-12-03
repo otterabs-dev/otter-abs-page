@@ -87,6 +87,9 @@ class Player extends Entity {
     this._muzzleFlashTimer = 0;
     this._muzzleAngle = -Math.PI / 2;
     this._muzzleColor = '#00ffff';
+    this._hitFlashTimer = 0;
+    this._shieldHitTimer = 0;
+    this._shieldHitAngle = null;
   }
 
   draw(ctx) {
@@ -123,7 +126,63 @@ class Player extends Entity {
     ctx.fill();
     ctx.restore();
 
+    if (this._hitFlashTimer > 0) {
+      const hitFrac = Math.max(0, Math.min(1, this._hitFlashTimer / 0.10));
+      const px = Number.isFinite(this.x) ? this.x : 0;
+      const py = Number.isFinite(this.y) ? this.y : 0;
+      const pr = Math.max(4, Number.isFinite(this.radius) ? this.radius : 15);
+      ctx.save();
+      ctx.shadowBlur = 0;
+      ctx.globalAlpha = 0.65 * hitFrac;
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(px, py, pr, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 0.92 * hitFrac;
+      ctx.strokeStyle = '#ff4466';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.arc(px, py, pr + 2.5, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.arc(px, py, pr, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
     ctx.restore();
+
+    if (this._shieldHitTimer > 0) {
+      const shFrac = Math.max(0, Math.min(1, this._shieldHitTimer / 0.14));
+      const sx = Number.isFinite(this.x) ? this.x : 0;
+      const sy = Number.isFinite(this.y) ? this.y : 0;
+      const sr = Math.max(4, Number.isFinite(this.radius) ? this.radius : 15);
+      const rippleR = sr + 8 + (1 - shFrac) * 6;
+      const hasAng = Number.isFinite(this._shieldHitAngle);
+      const span = 0.78 + (1 - shFrac) * 0.25;
+      const startAng = hasAng ? (this._shieldHitAngle - span) : 0;
+      const endAng = hasAng ? (this._shieldHitAngle + span) : (Math.PI * 2);
+      ctx.save();
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = '#33ddff';
+      ctx.lineWidth = 3.2 * (0.45 + 0.55 * shFrac);
+      ctx.globalAlpha = 0.80 * shFrac;
+      ctx.beginPath();
+      ctx.arc(sx, sy, rippleR, startAng, endAng);
+      ctx.stroke();
+
+      const innerStart = hasAng ? (this._shieldHitAngle - 0.52) : 0;
+      const innerEnd = hasAng ? (this._shieldHitAngle + 0.52) : (Math.PI * 2);
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.5;
+      ctx.globalAlpha = 0.92 * shFrac;
+      ctx.beginPath();
+      ctx.arc(sx, sy, rippleR - 1.5, innerStart, innerEnd);
+      ctx.stroke();
+      ctx.restore();
+    }
 
     if (flashFrac > 0) {
       const muzCol = this._muzzleColor || '#00ffff';
@@ -361,6 +420,7 @@ class Enemy extends Entity {
     this._spawnWarmupMax = 0;
     this._staggerTimer = 0;
     this._guardBreakVisualTimer = 0;
+    this._shieldFlashTimer = 0;
   }
 
   applyBiomeInfusion(elementId) {
@@ -610,6 +670,7 @@ class Enemy extends Entity {
   beginSpawnWarmup(duration = 0.34) {
     this._staggerTimer = 0;
     this._guardBreakVisualTimer = 0;
+    this._shieldFlashTimer = 0;
     if (this.isBossPylon || this.retreatingForBoss) {
       this._spawnWarmupTimer = 0;
       this._spawnWarmupMax = 0;
@@ -646,6 +707,9 @@ class Enemy extends Entity {
     }
     if (this.hitFlashTimer > 0) {
       this.hitFlashTimer = Math.max(0, this.hitFlashTimer - dt);
+    }
+    if (this._shieldFlashTimer > 0) {
+      this._shieldFlashTimer = Math.max(0, this._shieldFlashTimer - dt);
     }
     if (this._hitPulseTimer > 0) {
       this._hitPulseTimer = Math.max(0, this._hitPulseTimer - dt);
@@ -2068,6 +2132,26 @@ class Enemy extends Entity {
         ctx.stroke();
         ctx.restore();
     }
+    if (this._shieldFlashTimer > 0 && this.matrixShield > 0) {
+        const sFrac = Math.max(0, Math.min(1, this._shieldFlashTimer / 0.08));
+        const pct = this.maxMatrixShield > 0 ? Math.max(0.15, Math.min(1, this.matrixShield / this.maxMatrixShield)) : 1;
+        const safeR = Math.max(4, Number.isFinite(this.radius) ? this.radius : 12);
+        const flashR = safeR + 6 + (1 - sFrac) * 2.5;
+        ctx.save();
+        ctx.shadowBlur = 0;
+        ctx.beginPath();
+        ctx.arc(this.x, this.y, flashR, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * pct);
+        ctx.strokeStyle = '#99f8ff';
+        ctx.globalAlpha = 0.48 + 0.52 * sFrac;
+        ctx.lineWidth = 4.0;
+        ctx.stroke();
+
+        ctx.strokeStyle = '#ffffff';
+        ctx.globalAlpha = 0.85 * sFrac;
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+        ctx.restore();
+    }
 
     // Stagger Fracture Arcs (interrupted cyan/white crystal cracks while staggered)
     if (staggerRem > 0 && !this.retreatingForBoss) {
@@ -2784,6 +2868,9 @@ class Enemy extends Entity {
 
     const preMatrix = this.matrixShield;
     if (preMatrix > 0) {
+        if (amount > 0 && !(options && options.isDot)) {
+            this._shieldFlashTimer = 0.08;
+        }
         const shieldBypass = pen > 0 ? finalDamage * pen : 0;
         const shieldAbsorb = finalDamage - shieldBypass;
         if (this.matrixShield >= shieldAbsorb) {

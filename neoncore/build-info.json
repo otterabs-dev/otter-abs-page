@@ -1,12 +1,12 @@
 {
     "app":  "NeonCore (Void Core)",
     "channel":  "LIVE WEB • TÄGLICHE UPDATES",
-    "updatedAtIso":  "2026-12-06T11:31:35+01:00",
+    "updatedAtIso":  "2026-12-06T11:33:34+01:00",
     "updatedDate":  "06.12.2026",
-    "updatedTime":  "11:31",
+    "updatedTime":  "11:33",
     "branch":  "nightly/2026-12-03",
     "commit":  "269dd87",
-    "headline":  "Loop 6/10: Full-width HUD, 3-column Level-Up perks \u0026 Game Over readability",
+    "headline":  "Loop 7/10: Crisp canvas HUD, Boss Bar, Ticker \u0026 Radar typography",
     "adsenseClient":  "ca-pub-3667259962655426",
     "adBreakTestMode":  false
 }

@@ -159,7 +159,10 @@ class Game {
 
   getScaledRadarSize(vw = 1280, vh = 720) {
     const hs = Math.min(1.85, this.hudScale || 1.0);
-    const base = Math.min(132, Math.max(96, Math.floor(Math.min(vw, vh) * 0.18)));
+    const isLargeWeb = vw >= 1000 && vh >= 650;
+    const base = isLargeWeb
+      ? Math.min(168, Math.max(132, Math.floor(Math.min(vw, vh) * 0.20)))
+      : Math.min(132, Math.max(96, Math.floor(Math.min(vw, vh) * 0.18)));
     return Math.min(Math.floor(vw * 0.34), Math.round(base * hs));
   }
 
@@ -11861,6 +11864,7 @@ class Game {
       this._drawBiomeMoodVignette(ctx, vw, vh, this.world.getSectorAt(this.player.x, this.player.y));
     }
     const hs = this.hudScale || 1.0;
+    const isWide = vw >= 900;
     const fontScale = Math.min(1.85, hs);
     const uiFont = 'system-ui, -apple-system, sans-serif';
     const safeTop = this.getHudSafeTop(vh);
@@ -11869,7 +11873,7 @@ class Game {
     const isBossPrelude = Boolean(this.bossPrelude && !this.isDescentMode);
     const topBarH = Math.min(14, Math.max(4, safeTop - 4));
     const bottomBarH = isBossPrelude ? Math.round(Math.max(12, Math.min(34, vh * 0.052))) : 0;
-    const radarBottom = safeTop + Math.round(14 * Math.min(1.75, hs)) + radarSize + Math.round(24 * Math.min(1.6, hs));
+    const radarBottom = safeTop + Math.round(14 * Math.min(1.75, hs)) + radarSize + Math.round((isWide ? 28 : 24) * Math.min(1.6, hs));
 
     if (isBossPrelude) {
       const bp = this.bossPrelude;
@@ -11947,11 +11951,11 @@ class Game {
     // Top-Left Non-Overlapping Column: Nearest Objective + Mode/Affinity/Streak Chips (strictly left of radar & below HUD bar)
     const leftPad = Math.round(10 * Math.min(1.4, hs));
     const leftMaxW = Math.max(140, vw - radarSize - Math.round(28 * Math.min(1.4, hs)));
-    const chipFontPx = Math.round(11 * fontScale);
-    const objBoxH = Math.round(21 * fontScale);
-    const chipH = Math.round(18 * fontScale);
-    const rowStep = Math.round(22 * fontScale);
-    let leftY = safeTop + Math.round(14 * fontScale);
+    const chipFontPx = Math.round((isWide ? 14.5 : 12) * fontScale);
+    const objBoxH = Math.round((isWide ? 28 : 22) * fontScale);
+    const chipH = Math.round((isWide ? 24 : 19) * fontScale);
+    const rowStep = Math.round((isWide ? 29 : 23) * fontScale);
+    let leftY = safeTop + Math.round((isWide ? 18 : 14) * fontScale);
     let leftColRight = leftPad;
     let leftColBottom = safeTop;
     const obj = this.getNearestObjective();
@@ -11963,16 +11967,16 @@ class Game {
       const textW = typeof ctx.measureText === 'function' ? ctx.measureText(objTxt).width : objTxt.length * (chipFontPx * 0.62);
       const boxW = Math.min(leftMaxW, textW + Math.round(18 * Math.min(1.4, hs)));
       ctx.fillStyle = 'rgba(4, 10, 22, 0.88)';
-      ctx.fillRect(leftPad, leftY - Math.round(14 * fontScale), boxW, objBoxH);
+      ctx.fillRect(leftPad, leftY - Math.round((isWide ? 18 : 14) * fontScale), boxW, objBoxH);
       ctx.strokeStyle = obj.color || '#00ffff';
       ctx.lineWidth = 1.4;
-      ctx.strokeRect(leftPad, leftY - Math.round(14 * fontScale), boxW, objBoxH);
+      ctx.strokeRect(leftPad, leftY - Math.round((isWide ? 18 : 14) * fontScale), boxW, objBoxH);
       ctx.fillStyle = obj.color || '#00ffff';
       ctx.textAlign = 'left';
       ctx.fillText(objTxt, leftPad + Math.round(8 * Math.min(1.4, hs)), leftY + Math.round(2 * fontScale), Math.max(40, boxW - Math.round(14 * Math.min(1.4, hs))));
       ctx.restore();
       leftColRight = Math.max(leftColRight, leftPad + boxW);
-      leftY += Math.round(25 * fontScale);
+      leftY += Math.round((isWide ? 33 : 26) * fontScale);
       leftColBottom = leftY - 3;
     }
 
@@ -12037,7 +12041,7 @@ class Game {
       const lbl = badges[i].label;
       const cwText = typeof ctx.measureText === 'function' ? ctx.measureText(lbl).width : lbl.length * (chipFontPx * 0.62);
       const cw = Math.min(leftMaxW, cwText + Math.round(16 * Math.min(1.4, hs)));
-      const boxTop = chipY - Math.round(13 * fontScale);
+      const boxTop = chipY - Math.round((isWide ? 17 : 13) * fontScale);
       ctx.fillStyle = 'rgba(4, 10, 22, 0.86)';
       ctx.fillRect(leftPad, boxTop, cw, chipH);
       ctx.strokeStyle = badges[i].color;
@@ -12046,7 +12050,7 @@ class Game {
       ctx.strokeRect(leftPad, boxTop, cw, chipH);
       ctx.globalAlpha = 1;
       ctx.fillStyle = badges[i].color;
-      ctx.fillText(lbl, leftPad + Math.round(7 * Math.min(1.4, hs)), boxTop + chipH - Math.round(5 * fontScale), Math.max(40, cw - Math.round(14 * Math.min(1.4, hs))));
+      ctx.fillText(lbl, leftPad + Math.round(7 * Math.min(1.4, hs)), boxTop + chipH - Math.round((isWide ? 6 : 5) * fontScale), Math.max(40, cw - Math.round(14 * Math.min(1.4, hs))));
       ctx.restore();
       leftColRight = Math.max(leftColRight, leftPad + cw);
       leftColBottom = Math.max(leftColBottom, boxTop + chipH + 4);
@@ -12064,8 +12068,8 @@ class Game {
       const alpha = this.sectorBanner.timer > 0.65 ? 1.0 : Math.max(0, this.sectorBanner.timer / 0.65);
       const isUrgent = (this.sectorBanner.priority || 1) >= 2;
       const bannerH = this.sectorBanner.sub
-        ? Math.round((isUrgent ? 38 : 34) * bScale)
-        : Math.round(24 * bScale);
+        ? Math.round((isWide ? (isUrgent ? 48 : 44) : (isUrgent ? 38 : 34)) * bScale)
+        : Math.round((isWide ? 30 : 24) * bScale);
       const radarLeft = vw - radarSize - Math.round(24 * hs);
       const leftSlotW = radarLeft - leftPad - 10;
       const centerAvailW = radarLeft - leftColRight - 28;
@@ -12076,7 +12080,7 @@ class Game {
       let bannerY;
       let alignLeft = false;
       if (fitsCenterBetween) {
-        pillW = Math.min(360, centerAvailW);
+        pillW = Math.min(500, centerAvailW);
         bannerX = textCenterX - pillW / 2;
         bannerY = safeTop + 6;
       } else if (leftSlotW >= 150) {
@@ -12104,10 +12108,10 @@ class Game {
       ctx.fillRect(bannerX, bannerY, isUrgent ? 4 : 3, bannerH);
 
       ctx.textAlign = alignLeft ? 'left' : 'center';
-      const titlePx = Math.round((vw < 500 ? (isUrgent ? 12 : 11) : (isUrgent ? 14 : 13)) * bScale);
+      const titlePx = Math.round((isWide ? (isUrgent ? 18 : 16) : (vw < 500 ? (isUrgent ? 13 : 12) : (isUrgent ? 14 : 13))) * bScale);
       ctx.font = `bold ${titlePx}px ${uiFont}`;
       const textX = alignLeft ? (bannerX + 10) : (bannerX + pillW / 2);
-      const bannerTitleY = bannerY + Math.round((isUrgent ? 16 : 14.5) * bScale);
+      const bannerTitleY = bannerY + Math.round((isWide ? (isUrgent ? 21 : 19) : (isUrgent ? 16 : 14.5)) * bScale);
       const bannerTextMaxW = Math.max(70, pillW - (alignLeft ? 18 : 20));
       if (typeof ctx.strokeText === 'function') {
         ctx.lineWidth = 2.5;
@@ -12117,10 +12121,10 @@ class Game {
       ctx.fillStyle = bColor;
       ctx.fillText(this.sectorBanner.text, textX, bannerTitleY, bannerTextMaxW);
       if (this.sectorBanner.sub) {
-        const subPx = Math.round(9.5 * bScale);
+        const subPx = Math.round((isWide ? 12.5 : 10.5) * bScale);
         ctx.font = `bold ${subPx}px ${uiFont}`;
         ctx.fillStyle = '#dceeff';
-        ctx.fillText(this.sectorBanner.sub, textX, bannerY + Math.round((isUrgent ? 30 : 27) * bScale), bannerTextMaxW);
+        ctx.fillText(this.sectorBanner.sub, textX, bannerY + Math.round((isWide ? (isUrgent ? 39 : 36) : (isUrgent ? 30 : 27)) * bScale), bannerTextMaxW);
       }
       ctx.restore();
     } else {
@@ -12233,17 +12237,17 @@ class Game {
         const phaseSuffix = nearestBoss.isArchitectBoss
           ? (archRoman[archPhaseNum] || '')
           : (nearestBoss._bossEnraged ? ' • OVERDRIVE' : '');
-        const barW = Math.min(Math.round(380 * bScale), Math.max(220, vw - 44));
-        const barH = Math.round(13 * bScale);
+        const barW = Math.min(Math.round((isWide ? 520 : 380) * bScale), Math.max(220, vw - 44));
+        const barH = Math.round((isWide ? 16 : 13) * bScale);
         const bx = textCenterX - barW / 2;
-        const by = vh - Math.round(48 * bScale);
+        const by = vh - Math.round((isWide ? 56 : 48) * bScale);
         const activeColor = nearestBoss._activePylonCount > 0
           ? '#00ffff'
           : ((nearestBoss.exposedTimer || 0) > 0 ? '#00ffaa' : (nearestBoss._bossEnraged ? '#ff3366' : (nearestBoss.baseColor || '#ff4466')));
 
         ctx.save();
         ctx.textAlign = 'center';
-        ctx.font = `bold ${Math.round(11.5 * bScale)}px ${uiFont}`;
+        ctx.font = `bold ${Math.round((isWide ? 15 : 12.5) * bScale)}px ${uiFont}`;
         const bossHudTitle = `${baseName}${phaseSuffix}  ${hpPct}%`;
         const bossHudTitleY = by - Math.round(7 * bScale);
         if (typeof ctx.strokeText === 'function') {
@@ -12275,20 +12279,20 @@ class Game {
           statusText = 'FLANK REAR WEAKSPOT x1.60 OR BAIT WALL SLAM';
           statusColor = '#ffd700';
         }
-        ctx.font = `bold ${Math.round(10 * bScale)}px ${uiFont}`;
+        ctx.font = `bold ${Math.round((isWide ? 12.5 : 10.5) * bScale)}px ${uiFont}`;
         ctx.fillStyle = statusColor;
-        ctx.fillText(statusText, textCenterX, by + barH + Math.round(14 * bScale), barW);
+        ctx.fillText(statusText, textCenterX, by + barH + Math.round((isWide ? 16 : 14) * bScale), barW);
         ctx.restore();
       }
     }
 
     const bannerBottom = this._lastBannerRect ? (this._lastBannerRect.y + this._lastBannerRect.h) : 0;
-    const tagFontPx = Math.max(10, Math.min(13, Math.round(11 * fontScale)));
+    const tagFontPx = Math.max(10, Math.min(isWide ? 16 : 13, Math.round((isWide ? 14 : 11.5) * fontScale)));
     const hasSignalCutTag = Boolean(
       this.signalCut && (this.signalCut.timer || 0) > 0 && this.signalCut.label && !this.bossPrelude && !this.activeBossEncounter
     );
     const sigTagReserve = hasSignalCutTag ? (16 + tagFontPx + 4) : 28;
-    const bossBarReserve = hasActiveBossBar ? Math.round(74 * Math.min(1.55, hs)) : 28;
+    const bossBarReserve = hasActiveBossBar ? Math.round((isWide ? 84 : 74) * Math.min(1.55, hs)) : 28;
     const bottomReserve = Math.max(bossBarReserve, sigTagReserve);
 
     // Non-blocking Victory-Crest Strip during Boss-Shatter Climax (0 shadowBlur, auto-compacts/skips on tight viewports)
@@ -12497,9 +12501,9 @@ class Game {
       ctx.fillRect(0, vh - 2, vw, 2);
 
       if (sc.label && !this.bossPrelude && !this.activeBossEncounter) {
-        const tagFontPx = Math.max(10, Math.min(13, Math.round(11 * fontScale)));
+        const sigTagFontPx = Math.max(10, Math.min(isWide ? 16 : 13, Math.round((isWide ? 14 : 11.5) * fontScale)));
         ctx.globalAlpha = Math.min(0.92, frac * 1.35);
-        ctx.font = `bold ${tagFontPx}px ${uiFont}`;
+        ctx.font = `bold ${sigTagFontPx}px ${uiFont}`;
         ctx.textAlign = 'center';
         ctx.fillStyle = '#ffffff';
         ctx.fillText(`// ${sc.label}`, textCenterX, Math.max(safeTop + 18, vh - 16), Math.max(80, vw - 40));
@@ -12519,8 +12523,9 @@ class Game {
     }
 
     const { hs, uiFont, textCenterX, safeTop, leftColBottom, radarBottom, bannerBottom, shatterBottom, hasActiveBossBar, signalCutReserve } = layout;
+    const isWideTicker = vw >= 900;
     const topBound = Math.max(safeTop, leftColBottom, radarBottom, bannerBottom, shatterBottom || 0) + 8;
-    const bossBarReserve = hasActiveBossBar ? Math.round(74 * Math.min(1.55, hs)) : 28;
+    const bossBarReserve = hasActiveBossBar ? Math.round((isWideTicker ? 84 : 74) * Math.min(1.55, hs)) : 28;
     const effectiveReserve = (Number.isFinite(signalCutReserve) && signalCutReserve > 0)
       ? Math.max(bossBarReserve, signalCutReserve)
       : bossBarReserve;
@@ -12531,14 +12536,18 @@ class Game {
       return;
     }
 
-    const stdBodyPx = Math.min(13, Math.round(11 * Math.min(1.35, hs)));
+    const stdBodyPx = isWideTicker
+      ? Math.min(16, Math.round(14.5 * Math.min(1.35, hs)))
+      : Math.min(13, Math.round(11 * Math.min(1.35, hs)));
     const stdLineH = stdBodyPx + 4;
     const twoLineMinH = 6 + 18 + stdBodyPx + stdLineH + 4;
     const compact = availH < twoLineMinH;
-    const cardW = Math.max(120, Math.min(vw - 24, vw < 780 ? vw - 24 : 460));
+    const cardW = Math.max(120, Math.min(vw - 24, isWideTicker ? 640 : (vw < 780 ? vw - 24 : 460)));
     const tColor = tr.color || '#00eeff';
     const bodyPx = compact ? 10 : stdBodyPx;
-    const hdrPx = compact ? 9 : Math.min(11, Math.round(9.5 * Math.min(1.35, hs)));
+    const hdrPx = compact
+      ? 9
+      : (isWideTicker ? Math.min(14, Math.round(12 * Math.min(1.35, hs))) : Math.min(11, Math.round(9.5 * Math.min(1.35, hs))));
     const padX = 12;
     const maxTextW = Math.max(80, cardW - padX * 2 - 4);
 
@@ -12969,9 +12978,10 @@ class Game {
     }
 
     // Header & Footer Readouts (scaled by hudScale)
+    const isWideRadar = vw >= 900;
     const rScale = Math.min(1.70, hs);
-    const hdrH = Math.round(14 * rScale);
-    const ftrH = Math.round(13 * rScale);
+    const hdrH = Math.round((isWideRadar ? 18 : 14) * rScale);
+    const ftrH = Math.round((isWideRadar ? 16 : 13) * rScale);
     ctx.globalAlpha = 0.88;
     ctx.fillStyle = 'rgba(2, 6, 16, 0.90)';
     ctx.fillRect(rx, ry - hdrH - 2, size, hdrH);
@@ -12979,7 +12989,7 @@ class Game {
 
     ctx.globalAlpha = 0.98;
     ctx.fillStyle = this.isDescentMode ? descentTheme.primary : (sec ? (sec.color || '#00ffff') : '#00ffff');
-    ctx.font = `bold ${Math.round(9.5 * rScale)}px ${uiFont}`;
+    ctx.font = `bold ${Math.round((isWideRadar ? 12 : 10.5) * rScale)}px ${uiFont}`;
     ctx.textAlign = 'center';
     const headerLabel = this.isDescentMode
       ? `CRUCIBLE DEPTH ${this.descentDepth || 1}`
@@ -12987,8 +12997,8 @@ class Game {
     ctx.fillText(headerLabel, cx, ry - Math.round(5 * rScale), size - 6);
 
     ctx.fillStyle = 'rgba(200, 235, 255, 0.94)';
-    ctx.font = `bold ${Math.round(8.5 * rScale)}px ${uiFont}`;
-    ctx.fillText('TAP: ZOOM MAP', cx, ry + size + Math.round(11 * rScale), size - 6);
+    ctx.font = `bold ${Math.round((isWideRadar ? 11 : 9.5) * rScale)}px ${uiFont}`;
+    ctx.fillText('TAP: ZOOM MAP', cx, ry + size + Math.round((isWideRadar ? 13 : 11) * rScale), size - 6);
     ctx.restore();
   }
 

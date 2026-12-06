@@ -1,12 +1,12 @@
 {
     "app":  "NeonCore (Void Core)",
     "channel":  "LIVE WEB • TÄGLICHE UPDATES",
-    "updatedAtIso":  "2026-12-06T13:02:46+01:00",
+    "updatedAtIso":  "2026-12-06T13:12:02+01:00",
     "updatedDate":  "06.12.2026",
-    "updatedTime":  "13:02",
-    "branch":  "nightly/2026-12-06-r9",
-    "commit":  "a5a23db",
-    "headline":  "Nightly 9/10 (achievements_progression): Run-end feat context parity \u0026 resilient streak \u003e=35 evaluation",
+    "updatedTime":  "13:12",
+    "branch":  "nightly/2026-12-06-r10",
+    "commit":  "1bfc873",
+    "headline":  "Nightly 10/10 (social_sharing): Deterministic computeRunScore, share score telemetry, NC2 hardening \u0026 full QA gate",
     "adsenseClient":  "ca-pub-3667259962655426",
     "adBreakTestMode":  false
 }

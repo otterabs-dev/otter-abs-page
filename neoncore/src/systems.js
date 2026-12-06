@@ -4460,11 +4460,17 @@ const NeonSystems = (() => {
 
     /** Validates and decodes an NC2 build code purely client-side. */
     function decodeBuildCode(rawCode) {
-      const clean = typeof rawCode === 'string' ? rawCode.trim().toUpperCase() : '';
+      if (typeof rawCode !== 'string') return { valid: false, reason: 'empty' };
+      if (rawCode.length > 128) return { valid: false, reason: 'length' };
+      if (/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/.test(rawCode)) return { valid: false, reason: 'control_chars' };
+      const clean = rawCode.trim().toUpperCase();
       if (!clean) return { valid: false, reason: 'empty' };
       const parts = clean.split('-');
-      if (parts.length !== 8 || parts[0] !== 'NC2') {
+      if (parts.length !== 8) {
         return { valid: false, reason: 'format' };
+      }
+      if (parts[0] !== 'NC2') {
+        return { valid: false, reason: 'version' };
       }
 
       const modeSeedMatch = /^([ODC])([A-Z0-9]{1,16})$/.exec(parts[1]);
@@ -4816,11 +4822,66 @@ const NeonSystems = (() => {
       };
     }
 
+    function _safeFiniteNonNeg(val) {
+      const n = Number(val);
+      return Number.isFinite(n) ? Math.max(0, Math.floor(n)) : 0;
+    }
+
+    /** Computes a deterministic non-negative integer RunScore for ranking and sharing. */
+    function computeRunScore(snapshot) {
+      const s = (snapshot && typeof snapshot === 'object' && !Array.isArray(snapshot)) ? snapshot : {};
+      const mode = MODES.includes(s.mode) ? s.mode : 'overworld';
+      const outcome = typeof s.outcome === 'string' ? s.outcome : '';
+      const phase = _clampInt(s.phase, 1, 4, 1);
+      const singularityLevel = _clampInt(s.singularityLevel, 1, 5, 1);
+      const descentDepth = _clampInt(s.descentDepth, 1, 9999, 1);
+      const runTime = _safeFiniteNonNeg(s.runTime);
+      const enemiesKilled = _safeFiniteNonNeg(s.enemiesKilled);
+      const bossesDefeated = Math.min(999, _safeFiniteNonNeg(s.bossesDefeated));
+      const bestKillStreak = _safeFiniteNonNeg(s.bestKillStreak);
+      const dps = _safeFiniteNonNeg(s.dps);
+      const ehp = _safeFiniteNonNeg(s.ehp);
+      const gearPower = _safeFiniteNonNeg(s.gearPower);
+      const keystonesCount = Array.isArray(s.activeKeystoneIds) ? Math.min(KEYSTONE_ORDER.length, s.activeKeystoneIds.length) : 0;
+      const harmonicsCount = Array.isArray(s.harmonicSequenceIds) ? Math.min(HARMONIC_SEQUENCE_ORDER.length, s.harmonicSequenceIds.length) : 0;
+      const relicsCount = Array.isArray(s.relicIds) ? Math.min(RELIC_ORDER.length, s.relicIds.length) : 0;
+      const hasFracture = Boolean(typeof s.fractureKeyId === 'string' && FRACTURE_KEY_DEFS[s.fractureKeyId]);
+      const outcomeBonus = outcome === 'ARCHITECT CLEARED' ? 2500 : (outcome === 'SAFE EXTRACTION' ? 1200 : 0);
+
+      const raw = (
+        runTime * 10
+        + enemiesKilled * 4
+        + bossesDefeated * 350
+        + bestKillStreak * 25
+        + Math.round(dps * 0.6)
+        + Math.round(ehp * 0.25)
+        + gearPower * 3
+        + phase * 400
+        + (singularityLevel - 1) * 350
+        + (mode === 'descent' ? descentDepth * 320 : 0)
+        + outcomeBonus
+        + keystonesCount * 300
+        + harmonicsCount * 250
+        + relicsCount * 200
+        + (hasFracture ? 450 : 0)
+      );
+      return Number.isFinite(raw) ? Math.max(0, Math.floor(raw)) : 0;
+    }
+
+    function _resolveScore(obj) {
+      if (obj && typeof obj === 'object') {
+        const raw = Number(obj.score);
+        if (Number.isFinite(raw) && raw >= 0) return Math.floor(raw);
+        return computeRunScore(obj);
+      }
+      return 0;
+    }
+
     function _isBetterRecord(cand, prev) {
       if (!cand || typeof cand !== 'object') return false;
       if (!prev || typeof prev !== 'object') return true;
-      const cScore = Math.max(0, Math.floor(Number(cand.score) || 0));
-      const pScore = Math.max(0, Math.floor(Number(prev.score) || 0));
+      const cScore = _resolveScore(cand);
+      const pScore = _resolveScore(prev);
       if (cScore !== pScore) return cScore > pScore;
       const cPhase = _clampInt(cand.phase, 1, 4, 1);
       const pPhase = _clampInt(prev.phase, 1, 4, 1);
@@ -4841,13 +4902,13 @@ const NeonSystems = (() => {
         ? mState.bestDailySummary
         : null;
 
-      const score = Math.max(0, Math.floor(Number(s.score) || 0));
-      const pbDelta = prevBest ? (score - Math.max(0, Math.floor(Number(prevBest.score) || 0))) : null;
+      const score = _resolveScore(s);
+      const pbDelta = prevBest ? (score - _resolveScore(prevBest)) : null;
       const isNewBest = _isBetterRecord(s, prevBest);
 
       const isDaily = s.mode === 'daily';
       const dailyDelta = (isDaily && prevDaily)
-        ? (score - Math.max(0, Math.floor(Number(prevDaily.score) || 0)))
+        ? (score - _resolveScore(prevDaily))
         : null;
       const isNewDailyBest = isDaily ? _isBetterRecord(s, prevDaily) : false;
 
@@ -4908,18 +4969,18 @@ const NeonSystems = (() => {
       const singularityLevel = _clampInt(o.singularityLevel ?? (phaseCfg && phaseCfg.singularityLevel) ?? (metaState && metaState.singularityLevel), 1, 5, 1);
       const descentDepth = _clampInt(o.descentDepth ?? (g && g.descentDepth), 1, 9999, 1);
       const playerLevel = _clampInt(o.playerLevel ?? (g && g.player && g.player.level), 1, 999, 1);
-      const runTime = Math.max(0, Math.floor(Number(o.runTime ?? (g && g.runTime) ?? 0) || 0));
-      const enemiesKilled = Math.max(0, Math.floor(Number(o.enemiesKilled ?? (g && g.enemiesKilled) ?? 0) || 0));
-      const bossesDefeated = Math.min(999, Math.max(0, Math.floor(Number(o.bossesDefeated ?? (g && g._runBossesDefeated) ?? 0) || 0)));
-      const bestKillStreak = Math.max(0, Math.floor(Number(o.bestKillStreak ?? (g && g.bestKillStreak) ?? 0) || 0));
-      const extractionStreak = Math.max(0, Math.floor(Number(o.extractionStreak ?? (metaState && metaState.extractionStreak) ?? 0) || 0));
-      const gearPower = Math.max(0, Math.round(Number(o.gearPower ?? (m ? getEquippedGearPower(m) : 0)) || 0));
+      const runTime = _safeFiniteNonNeg(o.runTime ?? (g && g.runTime) ?? 0);
+      const enemiesKilled = _safeFiniteNonNeg(o.enemiesKilled ?? (g && g.enemiesKilled) ?? 0);
+      const bossesDefeated = Math.min(999, _safeFiniteNonNeg(o.bossesDefeated ?? (g && g._runBossesDefeated) ?? 0));
+      const bestKillStreak = _safeFiniteNonNeg(o.bestKillStreak ?? (g && g.bestKillStreak) ?? 0);
+      const extractionStreak = _safeFiniteNonNeg(o.extractionStreak ?? (metaState && metaState.extractionStreak) ?? 0);
+      const gearPower = _safeFiniteNonNeg(o.gearPower ?? (m ? getEquippedGearPower(m) : 0));
 
       const stats = o.stats || (g && g.statManager && typeof g.statManager.getCurrentStats === 'function' ? g.statManager.getCurrentStats() : null);
       const metrics = _computeDpsAndEhp(stats);
-      const dps = stats ? Math.max(0, Math.round(metrics.dps || 0)) : Math.max(0, Math.round(Number(o.dps) || 0));
-      const ehp = stats ? Math.max(0, Math.round(metrics.ehp || 0)) : Math.max(0, Math.round(Number(o.ehp) || 0));
-      const shield = stats ? Math.max(0, Math.round(metrics.shield || 0)) : Math.max(0, Math.round(Number(o.shield) || 0));
+      const dps = stats ? _safeFiniteNonNeg(Math.round(metrics.dps || 0)) : _safeFiniteNonNeg(Math.round(Number(o.dps) || 0));
+      const ehp = stats ? _safeFiniteNonNeg(Math.round(metrics.ehp || 0)) : _safeFiniteNonNeg(Math.round(Number(o.ehp) || 0));
+      const shield = stats ? _safeFiniteNonNeg(Math.round(metrics.shield || 0)) : _safeFiniteNonNeg(Math.round(Number(o.shield) || 0));
 
       const featSnap = m ? getAchievementProgressSnapshot(m) : null;
       const featsUnlocked = _clampInt(o.featsUnlocked ?? (featSnap && featSnap.unlockedCount), 0, ACHIEVEMENT_CATALOG.length, 0);
@@ -4994,24 +5055,26 @@ const NeonSystems = (() => {
 
       const topPerks = _extractTopPerks(g, o);
       const arch = deriveBuildArchetype(stats, metaState, activeKeystoneIds, harmonicSequenceIds, relicIds);
+      const dominantElement = ELEMENT_COLORS[arch && arch.dominantElement] ? arch.dominantElement : 'void';
 
-      const outcomeBonus = outcome === 'ARCHITECT CLEARED' ? 2500 : (outcome === 'SAFE EXTRACTION' ? 1200 : 0);
-      const score = Math.max(0, Math.floor(
-        runTime * 10
-        + enemiesKilled * 4
-        + bestKillStreak * 25
-        + Math.round(dps * 0.6)
-        + Math.round(ehp * 0.25)
-        + gearPower * 3
-        + phase * 400
-        + (singularityLevel - 1) * 350
-        + (mode === 'descent' ? descentDepth * 320 : 0)
-        + outcomeBonus
-        + activeKeystoneIds.length * 300
-        + harmonicSequenceIds.length * 250
-        + relicIds.length * 200
-        + (fractureKeyId ? 450 : 0)
-      ));
+      const score = computeRunScore({
+        mode,
+        outcome,
+        phase,
+        singularityLevel,
+        descentDepth,
+        runTime,
+        enemiesKilled,
+        bossesDefeated,
+        bestKillStreak,
+        dps,
+        ehp,
+        gearPower,
+        activeKeystoneIds,
+        harmonicSequenceIds,
+        relicIds,
+        fractureKeyId
+      });
 
       const snapshot = {
         version: 'NC2',
@@ -5041,7 +5104,7 @@ const NeonSystems = (() => {
         fractureKeyId,
         fractureKeyName,
         topPerks,
-        dominantElement: arch.dominantElement,
+        dominantElement,
         archetypeTitle: arch.archetypeTitle,
         archetypeColor: arch.archetypeColor,
         pbDelta: null,
@@ -5162,11 +5225,12 @@ const NeonSystems = (() => {
       const runTime = Math.max(0, Math.floor(Number(s.runTime) || 0));
       const mm = String(Math.floor(runTime / 60)).padStart(2, '0');
       const ss = String(runTime % 60).padStart(2, '0');
-      const dps = Math.max(0, Math.round(Number(s.dps) || 0));
-      const ehp = Math.max(0, Math.round(Number(s.ehp) || 0));
-      const kills = Math.max(0, Math.floor(Number(s.enemiesKilled) || 0));
-      const bosses = Math.min(999, Math.max(0, Math.floor(Number(s.bossesDefeated) || 0)));
-      const streak = Math.max(0, Math.floor(Number(s.bestKillStreak) || 0));
+      const dps = _safeFiniteNonNeg(s.dps);
+      const ehp = _safeFiniteNonNeg(s.ehp);
+      const score = _resolveScore(s);
+      const kills = _safeFiniteNonNeg(s.enemiesKilled);
+      const bosses = Math.min(999, _safeFiniteNonNeg(s.bossesDefeated));
+      const streak = _safeFiniteNonNeg(s.bestKillStreak);
       const buildCode = (typeof s.buildCode === 'string' && decodeBuildCode(s.buildCode).valid)
         ? s.buildCode
         : encodeBuildCode(s);
@@ -5176,7 +5240,7 @@ const NeonSystems = (() => {
       const buildLine = pillars.length > 0 ? pillars.join(' • ') : 'BASELINE CHASSIS';
 
       const line1 = `[NEONCORE] ${outcome} // ${modeLabel} P${phase}·S${sing}${s.mode === 'descent' ? ` D${depth}` : ''} // SEED ${seed}${rivalBadge ? ` ${rivalBadge}` : ''}`;
-      const line2 = `DPS ${dps} | EHP ${ehp} | TIME ${mm}:${ss} | KILLS ${kills} (${streak}x) | BOSSES ${bosses}`;
+      const line2 = `SCORE ${score} | DPS ${dps} | EHP ${ehp} | TIME ${mm}:${ss} | KILLS ${kills} (${streak}x) | BOSSES ${bosses}`;
       const line3 = `[BUILD ${arch.archetypeTitle}] ${buildLine}`;
       const line4 = `SIGNAL: ${buildCode}`;
       return `${line1}\n${line2}\n${line3}\n${line4}`;
@@ -5307,7 +5371,7 @@ const NeonSystems = (() => {
       const bosses = Math.min(999, Math.max(0, Math.floor(Number(s.bossesDefeated) || 0)));
       const featsUnlocked = Math.max(0, Math.floor(Number(s.featsUnlocked) || 0));
       const featsTotal = Math.max(1, Math.floor(Number(s.featsTotal) || ACHIEVEMENT_CATALOG.length));
-      const score = Math.max(0, Math.floor(Number(s.score) || 0));
+      const score = _resolveScore(s);
 
       ctx.textAlign = 'left';
       ctx.fillStyle = accent;
@@ -5453,6 +5517,7 @@ const NeonSystems = (() => {
       collectBuildPillars,
       formatRivalBadge,
       captureRunSnapshot,
+      computeRunScore,
       encodeBuildCode,
       decodeBuildCode,
       formatShareText,

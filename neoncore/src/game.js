@@ -13357,7 +13357,8 @@ class Game {
           ctx.stroke();
           ctx.fillRect(ex - 2.5, ey - 2.5, 5, 5);
           if (inRect(ex, ey)) {
-            ctx.font = 'bold 9px monospace';
+            const isWideMap = (this.canvas ? this.canvas.width : 800) >= 900;
+            ctx.font = `bold ${isWideMap ? 12 : 10}px system-ui, -apple-system, sans-serif`;
             ctx.fillStyle = '#ff3366';
             ctx.fillText('WARDEN', ex, ey - 8 * iconScale);
           }
@@ -13427,9 +13428,13 @@ class Game {
     ctx.fillStyle = 'rgba(2, 5, 13, 0.94)';
     ctx.fillRect(0, 0, vw, vh);
 
+    const isWide = vw >= 900;
+    const mapUiFont = 'system-ui, -apple-system, sans-serif';
+
     // Header + Top-Left Logs Toggle + Top-Right Close Button
-    const logsBtn = { id: 'toggleLogs', x: mx, y: 14, w: vw < 420 ? 78 : 86, h: 32 };
-    const closeBtn = { id: 'close', x: vw - 92, y: 14, w: 80, h: 32 };
+    const logsBtn = { id: 'toggleLogs', x: mx, y: 14, w: isWide ? 112 : (vw < 420 ? 78 : 86), h: 32 };
+    const closeW = isWide ? 104 : 80;
+    const closeBtn = { id: 'close', x: vw - closeW - 12, y: 14, w: closeW, h: 32 };
     const headerLeft = logsBtn.x + logsBtn.w + 8;
     const headerRight = closeBtn.x - 8;
     const headerMaxW = Math.max(100, headerRight - headerLeft);
@@ -13444,11 +13449,11 @@ class Game {
     ctx.strokeRect(logsBtn.x, logsBtn.y, logsBtn.w, logsBtn.h);
     ctx.textAlign = 'center';
     ctx.fillStyle = this.mapLogsOpen ? '#ffffff' : headerCol;
-    ctx.font = `bold ${vw < 420 ? 10 : 11}px monospace`;
-    ctx.fillText(`LOGS ${logsUnlocked}/${logsTotal}`, logsBtn.x + logsBtn.w * 0.5, logsBtn.y + 20, logsBtn.w - 6);
+    ctx.font = `bold ${isWide ? 13 : (vw < 420 ? 10 : 11)}px ${mapUiFont}`;
+    ctx.fillText(`LOGS ${logsUnlocked}/${logsTotal}`, logsBtn.x + logsBtn.w * 0.5, logsBtn.y + 21, logsBtn.w - 6);
 
     ctx.textAlign = 'center';
-    ctx.font = `bold ${vw < 480 ? 14 : 17}px monospace`;
+    ctx.font = `bold ${isWide ? 20 : (vw < 480 ? 14 : 17)}px ${mapUiFont}`;
     const mapHeaderTitle = this.isDescentMode
       ? `SINGULARITY CRUCIBLE // ${this.mapZoom.toFixed(1)}x`
       : `TACTICAL MAP // ${this.mapZoom.toFixed(1)}x`;
@@ -13460,7 +13465,7 @@ class Game {
     ctx.fillStyle = headerCol;
     ctx.fillText(mapHeaderTitle, titleX, 24, headerMaxW);
 
-    ctx.font = `${vw < 480 ? 9 : 11}px monospace`;
+    ctx.font = `bold ${isWide ? 13 : (vw < 480 ? 10 : 11.5)}px ${mapUiFont}`;
     ctx.fillStyle = '#d0eeff';
     if (this.isDescentMode) {
       const liveEnemies = this.enemies ? this.enemies.filter(e => !e.markedForDeletion && e.hp > 0).length : 0;
@@ -13487,8 +13492,8 @@ class Game {
       ? sigTelemetry.formatTelemetryBadge(sigCompact)
       : (sigCompact ? 'SIG 60Hz [RES]' : 'SIG 60Hz [RESONANT]');
     const sigColor = sigTelemetry ? sigTelemetry.getFidelityColor() : '#00ffaa';
-    let pillFontPx = sigCompact ? 9 : 10;
-    ctx.font = `bold ${pillFontPx}px monospace`;
+    let pillFontPx = isWide ? 11 : (sigCompact ? 9 : 10);
+    ctx.font = `bold ${pillFontPx}px ${mapUiFont}`;
     let measuredSigW = typeof ctx.measureText === 'function'
       ? ctx.measureText(sigText).width
       : (sigText.length * pillFontPx * 0.72);
@@ -13530,8 +13535,8 @@ class Game {
     ctx.fillRect(closeBtn.x, closeBtn.y, closeBtn.w, closeBtn.h);
     ctx.strokeRect(closeBtn.x, closeBtn.y, closeBtn.w, closeBtn.h);
     ctx.fillStyle = '#ffffff';
-    ctx.font = 'bold 11px monospace';
-    ctx.fillText('✕ CLOSE', closeBtn.x + closeBtn.w * 0.5, closeBtn.y + 20);
+    ctx.font = `bold ${isWide ? 13 : 11}px ${mapUiFont}`;
+    ctx.fillText('✕ CLOSE', closeBtn.x + closeBtn.w * 0.5, closeBtn.y + 21);
 
     // Map Frame
     ctx.fillStyle = this.isDescentMode ? 'rgba(8, 3, 18, 0.98)' : 'rgba(5, 10, 22, 0.98)';
@@ -13615,12 +13620,12 @@ class Game {
       if (inRect(lx, ly)) {
         const affInfo = this.getBiomeAffinityText(def.id);
         ctx.fillStyle = def.color;
-        ctx.font = `bold ${Math.min(13, Math.round(9 * iconScale))}px system-ui, -apple-system, sans-serif`;
+        ctx.font = `bold ${Math.min(isWide ? 15 : 13, Math.round((isWide ? 11.5 : 9.5) * iconScale))}px ${mapUiFont}`;
         ctx.fillText(`${def.id.toUpperCase()} (${def.levelLabel || ''})`, lx, ly + 3);
         if (affInfo) {
-          ctx.font = `bold ${Math.min(11, Math.round(7.5 * iconScale))}px system-ui, -apple-system, sans-serif`;
+          ctx.font = `bold ${Math.min(isWide ? 12.5 : 11, Math.round((isWide ? 9.5 : 7.8) * iconScale))}px ${mapUiFont}`;
           ctx.fillStyle = '#d4f3ff';
-          ctx.fillText(`W:${affInfo.weak} R:${affInfo.resist}`, lx, ly + 15);
+          ctx.fillText(`W:${affInfo.weak} R:${affInfo.resist}`, lx, ly + (isWide ? 17 : 15));
         }
       }
     }
@@ -13739,7 +13744,7 @@ class Game {
       ctx.fillRect(sx - hs, sy - hs, hs * 2, hs * 2);
       recordPoi(`SHRINE (${(s.kind || 'BLESSING').toUpperCase()})`, 'Hold to Activate', sx, sy, s.x, s.y, s.color);
       if (this.mapZoom >= 4.2 && inRect(sx, sy)) {
-        ctx.font = '8px monospace';
+        ctx.font = `bold ${isWide ? 12 : 10}px ${mapUiFont}`;
         ctx.fillStyle = s.color;
         ctx.fillText((s.kind || 'SHRINE').toUpperCase(), sx, sy - hs - 4);
       }
@@ -13765,7 +13770,7 @@ class Game {
         else ctx.stroke();
         recordPoi(`${b.element.toUpperCase()} DEEP BEACON`, unlocked ? 'Unlocked Warp Node' : 'Hold to Unlock', bx, by, b.x, b.y, b.color);
         if (this.mapZoom >= 2.4 && inRect(bx, by)) {
-          ctx.font = 'bold 9px monospace';
+          ctx.font = `bold ${isWide ? 12 : 10}px ${mapUiFont}`;
           ctx.fillStyle = b.color;
           ctx.fillText(`DEEP ${b.element.toUpperCase()}`, bx, by - r - 4);
         }
@@ -13786,7 +13791,7 @@ class Game {
       if (cleared) ctx.strokeRect(ix - hs, iy - hs, hs * 2, hs * 2);
       recordPoi(`${m.element.toUpperCase()} CITADEL`, cleared ? 'Conquered • Warp Ready' : 'Citadel Guardian Boss', ix, iy, m.x, m.y, m.color, cleared ? 'citadel_first_clear' : `biome_${m.element}`);
       if (this.mapZoom >= 2.2 && inRect(ix, iy)) {
-        ctx.font = 'bold 9px monospace';
+        ctx.font = `bold ${isWide ? 12 : 10}px ${mapUiFont}`;
         ctx.fillStyle = '#ffffff';
         ctx.fillText(`${m.element.toUpperCase()} CITADEL`, ix, iy - hs - 4);
       }
@@ -13908,7 +13913,7 @@ class Game {
         ctx.stroke();
         recordPoi(`FORGE: ${(fg.slotKey || 'SLOT').toUpperCase()}`, unlocked ? 'Slot Unlocked' : 'Unlock Extra Module Slot', sx, sy, fg.x, fg.y, col);
         if (this.mapZoom >= 2.4 && inRect(sx, sy)) {
-          ctx.font = 'bold 9px monospace';
+          ctx.font = `bold ${isWide ? 12 : 10}px ${mapUiFont}`;
           ctx.fillStyle = col;
           ctx.fillText(`FORGE`, sx, sy - 3.6 * iconScale - 4);
         }
@@ -13931,7 +13936,7 @@ class Game {
         ctx.fill();
         recordPoi(`MYTHIC: ${mv.name || 'RELIC VAULT'}`, mv.collectedThisRun ? 'Collected' : 'Guarded Relic Vault', pxM, pyM, mv.x, mv.y, col, 'encounter_mythic_vault');
         if (this.mapZoom >= 2.4 && inRect(pxM, pyM)) {
-          ctx.font = 'bold 9px monospace';
+          ctx.font = `bold ${isWide ? 12 : 10}px ${mapUiFont}`;
           ctx.fillStyle = col;
           ctx.fillText((mv.name || 'MYTHIC').toUpperCase(), pxM, pyM - r - 4);
         }
@@ -13948,7 +13953,7 @@ class Game {
         ctx.fill();
         recordPoi('CRYSTAL GEODE', '+Crystals, Matter & Module', sx, sy, cg.x, cg.y, '#ffd700');
         if (this.mapZoom >= 4.2 && inRect(sx, sy)) {
-          ctx.font = '8px monospace';
+          ctx.font = `bold ${isWide ? 11.5 : 9.5}px ${mapUiFont}`;
           ctx.fillStyle = '#ffd700';
           ctx.fillText('GEODE', sx, sy - 2.5 * iconScale - 4);
         }
@@ -13979,7 +13984,7 @@ class Game {
       ctx.stroke();
       recordPoi(p.name || 'SANCTUM RETURN PORTAL', 'Warp Back to Void Sanctum (+20% Safe Bonus)', sx, sy, p.x, p.y, '#00ffff');
       if (this.mapZoom >= 2.2 && inRect(sx, sy)) {
-        ctx.font = 'bold 8px monospace';
+        ctx.font = `bold ${isWide ? 11.5 : 9.5}px ${mapUiFont}`;
         ctx.fillStyle = '#00ffff';
         ctx.fillText('PORTAL', sx, sy - 4.2 * iconScale - 3);
       }
@@ -13999,7 +14004,7 @@ class Game {
           ctx.arc(ex, ey, 6.5, 0, Math.PI * 2);
           ctx.stroke();
           ctx.fillRect(ex - 2.5, ey - 2.5, 5, 5);
-          ctx.font = 'bold 9px monospace';
+          ctx.font = `bold ${isWide ? 12 : 10}px ${mapUiFont}`;
           ctx.fillStyle = '#ff3366';
           ctx.fillText('BOSS', ex, ey - 9);
         } else if (en.isElite) {
@@ -14056,16 +14061,16 @@ class Game {
       const ex = Math.max(mx + 14, Math.min(mx + mapW - 62, cx + Math.cos(pAng) * (mapW * 0.45)));
       const ey = Math.max(my + 16, Math.min(my + mapH - 36, cy + Math.sin(pAng) * (mapH * 0.45)));
       ctx.fillStyle = '#00ffff';
-      ctx.font = 'bold 9px monospace';
+      ctx.font = `bold ${isWide ? 12 : 10}px ${mapUiFont}`;
       ctx.fillText('▶ YOU', ex, ey);
     }
 
     ctx.restore(); // end clip
 
     // On-Map Floating Zoom & Preset Rail (right side inside map frame)
-    const btnW = vw < 480 ? 50 : 54;
-    const btnH = 30;
-    const gap = 5;
+    const btnW = isWide ? 72 : (vw < 480 ? 50 : 54);
+    const btnH = isWide ? 36 : 30;
+    const gap = isWide ? 6 : 5;
     const rxBtn = mx + mapW - btnW - 8;
     let ryBtn = my + 8;
     const curRadarRange = (this.isDescentMode ? [1150, 1550, 2100] : (this.miniRadarRanges || [3200, 5800, 10500]))[this.miniRadarZoomIdx ?? 1] || 5800;
@@ -14079,7 +14084,7 @@ class Game {
       { id: 'cycleRadar', label: `R:${(curRadarRange / 1000).toFixed(1)}k`, color: '#ff88ff' }
     ];
     for (const item of railItems) {
-      if (ryBtn + btnH > my + mapH - 30) break;
+      if (ryBtn + btnH > my + mapH - (isWide ? 34 : 30)) break;
       if (!item.readonly) {
         this._pauseMapButtons.push({ id: item.id, x: rxBtn, y: ryBtn, w: btnW, h: btnH });
       }
@@ -14089,9 +14094,10 @@ class Game {
       ctx.fillRect(rxBtn, ryBtn, btnW, btnH);
       ctx.strokeRect(rxBtn, ryBtn, btnW, btnH);
       ctx.fillStyle = item.color;
-      ctx.font = `bold ${item.label.length > 5 ? 9 : 11}px monospace`;
+      const railFontPx = isWide ? (item.label.length > 5 ? 11.5 : 14) : (item.label.length > 5 ? 9.5 : 11.5);
+      ctx.font = `bold ${railFontPx}px ${mapUiFont}`;
       ctx.textAlign = 'center';
-      ctx.fillText(item.label, rxBtn + btnW * 0.5, ryBtn + btnH * 0.5 + 4);
+      ctx.fillText(item.label, rxBtn + btnW * 0.5, ryBtn + btnH * 0.5 + (isWide ? 5 : 4));
       ryBtn += btnH + gap;
     }
 
@@ -14112,11 +14118,11 @@ class Game {
         const isDec = typeof Meta !== 'undefined' && typeof Meta.isTransmissionUnlocked === 'function' && Meta.isTransmissionUnlocked(sp.transmissionId);
         statusPart = isDec ? 'DECODED' : 'ENCRYPTED';
       }
-      ctx.font = 'bold 10px monospace';
+      ctx.font = `bold ${isWide ? 13 : 10.5}px ${mapUiFont}`;
       ctx.fillStyle = sp.color || '#00ffff';
       ctx.fillText(`${sp.title} • ${statusPart} • ${dist}m`, cx, my + mapH - 10, Math.max(140, mapW - 16));
     } else {
-      ctx.font = `${vw < 480 ? 9 : 10}px monospace`;
+      ctx.font = `bold ${isWide ? 12.5 : (vw < 480 ? 9.5 : 10.5)}px ${mapUiFont}`;
       ctx.fillStyle = '#aaddff';
       ctx.fillText('PINCH / WHEEL / +− ZOOM • DRAG PAN • TAP POI INFO • [C] ME', cx, my + mapH - 10, Math.max(140, mapW - 16));
     }
@@ -14138,17 +14144,25 @@ class Game {
       return;
     }
 
+    const isWideCard = mapW >= 840 && mapH >= 320;
     const cardX = mx + 10;
     const cardY = my + 10;
-    const cardW = Math.max(180, mapW - btnW - 28);
-    const cardH = Math.max(110, Math.min(248, mapH - 42));
+    const cardW = isWideCard
+      ? Math.min(580, Math.max(260, mapW - btnW - 28))
+      : Math.max(180, mapW - btnW - 28);
+    const cardH = isWideCard
+      ? Math.max(160, Math.min(320, mapH - 46))
+      : Math.max(110, Math.min(248, mapH - 42));
     this._pauseMapLoreRect = { x: cardX, y: cardY, w: cardW, h: cardH };
 
-    const padX = 12;
+    const padX = isWideCard ? 14 : 12;
     const maxTextW = Math.max(120, cardW - padX * 2);
-    const counterReserve = cardMode === 'card' ? 44 : 40;
-    const toggleW = Math.min(84, Math.max(62, Math.floor(cardW * (cardMode === 'card' ? 0.29 : 0.30))));
-    const toggleH = 18;
+    const srcW = isWideCard ? 54 : 40;
+    const counterReserve = cardMode === 'card' ? (srcW + 10) : (isWideCard ? 52 : 40);
+    const toggleW = isWideCard
+      ? 108
+      : Math.min(84, Math.max(62, Math.floor(cardW * (cardMode === 'card' ? 0.29 : 0.30))));
+    const toggleH = isWideCard ? 24 : 18;
     const toggleY = cardY + 6;
     const toggleX = Math.max(Math.round(cardX + cardW * 0.48), cardX + cardW - padX - counterReserve - toggleW);
     const speakerMaxW = Math.max(60, toggleX - 6 - (cardX + padX));
@@ -14280,10 +14294,11 @@ class Game {
     ctx.fillStyle = cardCol;
     ctx.fillRect(cardX, cardY, 4, cardH);
 
+    const cardFont = 'system-ui, -apple-system, sans-serif';
     ctx.textAlign = 'left';
-    ctx.font = 'bold 10px monospace';
+    ctx.font = `bold ${isWideCard ? 12.5 : 10}px ${cardFont}`;
     ctx.fillStyle = cardCol;
-    ctx.fillText(speakerLine, cardX + padX, cardY + 20, speakerMaxW);
+    ctx.fillText(speakerLine, cardX + padX, cardY + (isWideCard ? 23 : 20), speakerMaxW);
 
     const toggleLabel = cardMode === 'card'
       ? `LOGS ${loreUnlockedCount}/${lorePool.length}`
@@ -14297,13 +14312,12 @@ class Game {
     ctx.fillRect(toggleX, toggleY, toggleW, toggleH);
     ctx.strokeRect(toggleX, toggleY, toggleW, toggleH);
     ctx.textAlign = 'center';
-    ctx.font = 'bold 9px monospace';
+    ctx.font = `bold ${isWideCard ? 11 : 9}px ${cardFont}`;
     ctx.fillStyle = '#ffffff';
-    ctx.fillText(toggleLabel, toggleX + toggleW * 0.5, toggleY + 12, toggleW - 6);
+    ctx.fillText(toggleLabel, toggleX + toggleW * 0.5, toggleY + (isWideCard ? 16 : 12), toggleW - 6);
 
     if (cardMode === 'card') {
-      const srcW = 40;
-      const srcH = 18;
+      const srcH = toggleH;
       const srcX = cardX + cardW - padX - srcW;
       const srcY = toggleY;
       const srcLabel = activeCardSource.toUpperCase();
@@ -14315,26 +14329,28 @@ class Game {
       ctx.fillRect(srcX, srcY, srcW, srcH);
       ctx.strokeRect(srcX, srcY, srcW, srcH);
       ctx.textAlign = 'center';
-      ctx.font = 'bold 9px monospace';
+      ctx.font = `bold ${isWideCard ? 11 : 9}px ${cardFont}`;
       ctx.fillStyle = '#ffffff';
-      ctx.fillText(srcLabel, srcX + srcW * 0.5, srcY + 12, srcW - 4);
+      ctx.fillText(srcLabel, srcX + srcW * 0.5, srcY + (isWideCard ? 16 : 12), srcW - 4);
     } else {
       ctx.textAlign = 'right';
-      ctx.font = 'bold 10px monospace';
+      ctx.font = `bold ${isWideCard ? 12 : 10}px ${cardFont}`;
       ctx.fillStyle = '#aaddff';
-      ctx.fillText(`${idx + 1}/${pool.length}`, cardX + cardW - padX, cardY + 20, 38);
+      ctx.fillText(`${idx + 1}/${pool.length}`, cardX + cardW - padX, cardY + (isWideCard ? 23 : 20), isWideCard ? 48 : 38);
     }
 
     ctx.textAlign = 'left';
-    ctx.font = 'bold 13px monospace';
+    ctx.font = `bold ${isWideCard ? 17 : 13}px ${cardFont}`;
     ctx.fillStyle = '#ffffff';
-    ctx.fillText(titleLine, cardX + padX, cardY + 40, maxTextW);
+    ctx.fillText(titleLine, cardX + padX, cardY + (isWideCard ? 46 : 40), maxTextW);
 
     const toastActive = Boolean(cardMode === 'card' && this._cardActionToast && (this._cardActionToastUntil || 0) > Date.now());
-    const bodyPx = 11;
-    const lineH = 15;
-    const footerH = (cardMode === 'card' && toastActive) ? 48 : 34;
-    const bodyTop = cardY + 58;
+    const bodyPx = isWideCard ? 14 : 11;
+    const lineH = isWideCard ? 20 : 15;
+    const footerH = isWideCard
+      ? ((cardMode === 'card' && toastActive) ? 58 : 42)
+      : ((cardMode === 'card' && toastActive) ? 48 : 34);
+    const bodyTop = cardY + (isWideCard ? 68 : 58);
     const maxLines = Math.max(2, Math.floor((cardY + cardH - footerH - bodyTop) / lineH));
     ctx.font = `${bodyPx}px system-ui, -apple-system, sans-serif`;
     const lines = this._wrapCanvasText(ctx, bodyText, maxTextW, bodyPx, maxLines);
@@ -14344,15 +14360,15 @@ class Game {
       ctx.fillText(lines[i], cardX + padX, bodyTop + i * lineH, maxTextW);
     }
 
-    const btnY = cardY + cardH - 34;
+    const btnY = cardY + cardH - (isWideCard ? 40 : 34);
     if (toastActive) {
       ctx.textAlign = 'center';
-      ctx.font = 'bold 9px monospace';
+      ctx.font = `bold ${isWideCard ? 11.5 : 9}px ${cardFont}`;
       ctx.fillStyle = '#00ffaa';
-      ctx.fillText(this._cardActionToast, cardX + cardW * 0.5, btnY - 5, maxTextW);
+      ctx.fillText(this._cardActionToast, cardX + cardW * 0.5, btnY - 6, maxTextW);
     }
-    const btnH = 24;
-    const subBtnW = Math.min(76, Math.floor((cardW - 36) / 3));
+    const btnH = isWideCard ? 30 : 24;
+    const subBtnW = Math.min(isWideCard ? 110 : 76, Math.floor((cardW - 36) / 3));
     const btns = [
       { id: 'logsPrev', label: cardMode === 'card' ? 'COPY' : 'PREV', x: cardX + 10, y: btnY, w: subBtnW, h: btnH, color: cardMode === 'card' ? '#00ffaa' : '#00eeff' },
       { id: 'logsNext', label: cardMode === 'card' ? 'PNG' : 'NEXT', x: cardX + 18 + subBtnW, y: btnY, w: subBtnW, h: btnH, color: cardMode === 'card' ? '#ffd700' : '#00eeff' },
@@ -14366,9 +14382,9 @@ class Game {
       ctx.fillRect(b.x, b.y, b.w, b.h);
       ctx.strokeRect(b.x, b.y, b.w, b.h);
       ctx.textAlign = 'center';
-      ctx.font = 'bold 10px monospace';
+      ctx.font = `bold ${isWideCard ? 12.5 : 10}px ${cardFont}`;
       ctx.fillStyle = '#ffffff';
-      ctx.fillText(b.label, b.x + b.w * 0.5, b.y + 16, b.w - 4);
+      ctx.fillText(b.label, b.x + b.w * 0.5, b.y + (isWideCard ? 19 : 16), b.w - 4);
     }
 
     ctx.restore();

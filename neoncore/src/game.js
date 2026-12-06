@@ -2273,10 +2273,13 @@ class Game {
   fireFrostNova(stats) {
       this._playAudio('playAbilityProc', 'frost_nova', 'frost');
       const radius = 150 * this.getPulseRadiusMult(stats);
-      const dmg = stats.damage * this.getElemDamageMult(stats, 'frost');
-      const statusMult = (stats && stats.attributeMilestones && stats.attributeMilestones.sr15) ? 1.30 : 1.0;
+      const novaEl = this._resolveProcElement(stats, 'frost');
+      const dmg = stats.damage * this.getElemDamageMult(stats, novaEl);
+      const ht = (stats && stats.harmonicTraits) || {};
+      const statusMult = ((stats && stats.attributeMilestones && stats.attributeMilestones.sr15) ? 1.30 : 1.0) * (ht.dualStatusDurMult || 1.0);
       const dmgOpts = (stats && stats.attributeMilestones && stats.attributeMilestones.dp50) ? { ignoreShieldAndResist: 0.25 } : null;
-      for (let i = 0; i < 30; i++) this._pushParticle(this.player.x, this.player.y, '#00ffff', false);
+      const pCol = novaEl === 'fire' ? '#ff6622' : '#00ffff';
+      for (let i = 0; i < 30; i++) this._pushParticle(this.player.x, this.player.y, pCol, false);
       const bp = this._getBroadphase();
       const list = bp
         ? bp.queryRadiusInto(this.player.x, this.player.y, radius, this._broadphaseAuraScratch, true)
@@ -2285,11 +2288,18 @@ class Game {
           const e = list[i];
           if (!e || e.markedForDeletion) continue;
           if (Math.hypot(this.player.x - e.x, this.player.y - e.y) < radius) {
-              if (!e.isBossPylon && (!e.isBoss || (e._ccImmuneTimer || 0) <= 0)) {
-                  e.status.frozen = Math.max(e.status.frozen || 0, e.isBoss ? 0.55 : (2.0 * statusMult));
-                  if (e.isBoss) e._ccImmuneTimer = 3.6;
+              const wasBurning = Boolean(e.dots && e.dots.some(d => d.type === 'burn'));
+              if (novaEl === 'fire') {
+                  e.takeDamage(dmg, dmgOpts);
+                  this._applyScaledDot(e, Math.max(2, dmg * 0.45 * (stats.burnDamageMult || 1.0)), 3.0 * statusMult, 'burn');
+                  this._triggerThermalFlare(e, stats, wasBurning, dmgOpts);
+              } else {
+                  if (!e.isBossPylon && (!e.isBoss || (e._ccImmuneTimer || 0) <= 0)) {
+                      e.status.frozen = Math.max(e.status.frozen || 0, e.isBoss ? 0.55 : (2.0 * statusMult));
+                      if (e.isBoss) e._ccImmuneTimer = 3.6;
+                  }
+                  e.takeDamage(dmg, dmgOpts);
               }
-              e.takeDamage(dmg, dmgOpts);
           }
       }
   }
@@ -2307,7 +2317,9 @@ class Game {
     const cleanDmg = Math.max(1, dmg || 0);
     const activeStats = stats || this.currentStats;
     const effectiveRadius = (radius || 0) * this.getPulseRadiusMult(activeStats);
-    const basePen = (activeStats && activeStats.attributeMilestones && activeStats.attributeMilestones.dp50) ? 0.25 : 0;
+    const basePen = (opts && opts.ignoreShieldAndResist != null)
+      ? opts.ignoreShieldAndResist
+      : ((activeStats && activeStats.attributeMilestones && activeStats.attributeMilestones.dp50) ? 0.25 : 0);
     const dmgOpts = (opts && opts.isDot)
       ? (basePen > 0 ? { ignoreShieldAndResist: basePen, isDot: true } : { isDot: true })
       : (basePen > 0 ? { ignoreShieldAndResist: basePen } : null);

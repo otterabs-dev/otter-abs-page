@@ -3822,8 +3822,17 @@ class Turret extends Entity {
             let nearestWarmup = null;
             let minWarmupDist = Infinity;
             for (const e of list) {
-                if (!e || e.markedForDeletion || e.x < 0 || e.x > worldW || e.y < 0 || e.y > worldH) continue;
+                if (!e || e.markedForDeletion || e._sectorSuspended || e.retreatingForBoss || e.x < 0 || e.x > worldW || e.y < 0 || e.y > worldH) continue;
                 if (e.aggroed === false && Math.hypot(e.x - game.player.x, e.y - game.player.y) > (e.aggroRadius || 430) + 25) continue;
+                if (
+                    game &&
+                    !game.isDescentMode &&
+                    game.world &&
+                    typeof game.world.crossesSectorDivider === 'function' &&
+                    game.world.crossesSectorDivider(this.x, this.y, e.x, e.y)
+                ) {
+                    continue;
+                }
                 const dist = Math.hypot(e.x - this.x, e.y - this.y);
                 if (dist <= 780) {
                     if ((e._spawnWarmupTimer || 0) > 0) {

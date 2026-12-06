@@ -1,12 +1,12 @@
 {
     "app":  "NeonCore (Void Core)",
     "channel":  "LIVE WEB • TÄGLICHE UPDATES",
-    "updatedAtIso":  "2026-12-06T12:49:08+01:00",
+    "updatedAtIso":  "2026-12-06T12:57:14+01:00",
     "updatedDate":  "06.12.2026",
-    "updatedTime":  "12:49",
-    "branch":  "nightly/2026-12-06-r7",
-    "commit":  "b01754f",
-    "headline":  "Nightly 7/10 (storytelling_lore): 16 BOSS_INTERCEPTS \u0026 diegetic boss whisper",
+    "updatedTime":  "12:57",
+    "branch":  "nightly/2026-12-06-r8",
+    "commit":  "9913566",
+    "headline":  "Nightly 8/10 (balancing_buildcraft): FrostNova AoF parity, Turret biome isolation \u0026 dp50 pulse",
     "adsenseClient":  "ca-pub-3667259962655426",
     "adBreakTestMode":  false
 }

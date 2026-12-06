@@ -1,12 +1,12 @@
 {
     "app":  "NeonCore (Void Core)",
     "channel":  "LIVE WEB • TÄGLICHE UPDATES",
-    "updatedAtIso":  "2026-12-06T11:29:48+01:00",
+    "updatedAtIso":  "2026-12-06T11:31:35+01:00",
     "updatedDate":  "06.12.2026",
-    "updatedTime":  "11:29",
+    "updatedTime":  "11:31",
     "branch":  "nightly/2026-12-03",
     "commit":  "269dd87",
-    "headline":  "Loop 5/10: Perk Tree auto-fit zoom \u0026 legible hex/details typography",
+    "headline":  "Loop 6/10: Full-width HUD, 3-column Level-Up perks \u0026 Game Over readability",
     "adsenseClient":  "ca-pub-3667259962655426",
     "adBreakTestMode":  false
 }

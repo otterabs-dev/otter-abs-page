@@ -4999,7 +4999,7 @@ function renderAttributesTab() {
         <strong style="color:#ffffff;">${def.name}</strong>
         <span class="nc-chip">${pts}${bonusPts > 0 ? ` (+${bonusPts})` : ''} PTS</span>
       </div>
-      <div style="font-size:0.8rem;color:#b8d9f0;">${def.desc}</div>
+      <div style="font-size:0.95rem;color:#b8d9f0;line-height:1.4;">${def.desc}</div>
       <div class="nc-attr-bar"><div class="nc-attr-bar-fill" style="width:${barPct}%;"></div></div>
       ${milestoneHtml ? `<div class="nc-milestone-list">${milestoneHtml}</div>` : ''}
     `;
@@ -5061,7 +5061,8 @@ function buildModuleCardElement(mod, isEquipped, equippedSlotKey = null) {
   card.appendChild(header);
 
   const propsList = document.createElement('div');
-  propsList.style.fontSize = '0.78rem';
+  propsList.style.fontSize = '0.95rem';
+  propsList.style.lineHeight = '1.45';
   propsList.style.color = '#d8f4ff';
   const lines = (mod.properties || []).map(p => `<div>${NeonSystems.formatModuleProperty(p)}</div>`);
   if (mod.implicit && mod.implicit.label) {
@@ -5265,7 +5266,7 @@ function renderModulesTab() {
           : `Empty Core Slot — equip a ${slot} module from archive.`);
       empty.innerHTML = `
         <strong style="color:${slot === 'relic' ? '#ffcc33' : '#88b8d8'};">${allSlots[slot]}</strong>
-        <div style="font-size:0.78rem;color:#a8c8e4;">${emptyDesc}</div>
+        <div style="font-size:0.95rem;color:#a8c8e4;line-height:1.4;">${emptyDesc}</div>
       `;
       equippedSlotsContainer.appendChild(empty);
     }
@@ -5319,7 +5320,7 @@ function renderModulesTab() {
   if (inv.length === 0) {
     const empty = document.createElement('div');
     empty.className = 'nc-mod-card';
-    empty.innerHTML = '<div style="font-size:0.86rem;color:#9ab8d4;">No Modules in Archive yet. Defeat Elites, Citadel Bosses, or visit Sanctum!</div>';
+    empty.innerHTML = '<div style="font-size:0.96rem;color:#9ab8d4;line-height:1.4;">No Modules in Archive yet. Defeat Elites, Citadel Bosses, or visit Sanctum!</div>';
     moduleInventoryContainer.appendChild(empty);
   } else {
     for (const mod of inv) {
@@ -5359,11 +5360,11 @@ function renderPhasesTab() {
         <strong style="color:${unlocked ? '#00eeff' : '#8899aa'};">${cfg.name}</strong>
         <span class="nc-chip">${isSelected ? 'ACTIVE' : (unlocked ? 'READY' : 'LOCKED')}</span>
       </div>
-      <div style="font-size:0.78rem;color:#cce6ff;">
+      <div style="font-size:0.95rem;color:#cce6ff;line-height:1.45;">
         Enemy HP x${cfg.hpMult.toFixed(2)} | Dmg x${cfg.dmgMult.toFixed(2)}<br/>
         Attenuation -${cfg.attenuationPenalty} | Rewards x${cfg.rewardMult.toFixed(2)} | Elite Mods: ${cfg.eliteMods} | Citadels: ${pConq}/7
       </div>
-      ${!unlocked ? `<div style="font-size:0.74rem;color:#ff8899;">${lockHints[p] || ''}</div>` : ''}
+      ${!unlocked ? `<div style="font-size:0.92rem;color:#ff8899;">${lockHints[p] || ''}</div>` : ''}
     `;
 
     if (unlocked) {
@@ -5433,7 +5434,7 @@ function renderPhasesTab() {
       <strong style="color:${activeKey === '' ? '#00eeff' : '#d8f8ff'};">STANDARD RUN</strong>
       <span class="nc-chip">${activeKey === '' ? 'ACTIVE' : 'DEFAULT'}</span>
     </span>
-    <span style="font-size:0.74rem;color:#b8d9f0;">Baseline deployment with no Fracture Key modifiers.</span>
+    <span style="font-size:0.94rem;color:#b8d9f0;line-height:1.4;">Baseline deployment with no Fracture Key modifiers.</span>
   `;
   noneBtn.addEventListener('click', () => {
     Meta.data.activeFractureKey = '';
@@ -5457,7 +5458,7 @@ function renderPhasesTab() {
         <strong>${def.name}</strong>
         <span class="nc-chip">x${owned}${isSel ? ' • ACTIVE' : ''}</span>
       </span>
-      <span style="font-size:0.74rem;color:#b8d9f0;">${def.desc}</span>
+      <span style="font-size:0.94rem;color:#b8d9f0;line-height:1.4;">${def.desc}</span>
     `;
     keyBtn.addEventListener('click', () => {
       if (owned <= 0 && !isSel) return;
@@ -5474,7 +5475,7 @@ function renderPhasesTab() {
     <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
       <div>
         <strong style="color:#ff00ff;">ENDLESS CONTAINMENT TOWER</strong>
-        <div style="font-size:0.82rem;color:#d6e9ff;">Survive escalating waves every 14s inside a 2600px arena. Best Depth: <span style="color:#ffd700;">${Meta.data.bestDescentDepth || 0}</span></div>
+        <div style="font-size:0.98rem;color:#d6e9ff;line-height:1.45;">Survive escalating waves every 14s inside a 2600px arena. Best Depth: <span style="color:#ffd700;">${Meta.data.bestDescentDepth || 0}</span></div>
       </div>
     </div>
   `;
@@ -5652,11 +5653,11 @@ function renderArchivistTab() {
         <strong style="color:#ffd700;">${c.title}</strong>
         <span class="nc-chip">${c.progress}/${c.target}</span>
       </div>
-      <div style="font-size:0.8rem;color:#cde8ff;">${c.desc}</div>
+      <div style="font-size:0.96rem;color:#cde8ff;line-height:1.4;">${c.desc}</div>
       <div style="width:100%;height:7px;background:#071022;border-radius:999px;overflow:hidden;border:1px solid rgba(255,215,0,0.4);">
         <div style="width:${pct}%;height:100%;background:#ffd700;"></div>
       </div>
-      <div style="font-size:0.75rem;color:#aaddff;">
+      <div style="font-size:0.92rem;color:#aaddff;line-height:1.4;">
         Reward: +${c.rewardMatter} Matter, +${c.rewardAttrPoints || 1} Attr Pt, 1 ${String(c.rewardShardElement || 'fire').toUpperCase()} Shard, 1 Key
       </div>
     `;
@@ -5690,8 +5691,8 @@ function renderArchivistTab() {
           <strong style="color:#00eeff;">${info.name}</strong>
           <span class="nc-chip">Kills: ${count}</span>
         </div>
-        <div style="font-size:0.76rem;color:#cde8ff;">${info.role}</div>
-        <div style="font-size:0.73rem;color:#ffd700;">Drops: ${info.drops}</div>
+        <div style="font-size:0.94rem;color:#cde8ff;">${info.role}</div>
+        <div style="font-size:0.92rem;color:#ffd700;">Drops: ${info.drops}</div>
       `;
     } else {
       card.innerHTML = `
@@ -5699,7 +5700,7 @@ function renderArchivistTab() {
           <strong style="color:#9eb8d2;">???</strong>
           <span class="nc-chip">Kills: 0</span>
         </div>
-        <div style="font-size:0.75rem;color:#9db8d4;">Undiscovered Threat. Encounter in the Void Megalattice.</div>
+        <div style="font-size:0.94rem;color:#9db8d4;">Undiscovered Threat. Encounter in the Void Megalattice.</div>
       `;
     }
     codexContainer.appendChild(card);
@@ -5827,7 +5828,7 @@ function renderArtificerTab() {
 
   artificerModuleSelect.innerHTML = '';
   if (allMods.length === 0) {
-    artificerModuleSelect.innerHTML = '<div class="nc-mod-card"><div style="font-size:0.82rem;color:#9ab8d4;">No Modules owned yet.</div></div>';
+    artificerModuleSelect.innerHTML = '<div class="nc-mod-card"><div style="font-size:0.96rem;color:#9ab8d4;">No Modules owned yet.</div></div>';
     artificerActions.innerHTML = '';
     return;
   }
@@ -5843,7 +5844,7 @@ function renderArtificerTab() {
         <strong style="color:${qDef.color};">${mod.name}${mod.overdriven ? ' [OD]' : ''}</strong>
         <span class="nc-chip">T${mod.itemTier} ${equipped ? 'EQUIPPED' : 'ARCHIVE'}</span>
       </div>
-      <div style="font-size:0.74rem;color:#cde8ff;">${(mod.properties || []).map(p => NeonSystems.formatModuleProperty(p)).join(' • ')}</div>
+      <div style="font-size:0.94rem;color:#cde8ff;line-height:1.4;">${(mod.properties || []).map(p => NeonSystems.formatModuleProperty(p)).join(' • ')}</div>
     `;
     card.addEventListener('click', () => {
       selectedArtificerModUid = mod.uid;
@@ -5972,7 +5973,7 @@ function handleBuyBrokerCapsule() {
     const nextFmt = _formatCompactMatter(res.nextCost || res.cost);
     brokerResultBox.innerHTML = `
       <strong style="color:${res.jackpot ? '#ff6622' : '#00eeff'};">${res.jackpot ? 'JACKPOT SIGNATURE! ' : ''}${res.mod.name}</strong>
-      <div style="font-size:0.78rem;color:#d6efff;">T${res.mod.itemTier} ${res.mod.quality.toUpperCase()} — ${propsText} (Next Capsule: ${nextFmt} M)</div>
+      <div style="font-size:0.96rem;color:#d6efff;line-height:1.4;">T${res.mod.itemTier} ${res.mod.quality.toUpperCase()} — ${propsText} (Next Capsule: ${nextFmt} M)</div>
     `;
   }
   renderSanctumHub();

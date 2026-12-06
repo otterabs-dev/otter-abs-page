@@ -6127,9 +6127,13 @@ class Game {
       exposeOnMiss: Boolean(spec.exposeOnMiss),
       exposeOnInside: Boolean(spec.exposeOnInside),
       burstCount: spec.burstCount || 0,
-      acidPool: Boolean(spec.acidPool)
+      acidPool: Boolean(spec.acidPool),
+      fanCount: Math.max(0, Math.floor(Number(spec.fanCount) || 0)),
+      fanSpread: Number.isFinite(spec.fanSpread) ? spec.fanSpread : 0.85,
+      projSpeed: Number.isFinite(spec.projSpeed) ? spec.projSpeed : 275,
+      projDmgMult: Number.isFinite(spec.projDmgMult) ? spec.projDmgMult : 0.56
     };
-    if (tg.kind === 'line_dash' || tg.kind === 'line_beam') {
+    if (tg.kind === 'line_dash' || tg.kind === 'line_beam' || tg.kind === 'cone_fan') {
       spec.boss._bossLockHeading = Math.max(spec.boss._bossLockHeading || 0, tg.duration);
       spec.boss.facingAngle = tg.angle;
     }
@@ -6267,6 +6271,22 @@ class Game {
         boss._activeDashMeta = dashObj;
         boss._bossLockHeading = dashDur;
         boss.facingAngle = tg.angle;
+      } else if (tg.kind === 'cone_fan') {
+        const count = Math.max(1, tg.fanCount || 5);
+        const spread = Number.isFinite(tg.fanSpread) ? tg.fanSpread : 0.85;
+        const speed = Number.isFinite(tg.projSpeed) ? tg.projSpeed : 275;
+        const pMult = Number.isFinite(tg.projDmgMult) ? tg.projDmgMult : 0.56;
+        const fanSrcSecId = boss.homeSectorId || (!this.isDescentMode && this.world ? (this.world.getSectorAt(boss.x, boss.y)?.id || null) : null);
+        for (let k = 0; k < count; k++) {
+          const offset = count === 1 ? 0 : ((k / (count - 1)) - 0.5) * spread;
+          const a = tg.angle + offset;
+          const ep = new EnemyProjectile(boss.x, boss.y, Math.cos(a) * speed, Math.sin(a) * speed, tg.damage * pMult, false, 0, 0, 7, tg.color, 1100);
+          ep.sourceSectorId = fanSrcSecId;
+          this.enemyProjectiles.push(ep);
+        }
+        if (this.particles) {
+          for (let k = 0; k < 6; k++) this._pushParticle(boss.x, boss.y, tg.color, false);
+        }
       }
 
       this.bossTelegraphs.splice(i, 1);
@@ -6787,15 +6807,20 @@ class Game {
       : (e._bossEnraged ? 2.1 : 2.85);
     e._bossActionTimer = cd;
 
-    const fireFan = (count, spread, speed, projDmgMult = 0.62) => {
-      const fanSrcSecId = e.homeSectorId || (!this.isDescentMode && this.world ? (this.world.getSectorAt(e.x, e.y)?.id || null) : null);
-      for (let k = 0; k < count; k++) {
-        const offset = count === 1 ? 0 : ((k / (count - 1)) - 0.5) * spread;
-        const a = angToPlayer + offset;
-        const ep = new EnemyProjectile(e.x, e.y, Math.cos(a) * speed, Math.sin(a) * speed, e.damage * projDmgMult, false, 0, 0, 7, kitColor, 1100);
-        ep.sourceSectorId = fanSrcSecId;
-        this.enemyProjectiles.push(ep);
-      }
+    const queueFanTelegraph = (count, spread, speed, projDmgMult = 0.62) => {
+      this.spawnBossTelegraph({
+        kind: 'cone_fan',
+        boss: e,
+        angle: angToPlayer,
+        length: 340,
+        duration: 0.65,
+        fanCount: count,
+        fanSpread: spread,
+        projSpeed: speed,
+        projDmgMult,
+        damage: e.damage,
+        color: kitColor
+      });
     };
 
     if (kit === 'architect') {
@@ -6809,7 +6834,7 @@ class Game {
         }
       } else if (m === 2) {
         this.spawnBossTelegraph({ kind: 'ring_donut', boss: e, innerRadius: 135, radius: 360, duration: Math.max(0.75, 1.05 - (aPhase - 1) * 0.06), damage: e.damage * (1.25 + (aPhase - 1) * 0.08), color: kitColor, exposeOnInside: true });
-        if (aPhase >= 3) fireFan(5 + aPhase, 1.05, 280, 0.55);
+        if (aPhase >= 3) queueFanTelegraph(5 + aPhase, 1.05, 280, 0.55);
       } else if (m === 3) {
         this.spawnBossTelegraph({ kind: 'line_dash', boss: e, angle: angToPlayer, length: 480, width: aPhase >= 4 ? 60 : 52, duration: Math.max(0.62, 0.85 - (aPhase - 1) * 0.05), dashDuration: 0.34, damage: e.damage * (1.35 + (aPhase - 1) * 0.08), color: kitColor });
         if (aPhase >= 4) {
@@ -6859,7 +6884,7 @@ class Game {
       } else if (m === 2) {
         this.spawnBossTelegraph({ kind: 'line_dash', boss: e, angle: angToPlayer, length: 470, width: 44, duration: 0.8, dashDuration: 0.3, damage: e.damage * 1.25, color: '#ffdd00' });
       } else {
-        fireFan(5, 0.75, 290, 0.55);
+        queueFanTelegraph(5, 0.75, 290, 0.55);
         this.spawnBossTelegraph({ kind: 'circle', boss: e, x: this.player.x, y: this.player.y, radius: 135, duration: 0.95, damage: e.damage * 1.15, color: '#ffdd00', exposeOnMiss: true });
       }
     } else if (kit === 'fire') {
@@ -6876,7 +6901,7 @@ class Game {
       if (m === 1) {
         this.spawnBossTelegraph({ kind: 'circle', boss: e, x: this.player.x, y: this.player.y, radius: 145, duration: 0.92, damage: e.damage * 1.15, color: '#00ff66', acidPool: true, exposeOnMiss: true });
       } else if (m === 2) {
-        fireFan(5, 0.85, 245, 0.52);
+        queueFanTelegraph(5, 0.85, 245, 0.52);
         this.spawnBossTelegraph({ kind: 'ring_donut', boss: e, innerRadius: 135, radius: 320, duration: 1.0, damage: e.damage * 1.15, color: '#00ff66', exposeOnInside: true });
       } else {
         this.spawnBossTelegraph({ kind: 'line_dash', boss: e, angle: angToPlayer, length: 410, width: 44, duration: 0.86, dashDuration: 0.34, damage: e.damage * 1.2, color: '#00ff66' });
@@ -6897,7 +6922,7 @@ class Game {
       if (m === 1) {
         this.spawnBossTelegraph({ kind: 'line_dash', boss: e, angle: angToPlayer, length: 440, width: 48, duration: 0.84, dashDuration: 0.32, damage: e.damage * 1.3, color: kitColor });
       } else if (m === 2) {
-        fireFan(5, 0.72, 265, 0.56);
+        queueFanTelegraph(5, 0.72, 265, 0.56);
         this.spawnBossTelegraph({ kind: 'line_beam', boss: e, angle: angToPlayer, length: 600, width: 36, duration: 0.9, damage: e.damage * 1.15, color: kitColor });
       } else {
         this.spawnBossTelegraph({ kind: 'circle', boss: e, x: e.x, y: e.y, radius: 180, duration: 0.95, damage: e.damage * 1.25, color: kitColor, burstCount: 6, exposeOnMiss: true });
@@ -11670,7 +11695,7 @@ class Game {
       for (let i = 0; i < this.enemies.length; i++) {
         const e = this.enemies[i];
         if (!e || e.markedForDeletion || e.isBoss || e.retreatingForBoss) continue;
-        if (e.type !== 'ranger' && e.type !== 'artillery') continue;
+        if (e.type !== 'ranger' && e.type !== 'artillery' && e.type !== 'sentinel' && e.type !== 'commander') continue;
         const prog = e._fireTelegraphProg || 0;
         if (prog < 0.68) continue;
         const dist = Math.hypot(e.x - refX, e.y - refY);
@@ -11678,11 +11703,14 @@ class Game {
         const dx = (e.x - camPos.x) * camZoom;
         const dy = (e.y - camPos.y) * camZoom;
         if (Math.abs(dx) <= halfW && Math.abs(dy) <= halfH) continue;
+        const pingColor = e.type === 'ranger'
+          ? '#ffee55'
+          : (e.type === 'sentinel' ? '#ff5577' : (e.type === 'commander' ? '#ff44ff' : '#ff8822'));
         rangedPings.push({
           dx,
           dy,
           dist,
-          color: e.type === 'ranger' ? '#ffee55' : '#ff8822',
+          color: pingColor,
           prog: Math.min(1, prog),
           isBoss: false
         });
@@ -11894,6 +11922,49 @@ class Game {
         ctx.moveTo(tg.tx, tg.ty - 16);
         ctx.lineTo(tg.tx, tg.ty + 16);
         ctx.stroke();
+      } else if (tg.kind === 'cone_fan') {
+        const bx = Number.isFinite(tg.x) ? tg.x : tg.boss.x;
+        const by = Number.isFinite(tg.y) ? tg.y : tg.boss.y;
+        const len = Math.max(80, tg.length || 340);
+        const spread = Number.isFinite(tg.fanSpread) ? tg.fanSpread : 0.85;
+        const halfSpread = spread * 0.5;
+        const a0 = tg.angle - halfSpread;
+        const a1 = tg.angle + halfSpread;
+        const locked = prog >= 0.75;
+
+        ctx.fillStyle = tg.color;
+        ctx.globalAlpha = 0.12 + 0.14 * prog;
+        ctx.beginPath();
+        ctx.moveTo(bx, by);
+        ctx.arc(bx, by, len * Math.max(0.15, prog), a0, a1);
+        if (typeof ctx.closePath === 'function') ctx.closePath();
+        else ctx.lineTo(bx, by);
+        ctx.fill();
+
+        ctx.strokeStyle = locked ? '#ffffff' : tg.color;
+        ctx.lineWidth = locked ? 2.4 : 1.8;
+        ctx.globalAlpha = locked ? 0.85 : 0.62;
+        ctx.beginPath();
+        ctx.moveTo(bx, by);
+        ctx.lineTo(bx + Math.cos(a0) * len, by + Math.sin(a0) * len);
+        ctx.arc(bx, by, len, a0, a1);
+        ctx.lineTo(bx, by);
+        ctx.stroke();
+
+        const rays = Math.max(1, Math.min(12, tg.fanCount || 5));
+        ctx.strokeStyle = locked ? '#ffffff' : tg.color;
+        ctx.lineWidth = locked ? 1.5 : 1.15;
+        ctx.globalAlpha = (locked ? 0.65 : 0.40) * (0.65 + 0.35 * prog);
+        if (ctx.setLineDash) ctx.setLineDash([7, 5]);
+        ctx.beginPath();
+        for (let k = 0; k < rays; k++) {
+          const offset = rays === 1 ? 0 : ((k / (rays - 1)) - 0.5) * spread;
+          const ra = tg.angle + offset;
+          ctx.moveTo(bx, by);
+          ctx.lineTo(bx + Math.cos(ra) * len, by + Math.sin(ra) * len);
+        }
+        ctx.stroke();
+        if (ctx.setLineDash) ctx.setLineDash([]);
       }
       ctx.restore();
     }

@@ -2306,41 +2306,50 @@ class Enemy extends Entity {
 
         if (this.type === 'ranger' || this.type === 'sentinel' || this.type === 'commander') {
             const beamLen = this.type === 'commander' ? 440 : (this.type === 'ranger' ? 380 : 320);
+            const rayOffsets = this.type === 'sentinel' ? [-0.17, 0, 0.17] : [0];
             const muzX = this.x + Math.cos(aimAng) * (this.radius + 2);
             const muzY = this.y + Math.sin(aimAng) * (this.radius + 2);
-            const endX = this.x + Math.cos(aimAng) * beamLen;
-            const endY = this.y + Math.sin(aimAng) * beamLen;
             const baseTelCol = this.type === 'commander' ? '#ff44ff' : (this.type === 'ranger' ? '#ffee55' : '#ff5577');
             const lockTelCol = this.type === 'commander' ? '#ff66ff' : (this.type === 'ranger' ? '#ffee66' : '#ff3355');
 
             ctx.save();
-            if (!isLocked) {
-                ctx.strokeStyle = baseTelCol;
-                ctx.lineWidth = 1.4 + 0.6 * prog;
-                ctx.globalAlpha = 0.40 + 0.35 * prog;
-                if (ctx.setLineDash) ctx.setLineDash([9, 6]);
-                ctx.beginPath();
-                ctx.moveTo(muzX, muzY);
-                ctx.lineTo(endX, endY);
-                ctx.stroke();
-                if (ctx.setLineDash) ctx.setLineDash([]);
-            } else {
-                if (ctx.setLineDash) ctx.setLineDash([]);
-                ctx.strokeStyle = lockTelCol;
-                ctx.lineWidth = 2.6;
-                ctx.globalAlpha = 0.88;
-                ctx.beginPath();
-                ctx.moveTo(muzX, muzY);
-                ctx.lineTo(endX, endY);
-                ctx.stroke();
+            for (let ri = 0; ri < rayOffsets.length; ri++) {
+                const rayAng = aimAng + rayOffsets[ri];
+                const isSideRay = rayOffsets[ri] !== 0;
+                const rMuzX = this.x + Math.cos(rayAng) * (this.radius + 2);
+                const rMuzY = this.y + Math.sin(rayAng) * (this.radius + 2);
+                const endX = this.x + Math.cos(rayAng) * beamLen;
+                const endY = this.y + Math.sin(rayAng) * beamLen;
+                const sideMult = isSideRay ? 0.72 : 1.0;
 
-                ctx.strokeStyle = '#ffffff';
-                ctx.lineWidth = 1.0;
-                ctx.globalAlpha = 0.94;
-                ctx.beginPath();
-                ctx.moveTo(muzX, muzY);
-                ctx.lineTo(endX, endY);
-                ctx.stroke();
+                if (!isLocked) {
+                    ctx.strokeStyle = baseTelCol;
+                    ctx.lineWidth = (1.4 + 0.6 * prog) * (isSideRay ? 0.85 : 1.0);
+                    ctx.globalAlpha = (0.40 + 0.35 * prog) * sideMult;
+                    if (ctx.setLineDash) ctx.setLineDash([9, 6]);
+                    ctx.beginPath();
+                    ctx.moveTo(rMuzX, rMuzY);
+                    ctx.lineTo(endX, endY);
+                    ctx.stroke();
+                    if (ctx.setLineDash) ctx.setLineDash([]);
+                } else {
+                    if (ctx.setLineDash) ctx.setLineDash([]);
+                    ctx.strokeStyle = lockTelCol;
+                    ctx.lineWidth = isSideRay ? 2.1 : 2.6;
+                    ctx.globalAlpha = 0.88 * sideMult;
+                    ctx.beginPath();
+                    ctx.moveTo(rMuzX, rMuzY);
+                    ctx.lineTo(endX, endY);
+                    ctx.stroke();
+
+                    ctx.strokeStyle = '#ffffff';
+                    ctx.lineWidth = 1.0;
+                    ctx.globalAlpha = 0.94 * sideMult;
+                    ctx.beginPath();
+                    ctx.moveTo(rMuzX, rMuzY);
+                    ctx.lineTo(endX, endY);
+                    ctx.stroke();
+                }
             }
 
             const chargeR = Math.max(2.5, (1 - prog) * 9 + 3);

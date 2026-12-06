@@ -1,12 +1,12 @@
 {
     "app":  "NeonCore (Void Core)",
     "channel":  "LIVE WEB • TÄGLICHE UPDATES",
-    "updatedAtIso":  "2026-12-06T12:18:40+01:00",
+    "updatedAtIso":  "2026-12-06T12:22:50+01:00",
     "updatedDate":  "06.12.2026",
-    "updatedTime":  "12:18",
-    "branch":  "nightly/2026-12-06",
-    "commit":  "47be168",
-    "headline":  "Nightly 1/10 (balancing_buildcraft): Orbital hit-cap/sync, BloodNova/Smite synergy \u0026 Crit/Pen overflow",
+    "updatedTime":  "12:22",
+    "branch":  "nightly/2026-12-06-r2",
+    "commit":  "257f35a",
+    "headline":  "Nightly 2/10 (core_combat_feel): Boss cone-fan telegraphs, Sentinel 3-ray aim-lock \u0026 edge pings",
     "adsenseClient":  "ca-pub-3667259962655426",
     "adBreakTestMode":  false
 }

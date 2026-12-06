@@ -321,6 +321,7 @@ class Game {
     this.killStreak = 0;
     this.killStreakTimer = 0;
     this.bestKillStreak = 0;
+    this._streak35Evaluated = false;
     this.currentSectorId = this.isDescentMode ? 'singularity_descent' : 'void';
     this._biomeEntryPulse = 0;
     if (typeof NeonAudio !== 'undefined' && NeonAudio && typeof NeonAudio.setBiome === 'function') {
@@ -2542,7 +2543,10 @@ class Game {
     }
     if (this.killStreakTimer > 0) {
       this.killStreakTimer -= dt;
-      if (this.killStreakTimer <= 0) this.killStreak = 0;
+      if (this.killStreakTimer <= 0) {
+        this.killStreak = 0;
+        this._streak35Evaluated = false;
+      }
     }
     if (this.warpArrivalCooldown > 0) this.warpArrivalCooldown = Math.max(0, this.warpArrivalCooldown - dt);
     if (this.sectorBanner && this.sectorBanner.timer > 0) {
@@ -14930,7 +14934,10 @@ class Game {
       this.bestKillStreak = Math.max(this.bestKillStreak || 0, this.killStreak);
       if (this.bestKillStreak >= 35 && typeof Meta !== 'undefined' && typeof Meta.recordLifetimeStat === 'function') {
           Meta.recordLifetimeStat('bestKillStreak', this.bestKillStreak, 'max', true);
-          if (this.killStreak === 35) shouldEvalAchievements = true;
+          if (this.killStreak >= 35 && !this._streak35Evaluated) {
+              this._streak35Evaluated = true;
+              shouldEvalAchievements = true;
+          }
       }
       if (
         (this.killStreak === 15 || this.killStreak === 25 || this.killStreak === 40 || this.killStreak === 50) &&

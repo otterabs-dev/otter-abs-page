@@ -1771,6 +1771,16 @@ const Meta = {
     this.save();
 
     let newlyUnlocked = [];
+    const activeStats = (activeGameObj && activeGameObj.statManager && typeof activeGameObj.statManager.getCurrentStats === 'function')
+      ? activeGameObj.statManager.getCurrentStats()
+      : null;
+    const activeKeystoneIds = (activeGameObj && typeof activeGameObj._getActiveKeystoneIds === 'function')
+      ? activeGameObj._getActiveKeystoneIds(activeStats)
+      : [];
+    const hasHarmonicSequence = Boolean(activeStats && Array.isArray(activeStats.harmonicSequences) && activeStats.harmonicSequences.length > 0);
+    const hasFractureKey = Boolean(activeGameObj && (activeGameObj.activeFractureKeyId || (typeof activeGameObj.getActiveFractureKeyDef === 'function' && activeGameObj.getActiveFractureKeyDef())));
+    const didDefeatArchitect = Boolean(architectDefeated || (activeGameObj && activeGameObj._architectDefeatedThisRun));
+
     if (
       meaningfulRun &&
       typeof NeonSystems !== 'undefined' &&
@@ -1778,10 +1788,24 @@ const Meta = {
       typeof NeonSystems.evaluateAchievements === 'function'
     ) {
       const res = NeonSystems.evaluateAchievements(this, {
+        mode: (activeGameObj && activeGameObj.isDescentMode) ? 'descent' : 'overworld',
+        isDailyRun: Boolean(activeGameObj && activeGameObj.isDailyRun),
+        runTime: effectiveTime,
+        enemiesKilled: effectiveKills,
+        killStreak: activeGameObj ? (Number(activeGameObj.killStreak) || 0) : 0,
+        bestKillStreak: activeGameObj ? (Number(activeGameObj.bestKillStreak) || 0) : 0,
+        descentDepth: activeGameObj ? (Number(activeGameObj.descentDepth) || 1) : 1,
+        runWandererMet: Boolean(activeGameObj && activeGameObj._runWandererMet),
+        runMythicVault: Boolean(activeGameObj && activeGameObj._runMythicVault),
+        runNemesisOrCourier: Boolean(activeGameObj && activeGameObj._runNemesisOrCourier),
+        activeKeystoneIds,
+        hasHarmonicSequence,
+        hasFractureKey,
+        architectDefeated: didDefeatArchitect,
+        bossDefeated: didDefeatArchitect,
         extracted: Boolean(extracted),
         safeExtracted: Boolean(safeExtracted),
-        runTime: effectiveTime,
-        enemiesKilled: effectiveKills
+        runEnded: true
       });
       if (res && Array.isArray(res.newlyUnlocked)) {
         newlyUnlocked = res.newlyUnlocked;
@@ -1799,7 +1823,7 @@ const Meta = {
       const snap = NeonSystems.RunSummary.captureRunSnapshot(activeGameObj, this, {
         extracted: Boolean(extracted),
         safeExtracted: Boolean(safeExtracted),
-        architectDefeated: Boolean(architectDefeated || (activeGameObj && activeGameObj._architectDefeatedThisRun)),
+        architectDefeated: didDefeatArchitect,
         runTime: effectiveTime,
         enemiesKilled: effectiveKills
       });

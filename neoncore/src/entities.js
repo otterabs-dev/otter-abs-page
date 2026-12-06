@@ -1870,16 +1870,30 @@ class Enemy extends Entity {
         ctx.stroke();
     }
     
-    // Draw Orbits
+    // Draw Orbits (Sentinel crisp dual-layer neon vector orbs, 0 shadowBlur)
     if (this.type === 'sentinel') {
-        for(let i=0; i<3; i++) {
+        for (let i = 0; i < 3; i++) {
             const angle = this.orbitAngle + (Math.PI * 2 / 3) * i;
             const ox = this.x + Math.cos(angle) * (this.radius + 15);
             const oy = this.y + Math.sin(angle) * (this.radius + 15);
+            ctx.save();
+            ctx.fillStyle = '#ff5577';
+            ctx.globalAlpha = 0.35;
             ctx.beginPath();
-            ctx.arc(ox, oy, 5, 0, Math.PI*2);
-            ctx.fillStyle = '#ff0000';
+            ctx.arc(ox, oy, 7.5, 0, Math.PI * 2);
             ctx.fill();
+
+            ctx.globalAlpha = 0.92;
+            ctx.beginPath();
+            ctx.arc(ox, oy, 4.5, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.fillStyle = '#ffffff';
+            ctx.globalAlpha = 0.95;
+            ctx.beginPath();
+            ctx.arc(ox, oy, 1.8, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
         }
     }
 

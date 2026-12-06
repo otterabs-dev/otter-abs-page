@@ -1,12 +1,12 @@
 {
     "app":  "NeonCore (Void Core)",
     "channel":  "LIVE WEB • TÄGLICHE UPDATES",
-    "updatedAtIso":  "2026-12-06T12:27:59+01:00",
+    "updatedAtIso":  "2026-12-06T12:34:20+01:00",
     "updatedDate":  "06.12.2026",
-    "updatedTime":  "12:27",
-    "branch":  "nightly/2026-12-06-r3",
-    "commit":  "2a56d50",
-    "headline":  "Nightly 3/10 (sound_design): 2D stereo panning, low-hull pulse \u0026 descent-wave cues",
+    "updatedTime":  "12:34",
+    "branch":  "nightly/2026-12-06-r4",
+    "commit":  "5041a3f",
+    "headline":  "Nightly 4/10 (core_combat_feel): Zero-GC tactical tether links \u0026 sentinel neon orbs",
     "adsenseClient":  "ca-pub-3667259962655426",
     "adBreakTestMode":  false
 }

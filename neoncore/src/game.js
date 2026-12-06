@@ -303,6 +303,10 @@ class Game {
     this._impactSparks = Array.from({ length: 28 }, () => ({
       active: false, x: 0, y: 0, angle: 0, color: '#ffffff', kind: 'hit', timer: 0, maxTimer: 0.14
     }));
+    this._tacticalLinkCount = 0;
+    this._tacticalLinks = Array.from({ length: 24 }, () => ({
+      active: false, kind: 'medic', x1: 0, y1: 0, x2: 0, y2: 0, color: '#33ff88'
+    }));
     this._aimTarget = null;
     this._orbiterEffectsScratch = {};
     this._orbiterStatsScratch = { specialEffects: this._orbiterEffectsScratch };
@@ -3093,6 +3097,13 @@ class Game {
     this._framePlayerSecX = lodPx;
     this._framePlayerSecY = lodPy;
 
+    this._tacticalLinkCount = 0;
+    if (this._tacticalLinks) {
+      for (let i = 0; i < this._tacticalLinks.length; i++) {
+        this._tacticalLinks[i].active = false;
+      }
+    }
+
     const preEnemyLen = this.enemies.length;
     for (let i = 0; i < preEnemyLen; i++) {
         const e = this.enemies[i];
@@ -3184,6 +3195,7 @@ class Game {
                 const oe = medicList[j];
                 if (oe !== e && !oe.markedForDeletion && !oe.isBossPylon && oe.hp < oe.maxHp && Math.hypot(oe.x - e.x, oe.y - e.y) < 200) {
                     oe.hp = Math.min(oe.maxHp, oe.hp + 20 * dt);
+                    this._pushTacticalLink('medic', e.x, e.y, oe.x, oe.y, '#33ff88');
                     if (Math.random() < 0.1) this._pushParticle(oe.x, oe.y, '#00ff00', false);
                 }
             }
@@ -3191,12 +3203,30 @@ class Game {
             const cmdList = this._broadphase
               ? this._broadphase.queryRadiusInto(e.x, e.y, 250, auraScratch, false)
               : this.enemies;
+            let cmdLinks = 0;
             for (let j = 0; j < cmdList.length; j++) {
                 const oe = cmdList[j];
                 if (oe !== e && !oe.markedForDeletion && !oe.isBossPylon && Math.hypot(oe.x - e.x, oe.y - e.y) < 250) {
                     oe.buffs.speedTimer = 0.5;
                     oe.buffs.damageTimer = 0.5;
+                    if (cmdLinks < 3) {
+                        this._pushTacticalLink('commander', e.x, e.y, oe.x, oe.y, '#ff44ff');
+                        cmdLinks++;
+                    }
                 }
+            }
+        }
+        if (
+            e.aggroed &&
+            Array.isArray(e.eliteModifiers) &&
+            e.eliteModifiers.includes('gravity_tether') &&
+            this.player &&
+            Number.isFinite(this.player.x) &&
+            Number.isFinite(this.player.y)
+        ) {
+            const pDist = Math.hypot(e.x - this.player.x, e.y - this.player.y);
+            if (pDist > 20 && pDist <= 180) {
+                this._pushTacticalLink('gravity_tether', e.x, e.y, this.player.x, this.player.y, '#ff44cc');
             }
         }
 
@@ -9743,6 +9773,7 @@ class Game {
       }
       ep.draw(ctx);
     }
+    this._drawTacticalLinks(ctx);
     this.enemies.forEach(e => {
       const cullPad = (e._fireTelegraphProg > 0) ? 380 : 90;
       if (!e.isBoss && !e._pendingBlink && (e.x + cullPad < viewMinX || e.x - cullPad > viewMaxX || e.y + cullPad < viewMinY || e.y - cullPad > viewMaxY)) {
@@ -11790,6 +11821,51 @@ class Game {
       ctx.fill();
       ctx.restore();
     }
+  }
+
+  _pushTacticalLink(kind, x1, y1, x2, y2, color) {
+    if (!Number.isFinite(x1) || !Number.isFinite(y1) || !Number.isFinite(x2) || !Number.isFinite(y2)) return;
+    if (!Array.isArray(this._tacticalLinks)) return;
+    const idx = this._tacticalLinkCount || 0;
+    if (idx >= this._tacticalLinks.length) return;
+    const slot = this._tacticalLinks[idx];
+    if (!slot) return;
+    slot.active = true;
+    slot.kind = kind || 'medic';
+    slot.x1 = x1;
+    slot.y1 = y1;
+    slot.x2 = x2;
+    slot.y2 = y2;
+    slot.color = color || '#33ff88';
+    this._tacticalLinkCount = idx + 1;
+  }
+
+  _drawTacticalLinks(ctx) {
+    const count = this._tacticalLinkCount || 0;
+    if (!ctx || count <= 0 || !Array.isArray(this._tacticalLinks)) return;
+    const pulse = 0.5 + 0.5 * Math.sin((this.runTime || 0) * 10);
+    ctx.save();
+    for (let i = 0; i < count && i < this._tacticalLinks.length; i++) {
+      const ln = this._tacticalLinks[i];
+      if (!ln || !ln.active) continue;
+      const isTether = ln.kind === 'gravity_tether';
+      ctx.strokeStyle = ln.color || '#33ff88';
+      ctx.lineWidth = isTether ? 2.2 : 1.7;
+      ctx.globalAlpha = (isTether ? 0.58 : 0.44) + 0.22 * pulse;
+      if (ctx.setLineDash) ctx.setLineDash(isTether ? [6, 4] : [5, 6]);
+      ctx.beginPath();
+      ctx.moveTo(ln.x1, ln.y1);
+      ctx.lineTo(ln.x2, ln.y2);
+      ctx.stroke();
+      if (ctx.setLineDash) ctx.setLineDash([]);
+
+      ctx.globalAlpha = isTether ? 0.72 : 0.55;
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.arc(ln.x2, ln.y2, isTether ? (5.5 + 1.5 * pulse) : 4.2, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.restore();
   }
 
   _drawBossTelegraphs(ctx) {

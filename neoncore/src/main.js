@@ -652,6 +652,8 @@ const NeonAudio = {
   _lastShieldBreakTime: -10000,
   _lastWarpTickTime: -10000,
   _lastGrazeCueTime: -10000,
+  _lastLowHullTime: -10000,
+  _lastDescentCueTime: -10000,
   _procLastTimes: null,
   _cueLastTimes: null,
 
@@ -783,6 +785,35 @@ const NeonAudio = {
     return this.combatBus || this.master;
   },
 
+  computeStereoPan(worldX, refX, halfWidth = 600) {
+    if (!Number.isFinite(worldX) || !Number.isFinite(refX)) return 0;
+    const hw = Number.isFinite(halfWidth) && halfWidth > 1 ? halfWidth : 600;
+    const raw = (worldX - refX) / hw;
+    return Math.max(-0.85, Math.min(0.85, raw));
+  },
+
+  _connectPannedOutput(ctx, srcNode, targetBus = 'combat', pan = 0) {
+    const destBus = this._getBus(targetBus);
+    if (!destBus) return;
+    const clampedPan = Number.isFinite(pan) ? Math.max(-0.85, Math.min(0.85, pan)) : 0;
+    if (Math.abs(clampedPan) >= 0.03 && ctx && typeof ctx.createStereoPanner === 'function') {
+      try {
+        const panner = ctx.createStereoPanner();
+        if (panner && panner.pan) {
+          if (typeof panner.pan.setValueAtTime === 'function') {
+            panner.pan.setValueAtTime(clampedPan, Number.isFinite(ctx.currentTime) ? ctx.currentTime : 0);
+          } else {
+            panner.pan.value = clampedPan;
+          }
+          srcNode.connect(panner);
+          panner.connect(destBus);
+          return;
+        }
+      } catch (_) {}
+    }
+    srcNode.connect(destBus);
+  },
+
   _acquireVoiceSlot() {
     const cap = this.maxActiveVoices || 24;
     if (this.activeVoices >= cap) return null;
@@ -853,7 +884,7 @@ const NeonAudio = {
     }
   },
 
-  _tone(freqStart, freqEnd, durationSec, type = 'sine', gainPeak = 0.25, delaySec = 0, targetBus = 'combat', pitchJitter = 0.02) {
+  _tone(freqStart, freqEnd, durationSec, type = 'sine', gainPeak = 0.25, delaySec = 0, targetBus = 'combat', pitchJitter = 0.02, pan = 0) {
     const ctx = this._ensureCtx();
     if (!ctx || !this.master) return;
     const releaseVoice = this._acquireVoiceSlot();
@@ -881,7 +912,7 @@ const NeonAudio = {
       gain.gain.linearRampToValueAtTime(peak, t0 + attack);
       gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
       osc.connect(gain);
-      gain.connect(this._getBus(targetBus));
+      this._connectPannedOutput(ctx, gain, targetBus, pan);
       osc.onended = releaseVoice;
       osc.start(t0);
       osc.stop(t0 + dur + 0.01);
@@ -890,7 +921,7 @@ const NeonAudio = {
     }
   },
 
-  _noiseBurst(filterType = 'lowpass', freqStart = 1200, freqEnd = 400, q = 1.5, durationSec = 0.06, gainPeak = 0.12, bus = 'combat', delaySec = 0) {
+  _noiseBurst(filterType = 'lowpass', freqStart = 1200, freqEnd = 400, q = 1.5, durationSec = 0.06, gainPeak = 0.12, bus = 'combat', delaySec = 0, pan = 0) {
     if (this._isMuted()) return;
     const ctx = this._ensureCtx();
     if (!ctx || !this.master || typeof ctx.createBufferSource !== 'function') return;
@@ -936,7 +967,7 @@ const NeonAudio = {
         src.connect(gain);
       }
 
-      gain.connect(this._getBus(bus));
+      this._connectPannedOutput(ctx, gain, bus, pan);
       src.onended = releaseVoice;
       src.start(t0);
       src.stop(t0 + dur + 0.01);
@@ -1100,7 +1131,7 @@ const NeonAudio = {
     this.haptic('heavy');
   },
 
-  playKill(isElite = false, isBoss = false) {
+  playKill(isElite = false, isBoss = false, pan = 0) {
     if (this._isMuted()) return;
     if (!isBoss && !this._hasCombatHeadroom()) return;
     const now = this._nowMs();
@@ -1110,12 +1141,12 @@ const NeonAudio = {
     if (isBoss) {
       this.duckCombat(0.28, 0.45);
     }
-    this._tone(isBoss ? 140 : 115, 44, isBoss ? 0.22 : 0.08, 'sine', isBoss ? 0.35 : 0.15, 0, targetBus, 0.02);
+    this._tone(isBoss ? 140 : 115, 44, isBoss ? 0.22 : 0.08, 'sine', isBoss ? 0.35 : 0.15, 0, targetBus, 0.02, pan);
     if (isBoss) {
-      this._tone(587.33, 880.0, 0.24, 'triangle', 0.26, 0.04, 'priority', 0.015);
+      this._tone(587.33, 880.0, 0.24, 'triangle', 0.26, 0.04, 'priority', 0.015, pan);
       this.haptic('heavy');
     } else if (isElite) {
-      this._tone(440.0, 659.25, 0.14, 'triangle', 0.18, 0.02, 'combat', 0.015);
+      this._tone(440.0, 659.25, 0.14, 'triangle', 0.18, 0.02, 'combat', 0.015, pan);
       this.haptic('medium');
     }
   },
@@ -1171,30 +1202,30 @@ const NeonAudio = {
     this.haptic('heavy');
   },
 
-  playBossTelegraph(kind = 'attack') {
+  playBossTelegraph(kind = 'attack', pan = 0) {
     if (this._isMuted()) return;
     const heavyDuck = kind === 'shatter' || kind === 'expose' || kind === 'slam';
     this.duckCombat(heavyDuck ? 0.26 : 0.32, 0.40);
     if (kind === 'teleport') {
-      this._tone(520, 190, 0.22, 'sine', 0.18, 0, 'priority', 0.025);
-      this._tone(920, 340, 0.2, 'triangle', 0.14, 0.05, 'priority', 0.025);
+      this._tone(520, 190, 0.22, 'sine', 0.18, 0, 'priority', 0.025, pan);
+      this._tone(920, 340, 0.2, 'triangle', 0.14, 0.05, 'priority', 0.025, pan);
       this.haptic('light');
     } else if (kind === 'shatter') {
-      this._tone(780, 160, 0.28, 'sawtooth', 0.24, 0, 'priority', 0.025);
-      this._tone(220, 620, 0.24, 'triangle', 0.2, 0.04, 'priority', 0.025);
+      this._tone(780, 160, 0.28, 'sawtooth', 0.24, 0, 'priority', 0.025, pan);
+      this._tone(220, 620, 0.24, 'triangle', 0.2, 0.04, 'priority', 0.025, pan);
       this.haptic('heavy');
     } else if (kind === 'expose' || kind === 'slam') {
-      this._tone(160, 52, 0.26, 'sawtooth', 0.26, 0, 'priority', 0.025);
-      this._tone(660, 990, 0.2, 'triangle', 0.2, 0.05, 'priority', 0.025);
+      this._tone(160, 52, 0.26, 'sawtooth', 0.26, 0, 'priority', 0.025, pan);
+      this._tone(660, 990, 0.2, 'triangle', 0.2, 0.05, 'priority', 0.025, pan);
       this.haptic('heavy');
     } else {
-      this._tone(240, 560, 0.22, 'sawtooth', 0.18, 0, 'priority', 0.025);
-      this._tone(140, 110, 0.25, 'triangle', 0.14, 0.04, 'priority', 0.025);
+      this._tone(240, 560, 0.22, 'sawtooth', 0.18, 0, 'priority', 0.025, pan);
+      this._tone(140, 110, 0.25, 'triangle', 0.14, 0.04, 'priority', 0.025, pan);
       this.haptic('medium');
     }
   },
 
-  playHitFeedback(kind = 'armor') {
+  playHitFeedback(kind = 'armor', pan = 0) {
     if (this._isMuted() || !this._hasCombatHeadroom()) return;
     const now = this._nowMs();
     if (kind === 'shatter') {
@@ -1205,18 +1236,18 @@ const NeonAudio = {
       this._lastImpactTime = now;
     }
     if (kind === 'shield') {
-      this._noiseBurst('bandpass', 2400, 1450, 7.0, 0.055, 0.095, 'combat');
-      this._tone(920, 620, 0.06, 'triangle', 0.10, 0, 'combat', 0.025);
+      this._noiseBurst('bandpass', 2400, 1450, 7.0, 0.055, 0.095, 'combat', 0, pan);
+      this._tone(920, 620, 0.06, 'triangle', 0.10, 0, 'combat', 0.025, pan);
     } else if (kind === 'weakspot') {
-      this._tone(740, 1480, 0.055, 'sawtooth', 0.14, 0, 'priority', 0.02);
-      this._tone(1480, 2217.46, 0.065, 'sine', 0.12, 0.012, 'priority', 0.02);
+      this._tone(740, 1480, 0.055, 'sawtooth', 0.14, 0, 'priority', 0.02, pan);
+      this._tone(1480, 2217.46, 0.065, 'sine', 0.12, 0.012, 'priority', 0.02, pan);
     } else if (kind === 'shatter') {
-      this._noiseBurst('highpass', 2800, 1200, 4.5, 0.075, 0.10, 'combat');
-      this._tone(1318.51, 880, 0.07, 'triangle', 0.11, 0, 'combat', 0.03);
-      this._tone(1760, 1046.5, 0.065, 'sine', 0.085, 0.014, 'combat', 0.03);
+      this._noiseBurst('highpass', 2800, 1200, 4.5, 0.075, 0.10, 'combat', 0, pan);
+      this._tone(1318.51, 880, 0.07, 'triangle', 0.11, 0, 'combat', 0.03, pan);
+      this._tone(1760, 1046.5, 0.065, 'sine', 0.085, 0.014, 'combat', 0.03, pan);
     } else {
-      this._noiseBurst('lowpass', 520, 180, 2.2, 0.06, 0.11, 'combat');
-      this._tone(135, 68, 0.07, 'sine', 0.13, 0, 'combat', 0.02);
+      this._noiseBurst('lowpass', 520, 180, 2.2, 0.06, 0.11, 'combat', 0, pan);
+      this._tone(135, 68, 0.07, 'sine', 0.13, 0, 'combat', 0.02, pan);
     }
   },
 
@@ -1232,17 +1263,45 @@ const NeonAudio = {
     this.haptic('medium');
   },
 
-  playEnemyTelegraph(kind = 'aim_lock') {
+  playEnemyTelegraph(kind = 'aim_lock', pan = 0) {
     if (this._isMuted() || !this._hasCombatHeadroom()) return;
     const now = this._nowMs();
     if (now - this._lastTelegraphTime < 220) return;
     this._lastTelegraphTime = now;
     if (kind === 'fuse') {
-      this._tone(520, 980, 0.075, 'triangle', 0.11, 0, 'combat', 0.015);
-      this._tone(780, 1320, 0.065, 'sine', 0.085, 0.045, 'combat', 0.015);
+      this._tone(520, 980, 0.075, 'triangle', 0.11, 0, 'combat', 0.015, pan);
+      this._tone(780, 1320, 0.065, 'sine', 0.085, 0.045, 'combat', 0.015, pan);
     } else {
-      this._tone(1180, 1680, 0.045, 'sine', 0.095, 0, 'combat', 0.01);
-      this._tone(1680, 1680, 0.035, 'triangle', 0.07, 0.032, 'combat', 0.01);
+      this._tone(1180, 1680, 0.045, 'sine', 0.095, 0, 'combat', 0.01, pan);
+      this._tone(1680, 1680, 0.035, 'triangle', 0.07, 0.032, 'combat', 0.01, pan);
+    }
+  },
+
+  playLowHullPulse(hpRatio = 0.2) {
+    if (this._isMuted()) return;
+    const ratio = Number(hpRatio);
+    if (!Number.isFinite(ratio) || ratio <= 0 || ratio > 0.25) return;
+    const now = this._nowMs();
+    if (now - (this._lastLowHullTime || -10000) < 1600) return;
+    this._lastLowHullTime = now;
+    this._tone(82, 48, 0.14, 'sine', 0.16, 0, 'priority', 0);
+    this._tone(523.25, 440.0, 0.08, 'triangle', 0.075, 0.055, 'priority', 0);
+  },
+
+  playDescentWaveCue(depth = 1, isWardenWave = false) {
+    if (this._isMuted()) return;
+    const now = this._nowMs();
+    if (now - (this._lastDescentCueTime || -10000) < 800) return;
+    this._lastDescentCueTime = now;
+    const d = Math.max(1, Math.min(25, Math.floor(Number(depth) || 1)));
+    const base = 196.0 * (1 + Math.min(0.45, (d - 1) * 0.03));
+    if (isWardenWave) {
+      this.duckCombat(0.32, 0.45);
+      this._tone(base * 0.5, base * 0.75, 0.28, 'sawtooth', 0.18, 0, 'priority', 0.01);
+      this._tone(base * 1.5, base * 2.0, 0.24, 'triangle', 0.16, 0.06, 'priority', 0.01);
+    } else {
+      this._tone(base, base * 1.4983, 0.18, 'triangle', 0.14, 0, 'priority', 0.01);
+      this._tone(base * 1.4983, base * 2.0, 0.16, 'sine', 0.10, 0.045, 'priority', 0.01);
     }
   },
 

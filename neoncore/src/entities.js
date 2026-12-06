@@ -1425,7 +1425,8 @@ class Enemy extends Entity {
                 if (this._fuseWarningFrac >= 0.5 && !this._fuseAudioPlayed) {
                     this._fuseAudioPlayed = true;
                     if (typeof NeonAudio !== 'undefined' && NeonAudio && typeof NeonAudio.playEnemyTelegraph === 'function') {
-                        NeonAudio.playEnemyTelegraph('fuse');
+                        const pan = (typeof NeonAudio.computeStereoPan === 'function' && activeGame) ? NeonAudio.computeStereoPan(this.x, activeGame.player ? activeGame.player.x : this.x, 600) : 0;
+                        NeonAudio.playEnemyTelegraph('fuse', pan);
                     }
                 }
             } else {
@@ -1498,7 +1499,8 @@ class Enemy extends Entity {
                             if (!this._aimLockAudioPlayed && (this.type === 'ranger' || this.type === 'artillery' || this.type === 'commander') && playerDist <= 780) {
                                 this._aimLockAudioPlayed = true;
                                 if (typeof NeonAudio !== 'undefined' && NeonAudio && typeof NeonAudio.playEnemyTelegraph === 'function') {
-                                    NeonAudio.playEnemyTelegraph('aim_lock');
+                                    const pan = (typeof NeonAudio.computeStereoPan === 'function' && activeGame) ? NeonAudio.computeStereoPan(this.x, activeGame.player ? activeGame.player.x : this.x, 600) : 0;
+                                    NeonAudio.playEnemyTelegraph('aim_lock', pan);
                                 }
                             }
                         }

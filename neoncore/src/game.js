@@ -1211,12 +1211,26 @@ class Game {
     return newlyUnlocked;
   }
 
-  _playAudio(method, arg1, arg2) {
+  _playAudio(method, arg1, arg2, arg3) {
     if (typeof NeonAudio !== 'undefined' && NeonAudio && typeof NeonAudio[method] === 'function') {
-      if (arg2 !== undefined) NeonAudio[method](arg1, arg2);
+      if (arg3 !== undefined) NeonAudio[method](arg1, arg2, arg3);
+      else if (arg2 !== undefined) NeonAudio[method](arg1, arg2);
       else if (arg1 !== undefined) NeonAudio[method](arg1);
       else NeonAudio[method]();
     }
+  }
+
+  _getAudioPan(worldX) {
+    if (!Number.isFinite(worldX)) return 0;
+    const refX = (this.camera && Number.isFinite(this.camera.x))
+      ? this.camera.x
+      : (this.player && Number.isFinite(this.player.x) ? this.player.x : worldX);
+    const cw = (this.canvas && Number.isFinite(this.canvas.width) && this.canvas.width > 0) ? this.canvas.width : 1200;
+    const hw = Math.max(200, cw * 0.5);
+    if (typeof NeonAudio !== 'undefined' && NeonAudio && typeof NeonAudio.computeStereoPan === 'function') {
+      return NeonAudio.computeStereoPan(worldX, refX, hw);
+    }
+    return Math.max(-0.85, Math.min(0.85, (worldX - refX) / hw));
   }
 
   teleportPlayerTo(tx, ty, label = 'WARP COMPLETE', color = '#00ffff') {
@@ -1999,6 +2013,9 @@ class Game {
               this.killStreak = Math.max(0, Math.floor(this.killStreak * 0.5));
           }
           if (typeof NeonAudio !== 'undefined') NeonAudio.playDamage();
+          if (this.player && this.player.hp > 0 && (this.player.maxHp || 100) > 1 && (this.player.hp / this.player.maxHp) <= 0.25) {
+              this._playAudio('playLowHullPulse', this.player.hp / this.player.maxHp);
+          }
           this.triggerShake(4, 0.14);
           if (stats.attributeMilestones && stats.attributeMilestones.kc30) {
               this.evasiveBurstTimer = Math.max(this.evasiveBurstTimer || 0, 1.8);
@@ -5983,6 +6000,9 @@ class Game {
       this.descentWaveTimer = waveWindow;
       this.descentWaveMaxTimer = waveWindow;
       const depth = this.descentDepth;
+      if (descentAdvanced) {
+        this._playAudio('playDescentWaveCue', depth, depth % 5 === 0);
+      }
       const lore5 = depth >= 5 ? this.queueTransmission('descent_depth_5') : false;
       const lore10 = depth >= 10 ? this.queueTransmission('descent_depth_10') : false;
       const unlockedDescentFeats = (descentAdvanced || depth >= 5)
@@ -6139,7 +6159,8 @@ class Game {
     }
     this.bossTelegraphs.push(tg);
     if (typeof NeonAudio !== 'undefined' && NeonAudio.playBossTelegraph) {
-      NeonAudio.playBossTelegraph(tg.kind === 'teleport_rift' ? 'teleport' : 'attack');
+      const tgX = tg.kind === 'teleport_rift' ? tg.tx : tg.x;
+      NeonAudio.playBossTelegraph(tg.kind === 'teleport_rift' ? 'teleport' : 'attack', this._getAudioPan(tgX));
     }
     return tg;
   }
@@ -14634,7 +14655,7 @@ class Game {
               this.populatedCells.set(e.cellKey, { active: false, clearedAt: this.runTime });
           }
       }
-      if (typeof NeonAudio !== 'undefined') NeonAudio.playKill(e.isElite, e.isBoss);
+      if (typeof NeonAudio !== 'undefined') NeonAudio.playKill(e.isElite, e.isBoss, this._getAudioPan(e.x));
       if (e.isElite || e.isBoss || e.isNemesis || (this.killStreak > 0 && this.killStreak % 5 === 0)) {
           const isHigh = Boolean(e.isElite || e.isBoss || e.isNemesis);
           const swLife = e.isBoss ? 0.58 : (isHigh ? 0.44 : 0.34);

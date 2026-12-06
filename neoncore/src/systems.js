@@ -2380,6 +2380,7 @@ const NeonSystems = (() => {
 
     // 2. Apply Equipped Modules, Slot Implicits, Synergy Affixes, Shards, Harmonic Sequences & Signatures/Relics
     const seqGroups = new Map();
+    const socketCounts = {};
     for (const slot of ALL_SLOT_KEYS) {
       const mod = equipped[slot];
       if (!mod || typeof mod !== 'object') continue;
@@ -2409,6 +2410,7 @@ const NeonSystems = (() => {
           current.socketedElemBonuses[socket.element] += bonus.elemDamage;
           stateAcc.rawAttenuation += bonus.attenuation;
           current.socketedShardCount += 1;
+          socketCounts[socket.element] = (socketCounts[socket.element] || 0) + 1;
           if (!current.dominantShardElement) current.dominantShardElement = socket.element;
         }
         const seq = detectHarmonicSequence(mod);
@@ -2489,7 +2491,21 @@ const NeonSystems = (() => {
     const attrPen = ((current.attributeMilestones && current.attributeMilestones.dp50) ? 0.08 : 0)
       + Math.min(0.14, (pSR || 0) * 0.003);
     const purePen = (current.harmonicTraits && current.harmonicTraits.purePenBonus) || 0;
-    current.elementalPenetration = Math.min(0.40, _roundTo((current.elementalPenetration || 0) + purePen + attrPen + masteryPen, 3));
+    const rawPen = _roundTo((current.elementalPenetration || 0) + purePen + attrPen + masteryPen, 3);
+    current.elementalPenetration = Math.min(0.40, rawPen);
+    if (rawPen > 0.40) {
+      const excessPen = rawPen - 0.40;
+      const overflowBonus = _roundTo(Math.min(0.25, excessPen * 1.5), 3);
+      const activeEls = SHARD_ELEMENTS.filter(el => (socketCounts[el] || 0) > 0);
+      if (activeEls.length > 0) {
+        const share = _roundTo(overflowBonus / activeEls.length, 3);
+        for (const el of activeEls) {
+          current.elemBonuses[el] = _roundTo((current.elemBonuses[el] || 0) + share, 3);
+        }
+      } else if (current.dominantShardElement && current.elemBonuses[current.dominantShardElement] != null) {
+        current.elemBonuses[current.dominantShardElement] = _roundTo((current.elemBonuses[current.dominantShardElement] || 0) + overflowBonus, 3);
+      }
+    }
 
     // 3. Structural Vitality Barrier bonus when Barrier > 0 (from modules, Aegis Matrix, or Synthetic Singularity)
     const hasBarrier = current.bonusEnergyShield > 0

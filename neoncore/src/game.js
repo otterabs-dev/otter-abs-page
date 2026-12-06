@@ -304,6 +304,8 @@ class Game {
       active: false, x: 0, y: 0, angle: 0, color: '#ffffff', kind: 'hit', timer: 0, maxTimer: 0.14
     }));
     this._aimTarget = null;
+    this._orbiterEffectsScratch = {};
+    this._orbiterStatsScratch = { specialEffects: this._orbiterEffectsScratch };
     this.igniteHitCounter = 0;
     this.freezeHitCounter = 0;
     this.overchargeTimer = 0;
@@ -2158,12 +2160,62 @@ class Game {
       return null;
   }
 
+  _syncOrbitingSatellites(stats) {
+      if (!stats || !stats.specialEffects || !stats.specialEffects.orbiting || !this.player || !Array.isArray(this.projectiles)) {
+          return;
+      }
+      const orbFx = this._orbiterEffectsScratch || (this._orbiterEffectsScratch = {});
+      for (const k in orbFx) {
+          if (Object.prototype.hasOwnProperty.call(orbFx, k)) delete orbFx[k];
+      }
+      const srcFx = stats.specialEffects;
+      for (const k in srcFx) {
+          if (!Object.prototype.hasOwnProperty.call(srcFx, k)) continue;
+          if (k === 'split' || k === 'fork' || k === 'returnToSender') continue;
+          orbFx[k] = srcFx[k];
+      }
+      const orbStats = this._orbiterStatsScratch || (this._orbiterStatsScratch = {});
+      Object.assign(orbStats, stats);
+      orbStats.pierce = Infinity;
+      orbStats.specialEffects = orbFx;
+
+      const isFireConv = Boolean(srcFx.avatarOfFire);
+      let orbiterCount = 0;
+      for (let i = 0; i < this.projectiles.length; i++) {
+          const p = this.projectiles[i];
+          if (!p || !p.isOrbiting) continue;
+          orbiterCount++;
+          p._baseElement = p._baseElement || p.element || 'none';
+          p.stats = orbStats;
+          p.specialEffects = orbFx;
+          p.baseDamage = stats.damage;
+          p.damage = stats.damage;
+          p.pierce = Infinity;
+          p.element = isFireConv ? 'fire' : p._baseElement;
+      }
+
+      const maxOrbiters = (srcFx.orbiting.level || 1) * 2;
+      if (orbiterCount < maxOrbiters) {
+          const orbiterElement = this.getWeightedRandomElement(stats);
+          const orbAngle = (Math.PI * 2 / maxOrbiters) * orbiterCount;
+          const newOrb = new Projectile(
+              this.player.x, this.player.y, 0, 0, orbStats, true, orbAngle, orbiterElement
+          );
+          newOrb._baseElement = orbiterElement;
+          this.projectiles.push(newOrb);
+      }
+  }
+
   fireBloodNova(stats) {
       this._playAudio('playAbilityProc', 'blood_nova', 'blood');
       const radius = 200 * this.getPulseRadiusMult(stats);
-      const dmg = stats.damage * this.getElemDamageMult(stats, 'blood');
+      const novaEl = this._resolveProcElement(stats, 'blood');
+      const dmg = stats.damage * this.getElemDamageMult(stats, novaEl);
       const dmgOpts = (stats && stats.attributeMilestones && stats.attributeMilestones.dp50) ? { ignoreShieldAndResist: 0.25 } : null;
-      for (let i = 0; i < 30; i++) this._pushParticle(this.player.x, this.player.y, '#ff0055', false);
+      const ht = (stats && stats.harmonicTraits) || {};
+      const statusDurMult = ((stats && stats.attributeMilestones && stats.attributeMilestones.sr15) ? 1.30 : 1.0) * (ht.dualStatusDurMult || 1.0);
+      const particleColor = novaEl === 'fire' ? '#ff6622' : '#ff0055';
+      for (let i = 0; i < 30; i++) this._pushParticle(this.player.x, this.player.y, particleColor, false);
       let hitCount = 0;
       const bp = this._getBroadphase();
       const list = bp
@@ -2173,7 +2225,14 @@ class Game {
           const e = list[i];
           if (!e || e.markedForDeletion) continue;
           if (Math.hypot(this.player.x - e.x, this.player.y - e.y) < radius) {
+              const wasBurning = Boolean(e.dots && e.dots.some(d => d.type === 'burn'));
               e.takeDamage(dmg, dmgOpts);
+              if (novaEl === 'fire') {
+                  this._applyScaledDot(e, Math.max(2, dmg * 0.40 * (stats.burnDamageMult || 1.0)), 3.5 * statusDurMult, 'burn');
+                  this._triggerThermalFlare(e, stats, wasBurning, dmgOpts);
+              } else {
+                  this._applyScaledDot(e, Math.max(2, dmg * 0.40), 3.5 * statusDurMult, 'bleed');
+              }
               hitCount++;
           }
       }
@@ -2953,30 +3012,8 @@ class Game {
         }
     }
 
-    // Maintain Orbiters
-    if (stats.specialEffects.orbiting) {
-        let orbiterCount = 0;
-        for (let i = 0; i < this.projectiles.length; i++) {
-            if (this.projectiles[i].isOrbiting) orbiterCount++;
-        }
-        const maxOrbiters = stats.specialEffects.orbiting.level * 2;
-        if (orbiterCount < maxOrbiters) {
-            const orbiterElement = this.getWeightedRandomElement(stats);
-            const orbiterEffects = { ...stats.specialEffects };
-            delete orbiterEffects.split;
-            delete orbiterEffects.fork;
-            delete orbiterEffects.returnToSender;
-            const orbiterStats = {
-                ...stats,
-                pierce: Infinity,
-                specialEffects: orbiterEffects
-            };
-            const orbAngle = (Math.PI * 2 / maxOrbiters) * orbiterCount;
-            this.projectiles.push(new Projectile(
-                this.player.x, this.player.y, 0, 0, orbiterStats, true, orbAngle, orbiterElement
-            ));
-        }
-    }
+    // Maintain Orbiters (zero-GC dynamic stat sync)
+    this._syncOrbitingSatellites(stats);
 
     // Autonomous Architect Turrets
     if (stats.specialEffects.ancestralBond) {
@@ -6998,10 +7035,10 @@ class Game {
       for (let ei = 0; ei < hitCandidates.length; ei++) {
         const e = hitCandidates[ei];
         const hitCountOnE = p.enemyHitCounts ? (p.enemyHitCounts.get(e) || 0) : 0;
-        if (!e.markedForDeletion && !e.retreatingForBoss && !p.piercedEnemies.has(e) && hitCountOnE < 2) {
+        if (!e.markedForDeletion && !e.retreatingForBoss && !p.piercedEnemies.has(e) && (p.isOrbiting || hitCountOnE < 2)) {
           const dist = Math.hypot(p.x - e.x, p.y - e.y);
           if (dist < p.radius + e.radius) {
-            if (p.enemyHitCounts) p.enemyHitCounts.set(e, hitCountOnE + 1);
+            if (p.enemyHitCounts && !p.isOrbiting) p.enemyHitCounts.set(e, hitCountOnE + 1);
             const prevMatrixShield = e.matrixShield || 0;
             let aegisShattered = false;
             const effectiveEl = (stats.specialEffects && stats.specialEffects.avatarOfFire) ? 'fire' : p.element;
@@ -7371,6 +7408,7 @@ class Game {
             }
             if (!stats.specialEffects.avatarOfFire && p.specialEffects.smite && Math.random() < 0.2 * p.specialEffects.smite.level) {
                 this.lightnings.push(new Lightning(e.x, e.y - 500, e.x, e.y, '#ffffaa', true));
+                e.holyMarkedTimer = Math.max(e.holyMarkedTimer || 0, 4.0 * statusDurMult);
                 e.takeDamage(stats.damage * 3 * this.getElemDamageMult(stats, 'holy'), hitOpts);
                 this._playAudio('playAbilityProc', 'smite', 'holy');
             }
@@ -7381,12 +7419,14 @@ class Game {
             }
             
             p.piercedEnemies.add(e);
-            if (p.specialEffects.sniper) {
-                p.pierceDamageMult *= 0.7;
-                p.damage *= 0.7;
-            } else if (p.pierce > 0) {
-                p.pierceDamageMult *= 0.80;
-                p.damage *= 0.80;
+            if (!p.isOrbiting) {
+                if (p.specialEffects.sniper) {
+                    p.pierceDamageMult *= 0.7;
+                    p.damage *= 0.7;
+                } else if (p.pierce > 0) {
+                    p.pierceDamageMult *= 0.80;
+                    p.damage *= 0.80;
+                }
             }
 
             if (p.piercedEnemies.size === 1) {

@@ -231,11 +231,15 @@ class StatManager {
     current.pierce = Math.min(maxPierce, rawPierce);
     current.bounce = Math.min(2, rawBounce);
 
-    // Clamp safe bounds
+    // Clamp safe bounds (convert Crit Chance > 0.75 into bonus Crit Multiplier)
+    const excessCrit = Math.max(0, (current.critChance || 0) - 0.75);
+    if (excessCrit > 0) {
+      current.critMultiplier = (current.critMultiplier || 1.2) + excessCrit * 1.5;
+    }
     current.damageMitigation = Math.min(0.52, Math.max(0, current.damageMitigation || 0));
     current.phaseEvasion = Math.min(0.26, Math.max(0, current.phaseEvasion || 0));
     current.critChance = Math.min(0.75, Math.max(0, current.critChance));
-    current.critMultiplier = Math.min(3.5, Math.max(1.2, current.critMultiplier));
+    current.critMultiplier = Math.min(excessCrit > 0 ? 4.25 : 3.5, Math.max(1.2, current.critMultiplier));
     current.fireRate = Math.min(20, Math.max(0.25, current.fireRate));
     current.projectileSpeed = Math.min(1500, Math.max(100, current.projectileSpeed));
     current.speed = Math.min(420, Math.max(80, current.speed));

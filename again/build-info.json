@@ -1,10 +1,10 @@
 {
     "app":  "AGAIN AGAIN AGAIN (JumpNRun)",
     "channel":  "LIVE WEB • NÄCHTLICHE UPDATES",
-    "updatedAtIso":  "2026-12-06T12:27:36+01:00",
+    "updatedAtIso":  "2026-12-06T14:51:08+01:00",
     "updatedDate":  "06.12.2026",
-    "updatedTime":  "12:27",
-    "branch":  "nightly/2026-12-06",
-    "commit":  "d90ab0c",
-    "headline":  "Weiches N++-Vektor-Rig (react-native-svg) mit artikulierten Gliedmaßen, Bezier-Haarlocke \u0026 6 Evolution-Stufen"
+    "updatedTime":  "14:51",
+    "branch":  "nightly/2026-12-06-r3",
+    "commit":  "9779005",
+    "headline":  "Diegetische SVG-Puzzle-Leitungen, Schwellenlinien \u0026 Siegel statt Debug-Regelschildern (inkl. Puzzle-Visual-Capture)"
 }

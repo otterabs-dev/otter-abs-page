@@ -8520,7 +8520,7 @@ class Game {
             ctx.stroke();
 
             ctx.fillStyle = g.color;
-            ctx.font = 'bold 11px monospace';
+            ctx.font = 'bold 13.5px system-ui, -apple-system, sans-serif';
             ctx.textAlign = 'center';
             ctx.fillText(`SEALED GATE [${g.element.toUpperCase()}]`, g.cx, g.cy - 18);
           } else {
@@ -8554,7 +8554,7 @@ class Game {
             ctx.stroke();
           }
           ctx.fillStyle = pad.color;
-          ctx.font = 'bold 10px monospace';
+          ctx.font = 'bold 13.5px system-ui, -apple-system, sans-serif';
           ctx.textAlign = 'center';
           const prefix = pad.kind === 'deep' ? 'DEEP:' : (pad.kind === 'outpost' ? 'OUTPOST:' : 'WARP:');
           ctx.fillText(unlocked ? `⇄ ${prefix}${pad.element.toUpperCase()}` : `${prefix}LOCKED`, pad.x, pad.y + 4);
@@ -8606,7 +8606,7 @@ class Game {
             ctx.stroke();
           }
           ctx.fillStyle = linked ? '#00ffff' : b.color;
-          ctx.font = 'bold 11px monospace';
+          ctx.font = 'bold 13.5px system-ui, -apple-system, sans-serif';
           ctx.textAlign = 'center';
           ctx.fillText(linked ? ((b.returnProgress || 0) > 0 ? 'WARPING TO SANCTUM...' : `${b.name} [⇄ SANCTUM]`) : `SYNC ${b.name}`, b.x, b.y - 28);
           ctx.restore();
@@ -8629,7 +8629,7 @@ class Game {
           ctx.stroke();
         }
         ctx.fillStyle = dp.color;
-        ctx.font = 'bold 11px monospace';
+        ctx.font = 'bold 13.5px system-ui, -apple-system, sans-serif';
         ctx.textAlign = 'center';
         ctx.fillText(this.isDailyRun ? 'DAILY ACTIVE' : 'DAILY RIFT', dp.x, dp.y + 4);
         ctx.restore();
@@ -8896,7 +8896,7 @@ class Game {
             ctx.arc(rc.x, rc.y, rc.radius + 8, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, rc.progress / rc.holdRequired));
             ctx.stroke();
           }
-          ctx.font = 'bold 11px monospace';
+          ctx.font = 'bold 13.5px system-ui, -apple-system, sans-serif';
           ctx.textAlign = 'center';
           ctx.fillText(rescued ? `${rc.label} [FREED]` : `RESCUE ${rc.entityId.toUpperCase()}`, rc.x, rc.y - 16);
           ctx.restore();
@@ -8932,7 +8932,7 @@ class Game {
             ctx.arc(pact.x, pact.y, pact.radius + 6, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, pact.progress / pact.holdRequired));
             ctx.stroke();
           }
-          ctx.font = 'bold 11px monospace';
+          ctx.font = 'bold 13.5px system-ui, -apple-system, sans-serif';
           ctx.textAlign = 'center';
           ctx.fillText('VOLATILE PACT [NO HULL DMG]', pact.x, pact.y - 30);
           ctx.restore();
@@ -8958,7 +8958,7 @@ class Game {
           ctx.beginPath();
           ctx.arc(w.x, w.y, 14, 0, Math.PI * 2);
           ctx.fill();
-          ctx.font = 'bold 11px monospace';
+          ctx.font = 'bold 13.5px system-ui, -apple-system, sans-serif';
           ctx.textAlign = 'center';
           ctx.fillText('THE WANDERER', w.x, w.y - 28);
           ctx.restore();
@@ -8996,7 +8996,7 @@ class Game {
             ctx.arc(rig.x, rig.y, rig.radius + 7, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, rig.progress / rig.holdRequired));
             ctx.stroke();
           }
-          ctx.font = 'bold 11px monospace';
+          ctx.font = 'bold 13.5px system-ui, -apple-system, sans-serif';
           ctx.textAlign = 'center';
           ctx.fillText(rig.capturedThisRun ? 'EXTRACTOR DRAINED' : `${rig.name} [HOLD]`, rig.x, rig.y - 34);
           ctx.restore();
@@ -9139,7 +9139,7 @@ class Game {
             ctx.arc(cg.x, cg.y, cg.radius + 7, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, cg.progress / cg.holdRequired));
             ctx.stroke();
           }
-          ctx.font = 'bold 11px monospace';
+          ctx.font = 'bold 13.5px system-ui, -apple-system, sans-serif';
           ctx.textAlign = 'center';
           ctx.fillText(cg.collectedThisRun ? `${cg.name} [HARVESTED]` : `${cg.name} [+${cg.crystals || 1} CRYSTAL]`, cg.x, cg.y - 36);
           ctx.restore();
@@ -9176,7 +9176,7 @@ class Game {
             ctx.arc(aa.x, aa.y, aa.radius + 8, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, aa.progress / aa.holdRequired));
             ctx.stroke();
           }
-          ctx.font = 'bold 11px monospace';
+          ctx.font = 'bold 13.5px system-ui, -apple-system, sans-serif';
           ctx.textAlign = 'center';
           ctx.fillText(aa.clearedThisRun ? `${aa.name} [STABILIZED]` : `${aa.name} [HOLD FOR SHARD & MOD]`, aa.x, aa.y - 38);
           ctx.restore();
@@ -10149,7 +10149,7 @@ class Game {
       const labelX = gw.x + ux * 40;
       const labelY = gw.y + uy * 40;
       ctx.globalAlpha = 0.95;
-      ctx.font = 'bold 14px monospace';
+      ctx.font = 'bold 17px system-ui, -apple-system, sans-serif';
       ctx.textAlign = 'center';
       if (typeof ctx.strokeText === 'function') {
         ctx.lineWidth = 3.2;
@@ -10553,16 +10553,16 @@ class Game {
 
   _drawWorldLabel(ctx, text, x, y, color = '#ffffff', bgAlpha = 0.78) {
     ctx.save();
-    ctx.font = 'bold 12px system-ui, -apple-system, sans-serif';
+    ctx.font = 'bold 15px system-ui, -apple-system, sans-serif';
     ctx.textAlign = 'center';
-    const measured = typeof ctx.measureText === 'function' ? ctx.measureText(text).width : text.length * 7.2;
-    const pw = measured + 14;
+    const measured = typeof ctx.measureText === 'function' ? ctx.measureText(text).width : text.length * 8.6;
+    const pw = measured + 18;
     ctx.fillStyle = `rgba(3, 7, 18, ${bgAlpha})`;
-    ctx.fillRect(x - pw / 2, y - 12, pw, 17);
+    ctx.fillRect(x - pw / 2, y - 16, pw, 23);
     ctx.strokeStyle = color;
     ctx.globalAlpha = 0.60;
     ctx.lineWidth = 1.1;
-    ctx.strokeRect(x - pw / 2, y - 12, pw, 17);
+    ctx.strokeRect(x - pw / 2, y - 16, pw, 23);
     ctx.globalAlpha = 1;
     ctx.fillStyle = color;
     ctx.fillText(text, x, y + 1);
@@ -10586,17 +10586,17 @@ class Game {
     if (alpha <= 0.005) return false;
 
     const msg = String(text);
-    const maxW = 280;
+    const maxW = 360;
     ctx.save();
     ctx.shadowBlur = 0;
-    ctx.font = 'italic 11px system-ui, -apple-system, sans-serif';
+    ctx.font = 'italic 13.5px system-ui, -apple-system, sans-serif';
     ctx.textAlign = 'center';
     const rawW = typeof ctx.measureText === 'function' ? ctx.measureText(msg)?.width : null;
-    const textW = Math.min(maxW, Number.isFinite(rawW) && rawW > 0 ? rawW : msg.length * 6.0);
-    const pw = textW + 14;
+    const textW = Math.min(maxW, Number.isFinite(rawW) && rawW > 0 ? rawW : msg.length * 7.2);
+    const pw = textW + 18;
     ctx.globalAlpha = alpha * 0.58;
     ctx.fillStyle = 'rgba(3, 7, 18, 0.88)';
-    ctx.fillRect(x - pw / 2, y - 10, pw, 15);
+    ctx.fillRect(x - pw / 2, y - 14, pw, 20);
     ctx.globalAlpha = alpha;
     if (typeof ctx.strokeText === 'function') {
       ctx.strokeStyle = 'rgba(3, 7, 18, 0.9)';
@@ -10869,11 +10869,11 @@ class Game {
       ctx.textAlign = 'center';
       ctx.fillStyle = theme.primary;
       ctx.globalAlpha = 0.28;
-      ctx.font = 'bold 12px monospace';
+      ctx.font = 'bold 15px system-ui, -apple-system, sans-serif';
       ctx.fillText('SINGULARITY CRUCIBLE', cx, cy - 6);
       ctx.fillStyle = '#ffffff';
-      ctx.font = 'bold 15px monospace';
-      ctx.fillText(`DEPTH ${this.descentDepth || 1}`, cx, cy + 14);
+      ctx.font = 'bold 18px system-ui, -apple-system, sans-serif';
+      ctx.fillText(`DEPTH ${this.descentDepth || 1}`, cx, cy + 16);
     }
 
     // Cover Pylon Foundation Anchor Pads underneath solid cover walls
@@ -11424,23 +11424,23 @@ class Game {
       const txt = `${def.name} (${def.levelLabel})`;
       const affInfo = this.getBiomeAffinityText(def.id);
       const subTxt = affInfo ? `WEAK ${affInfo.weak} • RES ${affInfo.resist}` : '';
-      ctx.font = 'bold 11px system-ui, -apple-system, sans-serif';
+      ctx.font = 'bold 14px system-ui, -apple-system, sans-serif';
       ctx.textAlign = 'center';
-      const tw1 = typeof ctx.measureText === 'function' ? ctx.measureText(txt).width : txt.length * 6.8;
-      const tw2 = subTxt ? (typeof ctx.measureText === 'function' ? ctx.measureText(subTxt).width : subTxt.length * 6.0) : 0;
+      const tw1 = typeof ctx.measureText === 'function' ? ctx.measureText(txt).width : txt.length * 8.2;
+      const tw2 = subTxt ? (typeof ctx.measureText === 'function' ? ctx.measureText(subTxt).width : subTxt.length * 7.2) : 0;
       const tw = Math.max(tw1, tw2);
-      const boxH = subTxt ? 30 : 18;
+      const boxH = subTxt ? 38 : 22;
       ctx.fillStyle = 'rgba(4, 9, 22, 0.90)';
-      ctx.fillRect(lx - tw / 2 - 7, ly - 11, tw + 14, boxH);
+      ctx.fillRect(lx - tw / 2 - 9, ly - 14, tw + 18, boxH);
       ctx.strokeStyle = def.color || '#00ffff';
       ctx.lineWidth = 1.3;
-      ctx.strokeRect(lx - tw / 2 - 7, ly - 11, tw + 14, boxH);
+      ctx.strokeRect(lx - tw / 2 - 9, ly - 14, tw + 18, boxH);
       ctx.fillStyle = def.color || '#ffffff';
       ctx.fillText(txt, lx, ly + 1);
       if (subTxt) {
-        ctx.font = 'bold 9.5px system-ui, -apple-system, sans-serif';
+        ctx.font = 'bold 12px system-ui, -apple-system, sans-serif';
         ctx.fillStyle = '#d4f3ff';
-        ctx.fillText(subTxt, lx, ly + 14);
+        ctx.fillText(subTxt, lx, ly + 16);
       }
     }
     ctx.restore();
@@ -11764,7 +11764,7 @@ class Game {
         if (tg.exposeOnInside) {
           ctx.globalAlpha = 0.85;
           ctx.fillStyle = '#00ffaa';
-          ctx.font = 'bold 10px monospace';
+          ctx.font = 'bold 13.5px system-ui, -apple-system, sans-serif';
           ctx.textAlign = 'center';
           ctx.fillText('SAFE INSIDE', tg.x, tg.y + tg.innerRadius * 0.55);
         }

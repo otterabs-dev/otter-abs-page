@@ -1840,7 +1840,7 @@ class Enemy extends Entity {
         ctx.fill();
         ctx.stroke();
         ctx.rotate(-pRot);
-        ctx.font = 'bold 9px monospace';
+        ctx.font = 'bold 12.5px system-ui, -apple-system, sans-serif';
         ctx.textAlign = 'center';
         ctx.fillStyle = '#aaf8ff';
         ctx.fillText('AEGIS PYLON', 0, -pr - 8);
@@ -2572,7 +2572,7 @@ class Enemy extends Entity {
             ctx.arc(this.x, this.y, this.radius + 13, 0, Math.PI * 2);
             ctx.stroke();
             ctx.fillStyle = '#00ffaa';
-            ctx.font = 'bold 11px monospace';
+            ctx.font = 'bold 13.5px system-ui, -apple-system, sans-serif';
             ctx.textAlign = 'center';
             ctx.fillText('EXPOSED x1.85!', this.x, this.y - this.radius - 16);
             ctx.restore();
@@ -2656,7 +2656,7 @@ class Enemy extends Entity {
         ctx.arc(this.x, this.y, this.radius + 10, 0, Math.PI * 2);
         ctx.stroke();
         ctx.fillStyle = '#ffd700';
-        ctx.font = 'bold 10px monospace';
+        ctx.font = 'bold 13.5px system-ui, -apple-system, sans-serif';
         ctx.textAlign = 'center';
         ctx.fillText(`COURIER ${Math.max(1, Math.ceil(this.courierLife || 0))}s`, this.x, this.y - this.radius - 16);
         ctx.restore();
@@ -2677,7 +2677,7 @@ class Enemy extends Entity {
         ctx.arc(this.x, this.y, this.radius + 14, 0, Math.PI * 2);
         ctx.stroke();
         ctx.fillStyle = '#ffd700';
-        ctx.font = 'bold 10px monospace';
+        ctx.font = 'bold 13.5px system-ui, -apple-system, sans-serif';
         ctx.textAlign = 'center';
         ctx.fillText(`NEMESIS // ${this.nemesisCallsign || 'RIVAL'}`, this.x, this.y - this.radius - 19);
         ctx.restore();
@@ -2687,7 +2687,7 @@ class Enemy extends Entity {
     if (this.aggroAlertTimer > 0) {
         ctx.save();
         ctx.fillStyle = '#ff3366';
-        ctx.font = 'bold 14px monospace';
+        ctx.font = 'bold 17px system-ui, -apple-system, sans-serif';
         ctx.textAlign = 'center';
         ctx.fillText('!', this.x, this.y - this.radius - (this.eliteModifiers && this.eliteModifiers.length > 0 ? 22 : 10));
         ctx.restore();
@@ -4076,7 +4076,7 @@ class FloatingText {
         const alpha = remFrac >= 0.30 ? 1.0 : Math.max(0, remFrac / 0.30);
         ctx.save();
         ctx.globalAlpha = alpha;
-        ctx.font = `bold ${Math.round(15 * this.scale)}px system-ui, -apple-system, sans-serif`;
+        ctx.font = `bold ${Math.round(18 * this.scale)}px system-ui, -apple-system, sans-serif`;
         ctx.textAlign = 'center';
         if (ctx.strokeText) {
             ctx.lineWidth = 3.2;

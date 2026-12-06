@@ -1,12 +1,12 @@
 {
     "app":  "NeonCore (Void Core)",
     "channel":  "LIVE WEB • TÄGLICHE UPDATES",
-    "updatedAtIso":  "2026-12-06T12:39:26+01:00",
+    "updatedAtIso":  "2026-12-06T12:45:32+01:00",
     "updatedDate":  "06.12.2026",
-    "updatedTime":  "12:39",
-    "branch":  "nightly/2026-12-06-r5",
-    "commit":  "1eefe00",
-    "headline":  "Nightly 5/10 (tech_architecture_perf): FloatingText lifecycle fix, broadphase CoC \u0026 viewport culling",
+    "updatedTime":  "12:45",
+    "branch":  "nightly/2026-12-06-r6",
+    "commit":  "e20d82e",
+    "headline":  "Nightly 6/10 (cutscenes_transitions): Phase-fracture sigil (zero pan), signal-cut label \u0026 architect lattice",
     "adsenseClient":  "ca-pub-3667259962655426",
     "adBreakTestMode":  false
 }

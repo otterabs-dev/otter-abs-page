@@ -307,6 +307,9 @@ class Game {
     this._tacticalLinks = Array.from({ length: 24 }, () => ({
       active: false, kind: 'medic', x1: 0, y1: 0, x2: 0, y2: 0, color: '#33ff88'
     }));
+    this._phaseFractureEffects = Array.from({ length: 6 }, () => ({
+      active: false, x: 0, y: 0, timer: 0, maxTimer: 0.65, color: '#ff3366', phaseNum: 2
+    }));
     this._aimTarget = null;
     this._orbiterEffectsScratch = {};
     this._orbiterStatsScratch = { specialEffects: this._orbiterEffectsScratch };
@@ -2472,6 +2475,17 @@ class Game {
         const p = 1 - Math.max(0, sw.life / Math.max(0.05, sw.maxLife || 0.5));
         sw.r = 16 + (sw.maxR || 200) * p;
         if (sw.life <= 0) this.shockwaves.splice(i, 1);
+      }
+    }
+    if (this._phaseFractureEffects) {
+      for (let i = 0; i < this._phaseFractureEffects.length; i++) {
+        const pf = this._phaseFractureEffects[i];
+        if (!pf || !pf.active) continue;
+        pf.timer -= dt;
+        if (pf.timer <= 0) {
+          pf.active = false;
+          pf.timer = 0;
+        }
       }
     }
 
@@ -6413,6 +6427,7 @@ class Game {
       life: 0.56,
       maxLife: 0.56
     }, true);
+    this._emitPhaseFracture(boss.x, boss.y, fxCol, spec.audioPhase || 2);
 
     this.triggerSignalCut('phase', fxCol, spec.cutDur || 0.34, spec.cutLabel || 'PHASE SHIFT', {
       bossPhase: spec.audioPhase || 2,
@@ -9530,6 +9545,21 @@ class Game {
       ctx.moveTo(bp.x, bp.y - 28);
       ctx.lineTo(bp.x, bp.y + 28);
       ctx.stroke();
+
+      if (bp.isArchitect) {
+        const latReach = 148 - 76 * prog;
+        const latInner = 34 - 14 * prog;
+        ctx.strokeStyle = '#ffd700';
+        ctx.globalAlpha = 0.42 + 0.45 * prog;
+        ctx.lineWidth = 2.1;
+        ctx.beginPath();
+        for (let q = 0; q < 4; q++) {
+          const a = Math.PI * 0.25 + (Math.PI * 0.5) * q + prog * 0.35;
+          ctx.moveTo(bp.x + Math.cos(a) * latInner, bp.y + Math.sin(a) * latInner);
+          ctx.lineTo(bp.x + Math.cos(a) * latReach, bp.y + Math.sin(a) * latReach);
+        }
+        ctx.stroke();
+      }
       ctx.restore();
     }
 
@@ -9794,6 +9824,7 @@ class Game {
       ep.draw(ctx);
     }
     this._drawTacticalLinks(ctx);
+    this._drawPhaseFractureEffects(ctx);
     this.enemies.forEach(e => {
       const cullPad = (e._fireTelegraphProg > 0) ? 380 : 90;
       if (!e.isBoss && !e._pendingBlink && (e.x + cullPad < viewMinX || e.x - cullPad > viewMaxX || e.y + cullPad < viewMinY || e.y - cullPad > viewMaxY)) {
@@ -11896,6 +11927,68 @@ class Game {
     ctx.restore();
   }
 
+  _emitPhaseFracture(x, y, color = '#ff3366', phaseNum = 2) {
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !Array.isArray(this._phaseFractureEffects)) return null;
+    let slot = null;
+    for (let i = 0; i < this._phaseFractureEffects.length; i++) {
+      if (!this._phaseFractureEffects[i].active) {
+        slot = this._phaseFractureEffects[i];
+        break;
+      }
+    }
+    if (!slot) slot = this._phaseFractureEffects[0];
+    slot.active = true;
+    slot.x = x;
+    slot.y = y;
+    slot.maxTimer = 0.65;
+    slot.timer = 0.65;
+    slot.color = color || '#ff3366';
+    slot.phaseNum = Math.max(2, Math.floor(Number(phaseNum) || 2));
+    return slot;
+  }
+
+  _drawPhaseFractureEffects(ctx) {
+    if (!ctx || !Array.isArray(this._phaseFractureEffects)) return;
+    for (let i = 0; i < this._phaseFractureEffects.length; i++) {
+      const pf = this._phaseFractureEffects[i];
+      if (!pf || !pf.active || !(pf.timer > 0)) continue;
+      const maxT = Math.max(0.05, pf.maxTimer || 0.65);
+      const frac = Math.max(0, Math.min(1, pf.timer / maxT));
+      const prog = 1 - frac;
+      const hexR = 32 + 128 * prog;
+      const spokeInner = 16 + 22 * prog;
+      const spokeOuter = 44 + 148 * prog;
+      const rot = prog * 0.42;
+
+      ctx.save();
+      ctx.strokeStyle = pf.color || '#ff3366';
+      ctx.globalAlpha = 0.85 * frac;
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      for (let k = 0; k < 6; k++) {
+        const a = rot + (Math.PI / 3) * k;
+        const vx = pf.x + Math.cos(a) * hexR;
+        const vy = pf.y + Math.sin(a) * hexR;
+        if (k === 0) ctx.moveTo(vx, vy);
+        else ctx.lineTo(vx, vy);
+      }
+      if (typeof ctx.closePath === 'function') ctx.closePath();
+      ctx.stroke();
+
+      ctx.strokeStyle = '#ffffff';
+      ctx.globalAlpha = 0.70 * frac;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      for (let k = 0; k < 6; k++) {
+        const a = rot + (Math.PI / 3) * k;
+        ctx.moveTo(pf.x + Math.cos(a) * spokeInner, pf.y + Math.sin(a) * spokeInner);
+        ctx.lineTo(pf.x + Math.cos(a) * spokeOuter, pf.y + Math.sin(a) * spokeOuter);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
   _drawBossTelegraphs(ctx) {
     if (!this.bossTelegraphs || this.bossTelegraphs.length === 0) return;
     for (let i = 0; i < this.bossTelegraphs.length; i++) {
@@ -12524,11 +12617,12 @@ class Game {
 
     const bannerBottom = this._lastBannerRect ? (this._lastBannerRect.y + this._lastBannerRect.h) : 0;
     const tagFontPx = Math.max(10, Math.min(isWide ? 16 : 13, Math.round((isWide ? 14 : 11.5) * fontScale)));
+    const isPhaseCut = Boolean(this.signalCut && (this.signalCut.kind === 'phase' || this.signalCut.kind === 'phase_shift' || this.signalCut.kind === 'phase_ascend'));
     const hasSignalCutTag = Boolean(
-      this.signalCut && (this.signalCut.timer || 0) > 0 && this.signalCut.label && !this.bossPrelude && !this.activeBossEncounter
+      this.signalCut && (this.signalCut.timer || 0) > 0 && this.signalCut.label && !this.bossPrelude && (!this.activeBossEncounter || isPhaseCut)
     );
-    const sigTagReserve = hasSignalCutTag ? (16 + tagFontPx + 4) : 28;
     const bossBarReserve = hasActiveBossBar ? Math.round((isWide ? 84 : 74) * Math.min(1.55, hs)) : 28;
+    const sigTagReserve = hasSignalCutTag ? ((hasActiveBossBar ? bossBarReserve : 0) + 16 + tagFontPx + 4) : 28;
     const bottomReserve = Math.max(bossBarReserve, sigTagReserve);
 
     // Non-blocking Victory-Crest Strip during Boss-Shatter Climax (0 shadowBlur, auto-compacts/skips on tight viewports)
@@ -12736,13 +12830,14 @@ class Game {
       ctx.fillRect(0, 0, vw, 2);
       ctx.fillRect(0, vh - 2, vw, 2);
 
-      if (sc.label && !this.bossPrelude && !this.activeBossEncounter) {
+      if (sc.label && !this.bossPrelude && (!this.activeBossEncounter || sc.kind === 'phase' || sc.kind === 'phase_shift' || sc.kind === 'phase_ascend')) {
         const sigTagFontPx = Math.max(10, Math.min(isWide ? 16 : 13, Math.round((isWide ? 14 : 11.5) * fontScale)));
+        const sigTagY = Math.max(safeTop + 18, vh - (hasActiveBossBar ? (bossBarReserve + 14) : 16));
         ctx.globalAlpha = Math.min(0.92, frac * 1.35);
         ctx.font = `bold ${sigTagFontPx}px ${uiFont}`;
         ctx.textAlign = 'center';
         ctx.fillStyle = '#ffffff';
-        ctx.fillText(`// ${sc.label}`, textCenterX, Math.max(safeTop + 18, vh - 16), Math.max(80, vw - 40));
+        ctx.fillText(`// ${sc.label}`, textCenterX, sigTagY, Math.max(80, vw - 40));
       }
 
       ctx.globalAlpha = 1;

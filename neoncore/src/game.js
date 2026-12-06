@@ -3257,6 +3257,9 @@ class Game {
     for (let i = 0; i < this.enemyProjectiles.length; i++) this.enemyProjectiles[i].update(dt, this);
     for (let i = 0; i < this.enemyExplosions.length; i++) this.enemyExplosions[i].update(dt, this);
     for (let i = 0; i < this.enemyAcidPools.length; i++) this.enemyAcidPools[i].update(dt, this);
+    if (this.floatingTexts && this.floatingTexts.length > 0) {
+        for (let i = 0; i < this.floatingTexts.length; i++) this.floatingTexts[i].update(dt);
+    }
     this._framePlayerSec = null;
     if (this._broadphase) {
         this._broadphase.rebuild(this.enemies);
@@ -3344,6 +3347,9 @@ class Game {
     // Late-game 60-FPS entity caps
     if (this.particles.length > 250) {
         this.particles.splice(0, this.particles.length - 250);
+    }
+    if (this.floatingTexts && this.floatingTexts.length > 40) {
+        this.floatingTexts.splice(0, this.floatingTexts.length - 40);
     }
     if (this.projectiles.length > 300) {
         let toDrop = this.projectiles.length - 300;
@@ -7362,8 +7368,12 @@ class Game {
               if (stats.specialEffects.castOnCrit && !p.isTriggered) {
                   let cocTarget = e;
                   let minCocDist = Infinity;
-                  for (const oe of this.enemies) {
-                      if (oe !== e && !oe.markedForDeletion) {
+                  const cocList = bp
+                    ? bp.queryRadiusInto(this.player.x, this.player.y, 900, this._broadphaseProcScratch, false)
+                    : this.enemies;
+                  for (let ci = 0; ci < cocList.length; ci++) {
+                      const oe = cocList[ci];
+                      if (oe && oe !== e && !oe.markedForDeletion) {
                           const cd = Math.hypot(oe.x - this.player.x, oe.y - this.player.y);
                           if (cd < minCocDist) {
                               minCocDist = cd;
@@ -9757,9 +9767,19 @@ class Game {
     this.acidPools.forEach(ap => ap.draw(ctx));
     this.blackHoles.forEach(bh => bh.draw(ctx));
     this.meteors.forEach(m => m.draw(ctx));
-    this.xpOrbs.forEach(xp => xp.draw(ctx));
+    for (let i = 0; i < this.xpOrbs.length; i++) {
+      const xp = this.xpOrbs[i];
+      if (!xp || xp.x + 120 < viewMinX || xp.x - 120 > viewMaxX || xp.y + 120 < viewMinY || xp.y - 120 > viewMaxY) continue;
+      xp.draw(ctx);
+    }
     this.bossOrbs.forEach(orb => orb.draw(ctx));
-    if (this.supplyDrops) this.supplyDrops.forEach(sd => sd.draw(ctx));
+    if (this.supplyDrops) {
+      for (let i = 0; i < this.supplyDrops.length; i++) {
+        const sd = this.supplyDrops[i];
+        if (!sd || sd.x + 120 < viewMinX || sd.x - 120 > viewMaxX || sd.y + 120 < viewMinY || sd.y - 120 > viewMaxY) continue;
+        sd.draw(ctx);
+      }
+    }
     if (this.moduleDrops) this.moduleDrops.forEach(md => md.draw(ctx));
     this._drawBossTelegraphs(ctx);
     for (let i = 0; i < this.projectiles.length; i++) {
@@ -9783,7 +9803,11 @@ class Game {
     });
     this.turrets.forEach(t => t.draw(ctx));
     this.enemyExplosions.forEach(ex => ex.draw(ctx));
-    this.particles.forEach(p => p.draw(ctx));
+    for (let i = 0; i < this.particles.length; i++) {
+      const pt = this.particles[i];
+      if (!pt || pt.x + 120 < viewMinX || pt.x - 120 > viewMaxX || pt.y + 120 < viewMinY || pt.y - 120 > viewMaxY) continue;
+      pt.draw(ctx);
+    }
     this.lightnings.forEach(l => l.draw(ctx));
     this._drawImpactSparks(ctx, viewMinX, viewMaxX, viewMinY, viewMaxY);
     
@@ -9823,17 +9847,21 @@ class Game {
     if (this.floatingTexts) {
       for (let i = 0; i < this.floatingTexts.length; i++) {
         const ft = this.floatingTexts[i];
+        if (!ft) continue;
         if (!ft._stacked) {
-          for (let j = 0; j < i; j++) {
+          const jStart = Math.max(0, i - 16);
+          for (let j = jStart; j < i; j++) {
             const prev = this.floatingTexts[j];
-            if (Math.abs(ft.x - prev.x) < 92 && Math.abs(ft.y - prev.y) < 22) {
+            if (prev && Math.abs(ft.x - prev.x) < 92 && Math.abs(ft.y - prev.y) < 22) {
               ft.y -= 22;
             }
           }
           ft._stacked = true;
         }
+        if (ft.x >= viewMinX - 180 && ft.x <= viewMaxX + 180 && ft.y >= viewMinY - 120 && ft.y <= viewMaxY + 120) {
+          ft.draw(ctx);
+        }
       }
-      this.floatingTexts.forEach(ft => ft.draw(ctx));
     }
     ctx.restore();
 

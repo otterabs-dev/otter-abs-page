@@ -1,10 +1,10 @@
 {
     "app":  "AGAIN AGAIN AGAIN (JumpNRun)",
     "channel":  "LIVE WEB • NÄCHTLICHE UPDATES",
-    "updatedAtIso":  "2026-12-06T16:20:29+01:00",
+    "updatedAtIso":  "2026-12-06T16:54:00+01:00",
     "updatedDate":  "06.12.2026",
-    "updatedTime":  "16:20",
-    "branch":  "nightly/2026-12-06-r4",
-    "commit":  "fa551a2",
-    "headline":  "N++-weiches Platforming-Momentum, Grapple- \u0026 Mantle-Flow plus kalligraphische SVG-Effekte (Seil, Dash-Schlieren, Landing-Dust)"
+    "updatedTime":  "16:54",
+    "branch":  "nightly/2026-12-06-r5",
+    "commit":  "9d118c5",
+    "headline":  "N++ Posen-Interpolation (Snap/Double-Blend-Schutz) \u0026 Sketch-treue Haar-/SSJ-/Mimik-Silhouetten (Stage 0–5 \u0026 Jump-Arc)"
 }

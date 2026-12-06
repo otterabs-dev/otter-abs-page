@@ -72,16 +72,16 @@ function _ensureNeonNoticeUi() {
         transform: translateY(0) scale(1);
       }
       .nc-notice-title {
-        font-size: 11px;
+        font-size: 13px;
         font-weight: 800;
         letter-spacing: 1.6px;
         text-transform: uppercase;
         color: var(--nc-tone, #00ffff);
-        margin-bottom: 4px;
+        margin-bottom: 5px;
       }
       .nc-notice-msg {
-        font-size: 13px;
-        line-height: 1.42;
+        font-size: 15px;
+        line-height: 1.45;
         color: #dceeff;
         font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
         font-weight: 500;
@@ -112,17 +112,17 @@ function _ensureNeonNoticeUi() {
         backdrop-filter: blur(8px);
       }
       .nc-confirm-dialog {
-        width: min(92vw, 430px);
+        width: min(94vw, 520px);
         background: linear-gradient(160deg, rgba(10, 20, 42, 0.98), rgba(5, 10, 24, 0.97));
         border: 1px solid var(--nc-tone, #ff3366);
         border-radius: 14px;
-        padding: 22px 20px 18px 20px;
+        padding: 24px 22px 20px 22px;
         color: #eef7ff;
         box-shadow: 0 22px 60px rgba(0, 0, 0, 0.75), 0 0 24px color-mix(in srgb, var(--nc-tone, #ff3366) 28%, transparent);
       }
       .nc-confirm-title {
         font-family: 'Orbitron', system-ui, sans-serif;
-        font-size: 15px;
+        font-size: 18px;
         font-weight: 800;
         letter-spacing: 1.4px;
         text-transform: uppercase;
@@ -130,10 +130,10 @@ function _ensureNeonNoticeUi() {
         margin-bottom: 10px;
       }
       .nc-confirm-msg {
-        font-size: 14px;
+        font-size: 16px;
         line-height: 1.5;
         color: #cfe6ff;
-        margin-bottom: 20px;
+        margin-bottom: 22px;
       }
       .nc-confirm-actions {
         display: flex;
@@ -141,11 +141,11 @@ function _ensureNeonNoticeUi() {
         justify-content: flex-end;
       }
       .nc-confirm-btn {
-        min-height: 40px;
-        padding: 9px 18px;
+        min-height: 44px;
+        padding: 10px 20px;
         border-radius: 8px;
         font-family: 'Orbitron', system-ui, sans-serif;
-        font-size: 12px;
+        font-size: 14px;
         font-weight: 700;
         letter-spacing: 1px;
         cursor: pointer;
@@ -2276,17 +2276,17 @@ function initWebLiveUpdateBadge() {
         display: flex;
         flex-direction: column;
         align-items: center;
-        gap: 3px;
-        margin: -6px auto 12px auto;
-        padding: 7px 14px;
-        max-width: min(92vw, 380px);
+        gap: 4px;
+        margin: -2px auto 12px auto;
+        padding: 8px 18px;
+        max-width: min(94vw, 720px);
         border-radius: 999px;
         background: rgba(0, 22, 34, 0.78);
         border: 1px solid rgba(0, 255, 255, 0.38);
         box-shadow: 0 0 14px rgba(0, 255, 255, 0.14);
         color: #cffafe;
-        font-size: 11px;
-        line-height: 1.3;
+        font-size: clamp(13px, 0.85vw, 15px);
+        line-height: 1.35;
         text-align: center;
         backdrop-filter: blur(6px);
       }
@@ -2314,8 +2314,8 @@ function initWebLiveUpdateBadge() {
         letter-spacing: 0.02em;
       }
       .nc-web-build-note {
-        font-size: 10px;
-        color: rgba(207, 250, 254, 0.78);
+        font-size: clamp(12px, 0.8vw, 14px);
+        color: rgba(207, 250, 254, 0.84);
         max-width: 100%;
         overflow: hidden;
         text-overflow: ellipsis;
@@ -2332,10 +2332,10 @@ function initWebLiveUpdateBadge() {
         align-items: center;
         justify-content: center;
         flex-wrap: wrap;
-        gap: 10px;
-        font-size: 10px;
-        opacity: 0.9;
-        margin-top: 1px;
+        gap: 12px;
+        font-size: clamp(12px, 0.8vw, 14px);
+        opacity: 0.92;
+        margin-top: 2px;
       }
       @keyframes ncWebPulse {
         0%, 100% { opacity: 1; transform: scale(1); }

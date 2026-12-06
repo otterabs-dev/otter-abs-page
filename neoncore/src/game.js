@@ -178,6 +178,9 @@ class Game {
 
   reset(options = {}) {
     globalThis.game = this;
+    if (typeof Input !== 'undefined' && Input && typeof Input.clearWaypoint === 'function') {
+      Input.clearWaypoint();
+    }
     this.arenaSize = 1500;
     this.worldSize = 96000;
     this.resize();
@@ -677,9 +680,9 @@ class Game {
     );
     return {
       powerIndex,
-      hpMult: 1 + 0.16 * Math.log1p(powerIndex * 0.85),
-      dmgMult: 1 + 0.12 * Math.log1p(powerIndex * 0.75),
-      spdMult: Math.min(1.22, 1 + 0.045 * Math.log1p(powerIndex * 0.60))
+      hpMult: 1 + 0.24 * Math.log1p(powerIndex * 0.95),
+      dmgMult: 1 + 0.20 * Math.log1p(powerIndex * 0.85),
+      spdMult: Math.min(1.26, 1 + 0.055 * Math.log1p(powerIndex * 0.65))
     };
   }
 
@@ -689,9 +692,9 @@ class Game {
     const adapt = this.getAdaptiveScaling();
     const baseZ = Math.max(minLevel, sec ? (sec.zoneLevel || minLevel) : minLevel);
     const z = Math.max(baseZ, inst.minZoneFloor || 1);
-    const hpScaling = (27.5 + (z - 1) * 9.5 + Math.pow(Math.max(0, z - 1), 1.50) * 1.15) * inst.hpMult * adapt.hpMult;
-    const dmgMult = (1 + (z - 1) * 0.105 + Math.pow(Math.max(0, z - 1), 1.25) * 0.042) * inst.dmgMult * adapt.dmgMult;
-    const speedScaling = Math.min(345, Math.min(255, 74 + z * 2.25) * inst.spdMult * adapt.spdMult);
+    const hpScaling = (29.5 + (z - 1) * 14.5 + Math.pow(Math.max(0, z - 1), 1.50) * 1.70) * inst.hpMult * adapt.hpMult;
+    const dmgMult = (1.45 + (z - 1) * 0.155 + Math.pow(Math.max(0, z - 1), 1.25) * 0.062) * inst.dmgMult * adapt.dmgMult;
+    const speedScaling = Math.min(360, Math.min(270, 74 + z * 2.50) * inst.spdMult * adapt.spdMult);
     return { sec, z, hpScaling, dmgMult, speedScaling, adapt };
   }
 
@@ -1213,6 +1216,9 @@ class Game {
 
   teleportPlayerTo(tx, ty, label = 'WARP COMPLETE', color = '#00ffff') {
     if (!this.player) return;
+    if (typeof Input !== 'undefined' && Input && typeof Input.clearWaypoint === 'function') {
+      Input.clearWaypoint();
+    }
     this.player._inwardGateCrossing = false;
     this.player._prevCenterDist = this.world ? Math.hypot(tx - this.world.center, ty - this.world.center) : 0;
     this.player.x = tx;
@@ -2546,6 +2552,7 @@ class Game {
       * (this.playerOnBoost ? (this.playerBoostMult || 1.55) : 1.0)
       * (this.harmonicBlessingTimer > 0 ? 1.20 : 1.0)
       * (this.playerInfusionChillTimer > 0 ? 0.78 : 1.0);
+    this._lastMoveSpeed = speed;
     const ab = this.getActiveArenaBounds();
     const boundW = ab.maxX;
     const boundH = ab.maxY;
@@ -4753,6 +4760,9 @@ class Game {
       };
       this.player.x = Math.max(ab.minX + 80, Math.min(ab.maxX - 80, m.x - 240));
       this.player.y = Math.max(ab.minY + 80, Math.min(ab.maxY - 80, m.y));
+      if (typeof Input !== 'undefined' && Input && typeof Input.clearWaypoint === 'function') {
+        Input.clearWaypoint();
+      }
       if (this.enemyAcidPools) this.enemyAcidPools.length = 0;
       if (this.enemyProjectiles) this.enemyProjectiles.length = 0;
       if (this.enemyExplosions) this.enemyExplosions.length = 0;
@@ -5332,7 +5342,7 @@ class Game {
       } else if (h.kind === 'miasma_pool') {
         h.state = 'active';
         if (playerInside && !stats.specialEffects?.chaosInoculation && (this.phasingTimer || 0) <= 0) {
-          this.handleDamageTaken(8 * secTier * dt, stats, { isHazard: true });
+          this.handleDamageTaken(12 * secTier * dt, stats, { isHazard: true });
         }
         if (crossedPulse) {
           for (const e of this.enemies) {
@@ -5353,7 +5363,7 @@ class Game {
         h.state = nextTimer < 2.2 ? 'dormant' : (nextTimer < 3.3 ? 'telegraph' : 'active');
         if (h.state === 'active') {
           if (playerInside && (this.phasingTimer || 0) <= 0) {
-            this.handleDamageTaken(12 * secTier * dt, stats, { isHazard: true });
+            this.handleDamageTaken(17 * secTier * dt, stats, { isHazard: true });
           }
           for (const e of this.enemies) {
             if (!e.markedForDeletion && e.type !== 'wraith' && Math.hypot(e.x - h.x, e.y - h.y) <= h.radius) {
@@ -5367,7 +5377,7 @@ class Game {
         if (crossedPulse) {
           h.state = 'active';
           if (playerInside && (this.phasingTimer || 0) <= 0) {
-            const pDmg = h.kind === 'seismic_fault' ? 8 * secTier : (h.kind === 'arc_pylon' ? 14 * secTier : 16 * secTier);
+            const pDmg = h.kind === 'seismic_fault' ? 12 * secTier : (h.kind === 'arc_pylon' ? 20 * secTier : 23 * secTier);
             this.handleDamageTaken(pDmg, stats, { isHazard: true });
             if (h.kind === 'seismic_fault' && this.smoothInput) {
               this.smoothInput.x *= 0.25;
@@ -5940,9 +5950,9 @@ class Game {
         : [];
       const ab = this.getActiveArenaBounds();
       const count = Math.min(32, Math.round((6 + Math.min(20, depth * 2)) * (keyDef?.packMult || 1)));
-      const hpScaling = (18 + depth * 12) * Math.pow(1.16, Math.max(0, depth - 1));
-      const dmgScaling = (1.15 + depth * 0.14) * Math.pow(1.045, Math.max(0, depth - 1));
-      const speedScaling = Math.min(200, 65 + depth * 4.5);
+      const hpScaling = (28 + depth * 16) * Math.pow(1.16, Math.max(0, depth - 1));
+      const dmgScaling = (1.60 + depth * 0.20) * Math.pow(1.045, Math.max(0, depth - 1));
+      const speedScaling = Math.min(230, 86 + depth * 5.0);
       const pool = depth >= 3
         ? ['grunt', 'rogue', 'brute', 'ranger', 'sentinel', 'wraith', 'shieldbearer', 'slime', 'artillery', 'kamikaze', 'commander']
         : ['grunt', 'rogue', 'brute', 'ranger', 'sentinel', 'wraith', 'shieldbearer', 'slime'];
@@ -7791,7 +7801,7 @@ class Game {
         if (dist < this.player.radius + e.radius) {
           const bloodEnrage = (e.biomeInfusion === 'blood' && e.hp < e.maxHp * 0.5) ? 1.18 : 1.0;
           const dashMult = e._isDashing ? 1.28 : 1.0;
-          const contactDps = e.damage * (e.buffs.damageTimer > 0 ? 1.25 : 1) * bloodEnrage * dashMult * 2.2;
+          const contactDps = e.damage * (e.buffs.damageTimer > 0 ? 1.25 : 1) * bloodEnrage * dashMult * 3.10;
           this.handleDamageTaken(contactDps * dt, stats, { sourceEnemy: e, isContinuous: true });
           if (e.biomeInfusion === 'frost') {
               this.playerInfusionChillTimer = Math.max(this.playerInfusionChillTimer || 0, 1.0);
@@ -8246,6 +8256,90 @@ class Game {
     ctx.lineTo(tx - bR, ty + bR);
     ctx.lineTo(tx - bR, ty + bR - arm);
     ctx.stroke();
+    ctx.restore();
+  }
+
+  screenToWorld(canvasX, canvasY) {
+    const vw = (this.canvas && this.canvas.width) || 1280;
+    const vh = (this.canvas && this.canvas.height) || 720;
+    const cam = this.camera || this.player || { x: 0, y: 0, zoom: 1.0 };
+    const camZoom = Math.max(0.70, Math.min(1.0, Number.isFinite(cam.zoom) ? cam.zoom : 1.0));
+    return {
+      x: cam.x + (canvasX - vw * 0.5) / camZoom,
+      y: cam.y + (canvasY - vh * 0.5) / camZoom
+    };
+  }
+
+  _drawMoveWaypoint(ctx) {
+    if (!ctx || !this.player) return;
+    const wp = (typeof Input !== 'undefined' && Input && Input.waypoint) ? Input.waypoint : null;
+    if (!wp || !Number.isFinite(wp.x) || !Number.isFinite(wp.y)) return;
+
+    const px = this.player.x;
+    const py = this.player.y;
+    const dx = wp.x - px;
+    const dy = wp.y - py;
+    const dist = Math.hypot(dx, dy);
+    const pr = this.player.radius || 15;
+    const t = Number.isFinite(this.runTime) ? this.runTime : (Date.now() * 0.001);
+
+    ctx.save();
+    ctx.shadowBlur = 0;
+
+    if (dist > pr + 18) {
+      const inv = 1 / dist;
+      const sx = px + dx * inv * (pr + 6);
+      const sy = py + dy * inv * (pr + 6);
+      ctx.strokeStyle = '#00eeff';
+      ctx.globalAlpha = 0.22;
+      ctx.lineWidth = 1.4;
+      if (ctx.setLineDash) ctx.setLineDash([5, 6]);
+      ctx.beginPath();
+      ctx.moveTo(sx, sy);
+      ctx.lineTo(wp.x, wp.y);
+      ctx.stroke();
+      if (ctx.setLineDash) ctx.setLineDash([]);
+    }
+
+    const pulseR = 10 + Math.sin(t * 7) * 2.2;
+    ctx.strokeStyle = '#00eeff';
+    ctx.globalAlpha = 0.65;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(wp.x, wp.y, pulseR, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(wp.x - pulseR - 4, wp.y);
+    ctx.lineTo(wp.x - pulseR + 2, wp.y);
+    ctx.moveTo(wp.x + pulseR - 2, wp.y);
+    ctx.lineTo(wp.x + pulseR + 4, wp.y);
+    ctx.moveTo(wp.x, wp.y - pulseR - 4);
+    ctx.lineTo(wp.x, wp.y - pulseR + 2);
+    ctx.moveTo(wp.x, wp.y + pulseR - 2);
+    ctx.lineTo(wp.x, wp.y + pulseR + 4);
+    ctx.stroke();
+
+    ctx.fillStyle = '#ffffff';
+    ctx.globalAlpha = 0.85;
+    ctx.beginPath();
+    ctx.arc(wp.x, wp.y, 2.4, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (Number.isFinite(wp.setAt)) {
+      const age = Date.now() * 0.001 - wp.setAt;
+      if (age >= 0 && age < 0.22) {
+        const frac = age / 0.22;
+        const rippleR = 22 - 13 * frac;
+        ctx.strokeStyle = '#88ffff';
+        ctx.globalAlpha = (1 - frac) * 0.75;
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.arc(wp.x, wp.y, rippleR, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+
     ctx.restore();
   }
 
@@ -9592,6 +9686,7 @@ class Game {
       ctx.restore();
     }
     
+    this._drawMoveWaypoint(ctx);
     this._drawAimTargetReticle(ctx, viewMinX, viewMaxX, viewMinY, viewMaxY);
 
     if (this.phasingTimer > 0) {
@@ -14281,7 +14376,7 @@ class Game {
       this.lastLevelWasBonusPerk = false;
       this.player.xpToNextLevel = (typeof getXpForLevel === 'function')
         ? getXpForLevel(this.player.level)
-        : Math.round(90 + (this.player.level - 1) * 70 + Math.pow(this.player.level - 1, 1.85) * 14);
+        : Math.round(270 + (this.player.level - 1) * 210 + Math.pow(this.player.level - 1, 1.85) * 42);
       
       if (this.player.level === 15 && !this.event15Triggered) {
         this.triggerArenaEvent(15);

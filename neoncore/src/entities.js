@@ -68,7 +68,7 @@ class Entity {
 
 function getXpForLevel(level) {
   const L = Math.max(1, Math.floor(Number(level) || 1));
-  return Math.round(90 + (L - 1) * 70 + Math.pow(L - 1, 1.85) * 14);
+  return Math.round(270 + (L - 1) * 210 + Math.pow(L - 1, 1.85) * 42);
 }
 if (typeof globalThis !== 'undefined') globalThis.getXpForLevel = getXpForLevel;
 
@@ -282,7 +282,7 @@ class Enemy extends Entity {
         case 'commander': radius = 16; color = '#ff00ff'; hp *= 2; speed *= 0.65; damage = 25; break;
         case 'hive': radius = 30; color = '#990099'; hp *= 4; speed *= 0.46; damage = 30; break;
         case 'artillery': radius = 14; color = '#aa5500'; hp *= 1.2; speed *= 0.68; damage = 30; break;
-        case 'kamikaze': radius = 10; color = '#ff6600'; hp *= 0.5; speed *= 1.80; damage = 54; break;
+        case 'kamikaze': radius = 10; color = '#ff6600'; hp *= 0.5; speed *= 1.80; damage = 38; break;
         case 'wraith': radius = 12; color = '#aaaaff'; hp *= 0.7; speed *= 1.35; damage = 26; break;
         case 'sentinel': radius = 18; color = '#eeeeee'; hp *= 1.5; speed *= 0.88; damage = 24; break;
         case 'slime': radius = 15; color = '#33cc33'; hp *= 1.5; speed *= 0.86; damage = 19; break;

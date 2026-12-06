@@ -4809,7 +4809,11 @@ function loop(timestamp) {
     const dt = lastTime > 0 ? (timestamp - lastTime) / 1000 : (1 / 60);
     lastTime = timestamp;
 
-    const isAlive = game.update(Math.min(Math.max(0, dt), 0.1), Input.moveVector || {x:0, y:0});
+    const stepDt = Math.min(Math.max(0, dt), 0.1);
+    if (typeof Input !== 'undefined' && typeof Input.updateWaypointVector === 'function') {
+      Input.updateWaypointVector(game, stepDt);
+    }
+    const isAlive = game.update(stepDt, Input.moveVector || {x:0, y:0});
     game.draw();
     updateHUD();
 

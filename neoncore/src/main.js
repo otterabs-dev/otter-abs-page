@@ -2314,7 +2314,7 @@ function initWebLiveUpdateBadge() {
         letter-spacing: 0.02em;
       }
       .nc-web-build-note {
-        font-size: clamp(12px, 0.8vw, 14px);
+        font-size: clamp(13px, 0.85vw, 15px);
         color: rgba(207, 250, 254, 0.84);
         max-width: 100%;
         overflow: hidden;
@@ -2333,7 +2333,7 @@ function initWebLiveUpdateBadge() {
         justify-content: center;
         flex-wrap: wrap;
         gap: 12px;
-        font-size: clamp(12px, 0.8vw, 14px);
+        font-size: clamp(13px, 0.85vw, 15px);
         opacity: 0.92;
         margin-top: 2px;
       }

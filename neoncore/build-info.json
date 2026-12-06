@@ -1,12 +1,12 @@
 {
     "app":  "NeonCore (Void Core)",
     "channel":  "LIVE WEB • TÄGLICHE UPDATES",
-    "updatedAtIso":  "2026-12-06T11:38:37+01:00",
+    "updatedAtIso":  "2026-12-06T11:43:30+01:00",
     "updatedDate":  "06.12.2026",
-    "updatedTime":  "11:38",
+    "updatedTime":  "11:43",
     "branch":  "nightly/2026-12-03",
     "commit":  "269dd87",
-    "headline":  "Loop 9/10: Scaled Pause World Map, zoom rail \u0026 Lore/Feats/Run-Card text",
+    "headline":  "Loop 10/10: Multi-viewport verified full-width web layout \u0026 balanced typography",
     "adsenseClient":  "ca-pub-3667259962655426",
     "adBreakTestMode":  false
 }

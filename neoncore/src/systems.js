@@ -3485,6 +3485,31 @@ const NeonSystems = (() => {
     });
   })();
 
+  const BOSS_INTERCEPTS = Object.freeze({
+    citadel_fire: Object.freeze({ id: 'citadel_fire', speaker: 'PYRE WARDEN', color: '#ff5522', text: 'Your coolant lines boil before you touch the flame core.' }),
+    citadel_frost: Object.freeze({ id: 'citadel_frost', speaker: 'CRYO SENTINEL', color: '#44ddff', text: 'Motion is a transient flaw. Stand still and crystallize.' }),
+    citadel_storm: Object.freeze({ id: 'citadel_storm', speaker: 'STORM CONDUIT', color: '#ffdd00', text: 'Every dodged arc only charges the next discharge manifold.' }),
+    citadel_toxin: Object.freeze({ id: 'citadel_toxin', speaker: 'BLIGHT KEEPER', color: '#33ff66', text: 'Even titanium chassis corrode inside the basin floor.' }),
+    citadel_blood: Object.freeze({ id: 'citadel_blood', speaker: 'CRIMSON ALTAR', color: '#ff0055', text: 'Every strike against my altar pays the crimson tithe.' }),
+    citadel_holy: Object.freeze({ id: 'citadel_holy', speaker: 'ASTRAL CHOIR', color: '#ffee88', text: 'Harmonic resonance judges the dissonance in your core.' }),
+    citadel_earth: Object.freeze({ id: 'citadel_earth', speaker: 'TECTONIC VAULT', color: '#cc8844', text: 'Basalt plates endure long after stray sparks burn out.' }),
+    architect_p2: Object.freeze({ id: 'architect_p2', speaker: 'THE ARCHITECT', color: '#ffd700', text: 'Phase Two engaged. Calibrating containment vectors around your silhouette.' }),
+    architect_p3: Object.freeze({ id: 'architect_p3', speaker: 'THE ARCHITECT', color: '#00eeff', text: 'Prism shields deployed. Brute fire fails where geometry fractures.' }),
+    architect_p4: Object.freeze({ id: 'architect_p4', speaker: 'THE ARCHITECT', color: '#aa44ff', text: 'Lattice integrity collapsing—converting arena mass into lethal orbitals.' }),
+    architect_p5: Object.freeze({ id: 'architect_p5', speaker: 'THE ARCHITECT', color: '#ff00ff', text: 'Singularity Apex! No vector remains beyond my horizon!' }),
+    nemesis_hunt: Object.freeze({ id: 'nemesis_hunt', speaker: 'NEMESIS', color: '#ff2266', text: 'Telemetry matched. Collecting the rest of your frame now.' }),
+    nemesis_veteran: Object.freeze({ id: 'nemesis_veteran', speaker: 'NEMESIS', color: '#ff2266', text: 'You failed to hold this sector before. Nothing has changed.' }),
+    courier_spotted: Object.freeze({ id: 'courier_spotted', speaker: 'SIGNAL COURIER', color: '#00ffff', text: 'Priority cache flagged—rerouting before hostile intercept!' }),
+    crucible_warden_5: Object.freeze({ id: 'crucible_warden_5', speaker: 'CRUCIBLE WARDEN', color: '#ff44ff', text: 'Depth Five gatekeeper online. Prove your build holds under compression.' }),
+    crucible_warden_10: Object.freeze({ id: 'crucible_warden_10', speaker: 'APEX WARDEN', color: '#ff22ee', text: 'Depth Ten singularity anchor locked. Survive the crucible convergence!' })
+  });
+
+  function getBossIntercept(key) {
+    if (typeof key !== 'string') return null;
+    const clean = key.trim();
+    return BOSS_INTERCEPTS[clean] || null;
+  }
+
   function compactInPlace(arr, shouldRemoveFn) {
     if (!Array.isArray(arr) || typeof shouldRemoveFn !== 'function') return arr;
     let writeIdx = 0;
@@ -5511,6 +5536,8 @@ const NeonSystems = (() => {
     createCombatBroadphase,
     createSignalTelemetry,
     SignalEchoes,
+    BOSS_INTERCEPTS,
+    getBossIntercept,
     RunSummary
   };
 })();

@@ -310,6 +310,7 @@ class Game {
     this._phaseFractureEffects = Array.from({ length: 6 }, () => ({
       active: false, x: 0, y: 0, timer: 0, maxTimer: 0.65, color: '#ff3366', phaseNum: 2
     }));
+    this._bossIntercept = null;
     this._aimTarget = null;
     this._orbiterEffectsScratch = {};
     this._orbiterStatsScratch = { specialEffects: this._orbiterEffectsScratch };
@@ -2486,6 +2487,17 @@ class Game {
           pf.active = false;
           pf.timer = 0;
         }
+      }
+    }
+    if (this._bossIntercept) {
+      this._bossIntercept.timer -= dt;
+      if (
+        this._bossIntercept.timer <= 0 ||
+        !this._bossIntercept.entity ||
+        this._bossIntercept.entity.markedForDeletion ||
+        this._bossIntercept.entity.hp <= 0
+      ) {
+        this._bossIntercept = null;
       }
     }
 
@@ -4766,6 +4778,7 @@ class Game {
     if (!nemLoreQueued && typeof FloatingText !== 'undefined' && this.floatingTexts) {
       this.floatingTexts.push(new FloatingText(mob.x, mob.y - 36, `${mob.nemesisCallsign}: SIGNATURE LOCKED`, '#ff2266', 1.15, 2.0));
     }
+    this._queueBossIntercept(mob, (nem.kills || 1) >= 2 ? 'nemesis_veteran' : 'nemesis_hunt');
     this.setBanner(`NEMESIS INBOUND: ${mob.nemesisCallsign}`, 'VENGEANCE HUNT — SLAY FOR +2 CRYSTALS & HARMONIC LOOT', '#ff2266', 4.0, 3, true);
   }
 
@@ -4854,6 +4867,7 @@ class Game {
       this.applyPhaseAndModifiersToEnemy(boss);
       m.guardianRef = boss;
       this.enemies.push(boss);
+      this._queueBossIntercept(boss, `citadel_${m.element || 'fire'}`);
 
       // Seal Dedicated Citadel Boss Arena & suppress ground hazards during battle
       this.activeBossArena = {
@@ -6096,6 +6110,7 @@ class Game {
           en.hasDirectionalArmor = true;
           en.isCrucibleWarden = true;
           this._bossFightActive = true;
+          this._queueBossIntercept(en, depth % 10 === 0 ? 'crucible_warden_10' : 'crucible_warden_5');
           this._bossFightHullDamaged = false;
           this._bossFightStartedAt = this.runTime || 0;
           spawnedWarden = en;
@@ -6428,6 +6443,16 @@ class Game {
       maxLife: 0.56
     }, true);
     this._emitPhaseFracture(boss.x, boss.y, fxCol, spec.audioPhase || 2);
+    if (boss.isArchitectBoss) {
+      const archInterceptKey = spec.flag === '_bossEnraged'
+        ? 'architect_p5'
+        : (spec.flag === '_enteredPhase4'
+            ? 'architect_p4'
+            : (spec.flag === '_enteredPhase3'
+                ? 'architect_p3'
+                : (spec.flag === '_enteredPhase2' ? 'architect_p2' : null)));
+      if (archInterceptKey) this._queueBossIntercept(boss, archInterceptKey);
+    }
 
     this.triggerSignalCut('phase', fxCol, spec.cutDur || 0.34, spec.cutLabel || 'PHASE SHIFT', {
       bossPhase: spec.audioPhase || 2,
@@ -9894,6 +9919,7 @@ class Game {
         }
       }
     }
+    this._drawBossInterceptWhisper(ctx);
     ctx.restore();
 
     // Screen-space Minimal Edge Beacons, Threat Edge Pings, Overlays & Mini-Radar
@@ -11924,6 +11950,61 @@ class Game {
       ctx.arc(ln.x2, ln.y2, isTether ? (5.5 + 1.5 * pulse) : 4.2, 0, Math.PI * 2);
       ctx.stroke();
     }
+    ctx.restore();
+  }
+
+  _queueBossIntercept(entity, key) {
+    if (!entity || entity.markedForDeletion) return null;
+    const entry = (typeof NeonSystems !== 'undefined' && NeonSystems && typeof NeonSystems.getBossIntercept === 'function')
+      ? NeonSystems.getBossIntercept(key)
+      : null;
+    if (!entry) return null;
+    this._bossIntercept = {
+      id: entry.id,
+      entity,
+      speaker: entry.speaker || 'SIGNAL',
+      text: entry.text || '',
+      color: entry.color || entity.baseColor || '#ff44ff',
+      timer: 3.2,
+      maxTimer: 3.2
+    };
+    return this._bossIntercept;
+  }
+
+  _drawBossInterceptWhisper(ctx) {
+    const bi = this._bossIntercept;
+    if (!ctx || !bi || !(bi.timer > 0) || !bi.entity || bi.entity.markedForDeletion || bi.entity.hp <= 0 || bi.entity._sectorSuspended) {
+      return;
+    }
+    if (!Number.isFinite(bi.entity.x) || !Number.isFinite(bi.entity.y)) return;
+    const maxT = Math.max(0.1, bi.maxTimer || 3.2);
+    const frac = Math.max(0, Math.min(1, bi.timer / maxT));
+    const fade = Math.min(1, frac / 0.18, (1 - frac) / 0.12 + 0.25);
+    const alpha = Math.max(0.15, Math.min(0.94, fade));
+    const label = `${bi.speaker}: "${bi.text}"`;
+    const anchorX = bi.entity.x;
+    const anchorY = bi.entity.y - (bi.entity.radius || 28) - 36;
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.font = 'bold 12px system-ui, -apple-system, sans-serif';
+    const measuredW = (typeof ctx.measureText === 'function') ? ctx.measureText(label).width : label.length * 6.4;
+    const boxW = Math.max(160, Math.min(420, measuredW + 24));
+    const boxH = 26;
+    const bx = anchorX - boxW * 0.5;
+    const by = anchorY - boxH;
+
+    ctx.fillStyle = 'rgba(4, 10, 22, 0.88)';
+    ctx.fillRect(bx, by, boxW, boxH);
+    ctx.fillStyle = bi.color || '#ff44ff';
+    ctx.fillRect(bx, by, 4, boxH);
+    ctx.strokeStyle = bi.color || '#ff44ff';
+    ctx.lineWidth = 1.2;
+    ctx.strokeRect(bx, by, boxW, boxH);
+
+    ctx.fillStyle = '#e8f7ff';
+    ctx.textAlign = 'center';
+    ctx.fillText(label, anchorX + 2, by + 17, boxW - 16);
     ctx.restore();
   }
 

@@ -1,12 +1,12 @@
 {
     "app":  "NeonCore (Void Core)",
     "channel":  "LIVE WEB • TÄGLICHE UPDATES",
-    "updatedAtIso":  "2026-12-06T11:28:15+01:00",
+    "updatedAtIso":  "2026-12-06T11:29:48+01:00",
     "updatedDate":  "06.12.2026",
-    "updatedTime":  "11:28",
+    "updatedTime":  "11:29",
     "branch":  "nightly/2026-12-03",
     "commit":  "269dd87",
-    "headline":  "Loop 4/10: Readable card typography across Arsenal, Gear, Shop \u0026 Sanctum",
+    "headline":  "Loop 5/10: Perk Tree auto-fit zoom \u0026 legible hex/details typography",
     "adsenseClient":  "ca-pub-3667259962655426",
     "adBreakTestMode":  false
 }

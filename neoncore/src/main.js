@@ -3710,7 +3710,7 @@ function closeCharacter() {
           summaryEl.id = 'charMasterSummary';
           summaryEl.style.marginLeft = '10px';
           summaryEl.style.color = '#aaddff';
-          summaryEl.style.fontSize = '0.9em';
+          summaryEl.style.fontSize = '0.98em';
           txtCharPerkPoints.parentElement.appendChild(summaryEl);
       }
       if (summaryEl) {
@@ -3912,12 +3912,24 @@ function closeCharacter() {
           const SPACING = 50;
           const canvasW = Math.sqrt(3) * SPACING * 15;
           const canvasH = SPACING * 1.5 * 15;
-          translateX = (container.clientWidth - canvasW * scale) / 2;
-          translateY = (container.clientHeight - canvasH * scale) / 2;
+          const cw = container.clientWidth || (typeof window !== 'undefined' ? window.innerWidth : 800) || 800;
+          const ch = container.clientHeight || (typeof window !== 'undefined' ? window.innerHeight : 600) || 600;
+          const fitScale = Math.min(cw / (canvasW * 0.88), ch / (canvasH * 0.88));
+          scale = Math.max(0.62, Math.min(1.25, fitScale));
+          translateX = (cw - canvasW * scale) / 2;
+          translateY = (ch - canvasH * scale) / 2;
           applyTransform();
       };
 
       setTimeout(window.centerPerkTree, 100);
+      if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+          window.addEventListener('resize', () => {
+              const charMenu = document.getElementById('characterMenu');
+              if (charMenu && charMenu.classList && !charMenu.classList.contains('hidden')) {
+                  window.centerPerkTree();
+              }
+          });
+      }
 
       const stopPan = () => {
           isDragging = false;

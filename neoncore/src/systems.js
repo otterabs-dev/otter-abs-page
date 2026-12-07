@@ -3525,6 +3525,36 @@ const NeonSystems = (() => {
 
   function createCombatBroadphase() {
     const _sorted = [];
+    const GOLDEN_ANGLE = 2.399963229728653;
+
+    function _isCrowdSepEligible(e) {
+      if (!e || e.markedForDeletion || e._sectorSuspended || e.retreatingForBoss || e.isBossPylon) {
+        return false;
+      }
+      if ((e._spawnWarmupTimer || 0) > 0) return false;
+      return Number.isFinite(e.x) && Number.isFinite(e.y);
+    }
+
+    function _getCrowdMass(e) {
+      if (
+        e.isBoss ||
+        e.type === 'hive' ||
+        e._isDashing ||
+        e._chargeLockAngle != null ||
+        (e.status && (e.status.frozen > 0 || e.status.petrified > 0))
+      ) {
+        return Infinity;
+      }
+      let mass = 1.0;
+      const t = e.type;
+      if (t === 'golem') mass = 4.0;
+      else if (t === 'brute') mass = 3.5;
+      else if (t === 'shieldbearer' || t === 'commander') mass = 3.0;
+      else if (t === 'zergling' || t === 'minislime' || t === 'rogue') mass = 0.55;
+      if (e.isElite) mass *= 1.5;
+      return mass;
+    }
+
     const bp = {
       _sorted,
       maxRadius: 0,
@@ -3623,6 +3653,122 @@ const NeonSystems = (() => {
           if (dx * dx + dy * dy <= rSumSq) out.push(e);
         }
         return out;
+      },
+      /**
+       * Zero-GC X-sorted sweep-and-prune crowd separation with mass hierarchy.
+       */
+      resolveCrowdSeparation(dt, opts) {
+        const n = _sorted.length;
+        if (n === 0) return 0;
+        for (let i = 0; i < n; i++) {
+          const e = _sorted[i];
+          if (e) {
+            e._sepDx = 0;
+            e._sepDy = 0;
+          }
+        }
+        if (n < 2 || !Number.isFinite(dt) || dt <= 0) return 0;
+
+        const patternMode = Boolean(opts && (opts.patternMode || opts.swarmMode === 'PATTERN'));
+        const sepScale = patternMode ? 0.72 : 0.94;
+        const damp = 1 - Math.exp(-18 * dt);
+        const maxR = bp.maxRadius > 0 ? Math.max(bp.maxRadius, 12) : 12;
+
+        for (let i = 0; i < n; i++) {
+          const a = _sorted[i];
+          if (!_isCrowdSepEligible(a)) continue;
+          const massA = _getCrowdMass(a);
+          const rA = Number.isFinite(a.radius) && a.radius > 0 ? a.radius : 12;
+          const xBreakPad = rA + maxR;
+
+          for (let j = i + 1; j < n; j++) {
+            const b = _sorted[j];
+            if (!b) continue;
+            const dx = b.x - a.x;
+            if (dx > xBreakPad) break;
+            if (!_isCrowdSepEligible(b)) continue;
+            if (a.homeSectorId && b.homeSectorId && a.homeSectorId !== b.homeSectorId) continue;
+
+            const massB = _getCrowdMass(b);
+            if (massA === Infinity && massB === Infinity) continue;
+
+            const rB = Number.isFinite(b.radius) && b.radius > 0 ? b.radius : 12;
+            const minSep = (rA + rB) * sepScale;
+            if (dx > minSep) continue;
+
+            const dy = b.y - a.y;
+            if (dy > minSep || dy < -minSep) continue;
+
+            const distSq = dx * dx + dy * dy;
+            if (distSq >= minSep * minSep) continue;
+
+            const dist = Math.sqrt(distSq);
+            let nx, ny;
+            if (dist < 0.001) {
+              const ang = (i * 31 + j) * GOLDEN_ANGLE;
+              nx = Math.cos(ang);
+              ny = Math.sin(ang);
+            } else {
+              nx = dx / dist;
+              ny = dy / dist;
+            }
+
+            const push = (minSep - dist) * damp;
+            let wA, wB;
+            if (massA === Infinity) {
+              wA = 0;
+              wB = 1;
+            } else if (massB === Infinity) {
+              wA = 1;
+              wB = 0;
+            } else {
+              const sumM = massA + massB;
+              wA = massB / sumM;
+              wB = massA / sumM;
+            }
+
+            if (wA > 0) {
+              a._sepDx -= nx * push * wA;
+              a._sepDy -= ny * push * wA;
+            }
+            if (wB > 0) {
+              b._sepDx += nx * push * wB;
+              b._sepDy += ny * push * wB;
+            }
+          }
+        }
+
+        let movedCount = 0;
+        const maxStep = 14;
+        const maxStepSq = maxStep * maxStep;
+        for (let i = 0; i < n; i++) {
+          const e = _sorted[i];
+          if (!e) continue;
+          let sx = e._sepDx;
+          let sy = e._sepDy;
+          if (!Number.isFinite(sx) || !Number.isFinite(sy)) {
+            e._sepDx = 0;
+            e._sepDy = 0;
+            continue;
+          }
+          const magSq = sx * sx + sy * sy;
+          if (magSq > maxStepSq) {
+            const scale = maxStep / Math.sqrt(magSq);
+            sx *= scale;
+            sy *= scale;
+            e._sepDx = sx;
+            e._sepDy = sy;
+          }
+          if (Math.abs(sx) + Math.abs(sy) > 0.01) {
+            e.x += sx;
+            e.y += sy;
+            movedCount++;
+          } else {
+            e._sepDx = 0;
+            e._sepDy = 0;
+          }
+        }
+        return movedCount;
       }
     };
     return bp;

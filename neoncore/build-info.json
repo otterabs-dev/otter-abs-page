@@ -1,12 +1,12 @@
 {
     "app":  "NeonCore (Void Core)",
     "channel":  "LIVE WEB • TÄGLICHE UPDATES",
-    "updatedAtIso":  "2026-12-06T13:12:02+01:00",
-    "updatedDate":  "06.12.2026",
-    "updatedTime":  "13:12",
-    "branch":  "nightly/2026-12-06-r10",
-    "commit":  "1bfc873",
-    "headline":  "Nightly 10/10 (social_sharing): Deterministic computeRunScore, share score telemetry, NC2 hardening \u0026 full QA gate",
+    "updatedAtIso":  "2026-12-07T01:56:56+01:00",
+    "updatedDate":  "07.12.2026",
+    "updatedTime":  "01:56",
+    "branch":  "nightly/2026-12-07",
+    "commit":  "f7b6089",
+    "headline":  "Zero-GC Broadphase Crowd Separation \u0026 Anti-Pileup",
     "adsenseClient":  "ca-pub-3667259962655426",
     "adBreakTestMode":  false
 }

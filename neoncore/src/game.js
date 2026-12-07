@@ -756,6 +756,105 @@ class Game {
     return false;
   }
 
+  /**
+   * Re-applies world, arena, and biome sector boundaries strictly for enemies displaced by crowd separation.
+   */
+  _resolveCrowdSeparatedBounds() {
+    const sorted = this._broadphase && this._broadphase._sorted;
+    if (!sorted || sorted.length === 0) return;
+
+    const world = this.world;
+    const isDescent = Boolean(this.isDescentMode);
+    const descentHalf = isDescent ? (this.descentBoundSize || 2600) * 0.5 : 0;
+    const worldCenter = world ? world.center : 48000;
+    const hasForceGates = Boolean(
+      !isDescent &&
+      world &&
+      Array.isArray(world.forceGates) &&
+      world.forceGates.length > 0 &&
+      typeof world.resolveForceGates === 'function'
+    );
+    const hasBossArena = Boolean(this.activeBossArena);
+
+    for (let i = 0; i < sorted.length; i++) {
+      const e = sorted[i];
+      if (!e || e.markedForDeletion) continue;
+      const sepDx = e._sepDx || 0;
+      const sepDy = e._sepDy || 0;
+      if (Math.abs(sepDx) + Math.abs(sepDy) <= 0.01) continue;
+
+      const prevX = e.x - sepDx;
+      const prevY = e.y - sepDy;
+
+      if (isDescent && world && e.enteredArena) {
+        const r = e.radius || 12;
+        const minB = worldCenter - descentHalf + r;
+        const maxB = worldCenter + descentHalf - r;
+        if (e.x < minB) e.x = minB;
+        else if (e.x > maxB) e.x = maxB;
+        if (e.y < minB) e.y = minB;
+        else if (e.y > maxB) e.y = maxB;
+      }
+
+      if (world) {
+        if (typeof world.resolveCircleWalls === 'function') world.resolveCircleWalls(e);
+        if (typeof world.resolveCircleChasms === 'function') world.resolveCircleChasms(e, e.type === 'wraith');
+        if (hasForceGates) {
+          const er = (e.radius || 12) + 28;
+          const fgList = world.forceGates;
+          for (let fi = 0; fi < fgList.length; fi++) {
+            const fg = fgList[fi];
+            if (fg && e.x + er >= fg.minX && e.x - er <= fg.maxX && e.y + er >= fg.minY && e.y - er <= fg.maxY) {
+              world.resolveForceGates(e);
+              break;
+            }
+          }
+        }
+        if (!isDescent && e.respectsSanctumWard && typeof world.resolveSanctumWard === 'function') {
+          world.resolveSanctumWard(e);
+        }
+      }
+
+      if (!isDescent && world) {
+        const crosses = typeof world.crossesSectorDivider === 'function' && world.crossesSectorDivider(prevX, prevY, e.x, e.y);
+        if (e.homeSectorId && e.homeSectorId !== 'void') {
+          const curSec = typeof world.getSectorAt === 'function' ? world.getSectorAt(e.x, e.y) : null;
+          if (!curSec || curSec.id !== e.homeSectorId || crosses) {
+            if (typeof world.clampPointToSector === 'function') {
+              const minR = (world.sanctumRadius || 1300) + (e.radius || 12);
+              const clamped = world.clampPointToSector(
+                e.x,
+                e.y,
+                e.homeSectorId,
+                prevX,
+                prevY,
+                Math.max(24, (e.radius || 12) + 8),
+                minR
+              );
+              if (clamped && Number.isFinite(clamped.x) && Number.isFinite(clamped.y)) {
+                e.x = clamped.x;
+                e.y = clamped.y;
+              }
+            }
+            const postSec = typeof world.getSectorAt === 'function' ? world.getSectorAt(e.x, e.y) : null;
+            const stillCrosses = typeof world.crossesSectorDivider === 'function' && world.crossesSectorDivider(prevX, prevY, e.x, e.y);
+            if (!postSec || postSec.id !== e.homeSectorId || stillCrosses) {
+              e.x = prevX;
+              e.y = prevY;
+            }
+          }
+        } else if (crosses) {
+          e.x = prevX;
+          e.y = prevY;
+        }
+      }
+
+      if (hasBossArena) {
+        this._resolveActiveBossArenaBoundary(e, Boolean(e.isBoss));
+      }
+    }
+  }
+
   setBanner(text, sub = '', color = '#00ffff', timer = 3.2, priority = 1, alertFlash = false) {
     const prio = priority || 1;
     if (this.sectorBanner && this.sectorBanner.timer > 0.35 && (this.sectorBanner.priority || 1) > prio) {
@@ -3221,6 +3320,13 @@ class Game {
 
     if (this._broadphase) {
         this._broadphase.rebuild(this.enemies);
+        if (typeof this._broadphase.resolveCrowdSeparation === 'function') {
+            const movedCount = this._broadphase.resolveCrowdSeparation(dt, { patternMode: isForming });
+            if (movedCount > 0) {
+                this._resolveCrowdSeparatedBounds();
+                this._broadphase.rebuild(this.enemies);
+            }
+        }
     }
 
     const auraScratch = this._broadphaseAuraScratch;

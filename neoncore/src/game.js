@@ -7261,6 +7261,64 @@ class Game {
     }
   }
 
+  /**
+   * Triggers a throttled boss-duel parity bridge for on-kill affixes, Void Harvester surge,
+   * and sustain perks during counterplay windows or every 8th primary hit.
+   * @param {object} e
+   * @param {object} stats
+   * @param {boolean} [shatteredThisHit=false]
+   * @param {object|null} [proj=null]
+   * @returns {boolean}
+   */
+  _triggerBossMomentumBridge(e, stats, shatteredThisHit = false, proj = null) {
+    if (!e || !e.isBoss || e.isBossPylon || e.hp <= 0 || e.markedForDeletion || !stats) return false;
+    if (proj && proj.isSplitChild) return false;
+
+    e._bossMomentumHits = (e._bossMomentumHits || 0) + 1;
+    const now = Number.isFinite(this.runTime) ? this.runTime : 0;
+    const lastAt = e._lastBossMomentumAt ?? -10;
+    const isExposed = (e.exposedTimer || 0) > 0;
+    const triggered = Boolean(
+      shatteredThisHit ||
+      (isExposed && (now - lastAt) >= 2.2) ||
+      (e._bossMomentumHits % 8 === 0 && (now - lastAt) >= 2.5)
+    );
+    if (!triggered) return false;
+
+    e._lastBossMomentumAt = now;
+    if (stats.synergyBonuses && stats.synergyBonuses.killHaste > 0) {
+      this.killHasteTimer = Math.max(this.killHasteTimer || 0, 2.5);
+    }
+    if (stats.signatureTraits && stats.signatureTraits.harvesterSurgeDmg > 0) {
+      this.triggerLocalKineticPulse(
+        e.x,
+        e.y,
+        95,
+        (stats.damage || 0) * stats.signatureTraits.harvesterSurgeDmg,
+        '#ff66cc',
+        stats
+      );
+    }
+
+    const fx = stats.specialEffects || {};
+    const hasVamp = Boolean(fx.vampirism);
+    const vitalSiphon = stats.vitalSiphon || 0;
+    const lastSustainAt = e._lastBossSustainAt ?? -10;
+    if ((hasVamp || vitalSiphon > 0) && (now - lastSustainAt) >= 3.5 && this._hasSustainHeadroom(stats)) {
+      e._lastBossSustainAt = now;
+      const basePool = this._getSustainBasePool(stats);
+      const inst = this.getVoidInstability();
+      const sv30Amp = (stats.attributeMilestones && stats.attributeMilestones.sv30) ? 1.30 : 1.0;
+      if (hasVamp) {
+        this._applySustainHeal(basePool * 0.012 * sv30Amp * inst.sustainMult, stats, { useSiphonCap: true, instability: inst });
+      }
+      if (vitalSiphon > 0) {
+        this._applySustainHeal((vitalSiphon + basePool * 0.0045 * vitalSiphon) * sv30Amp * inst.sustainMult, stats, { useSiphonCap: true, instability: inst });
+      }
+    }
+    return true;
+  }
+
   handleCollisions(dt, stats) {
     const newProjectiles = [];
     const buildChildEffects = (srcEffects, extra = {}) => {
@@ -7324,6 +7382,9 @@ class Game {
             if (preToxShock && syn.vsToxShock > 0) condMult += syn.vsToxShock;
             const eliteBoost = (syn.eliteSlayer || 0) + ((stats.attributeMilestones && stats.attributeMilestones.dp15) ? 0.15 : 0);
             if ((e.isElite || e.isBoss) && eliteBoost > 0) condMult += eliteBoost;
+            if (stats.specialEffects && stats.specialEffects.cullingStrike && e.isBoss && !e.isBossPylon && e.hp > 0 && e.maxHp > 0 && (e.hp / e.maxHp) <= 0.25) {
+                condMult += 0.25;
+            }
             dmg *= condMult;
 
             this.hitsLanded = (this.hitsLanded || 0) + 1;
@@ -7994,6 +8055,9 @@ class Game {
                     e.kbX = nextKbX;
                     e.kbY = nextKbY;
                 }
+            }
+            if (!p.isSplitChild) {
+                this._triggerBossMomentumBridge(e, stats, shatteredThisHit, p);
             }
 
             // Split on first hit (primary projectiles only when proc succeeds, 40% damage; pulse fallback at >= 18 active)

@@ -1,12 +1,12 @@
 {
     "app":  "NeonCore (Void Core)",
     "channel":  "LIVE WEB • TÄGLICHE UPDATES",
-    "updatedAtIso":  "2026-12-07T01:56:56+01:00",
-    "updatedDate":  "07.12.2026",
-    "updatedTime":  "01:56",
-    "branch":  "nightly/2026-12-07",
-    "commit":  "f7b6089",
-    "headline":  "Zero-GC Broadphase Crowd Separation \u0026 Anti-Pileup",
+    "updatedAtIso":  "2026-12-08T01:31:16+01:00",
+    "updatedDate":  "08.12.2026",
+    "updatedTime":  "01:31",
+    "branch":  "nightly/2026-12-08",
+    "commit":  "e5f58f4",
+    "headline":  "Boss-Duel Buildcraft Parity: On-Kill-Affix-, Relic- \u0026 Execute-Brücke für Phase II–IV \u0026 Crucible Bosses",
     "adsenseClient":  "ca-pub-3667259962655426",
     "adBreakTestMode":  false
 }

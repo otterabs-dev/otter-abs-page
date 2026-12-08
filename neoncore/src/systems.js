@@ -211,7 +211,7 @@ const NeonSystems = (() => {
     vs_chilled: { id: 'vs_chilled', min: 0.25, max: 0.48, decimals: 2, format: v => `+${Math.round(v * 100)}% Dmg vs Chilled or Frozen Targets` },
     vs_tox_shock: { id: 'vs_tox_shock', min: 0.25, max: 0.48, decimals: 2, format: v => `+${Math.round(v * 100)}% Dmg vs Poisoned or Shocked Targets` },
     elite_slayer: { id: 'elite_slayer', min: 0.22, max: 0.42, decimals: 2, format: v => `+${Math.round(v * 100)}% Dmg vs Elites & Bosses` },
-    kill_haste: { id: 'kill_haste', min: 0.18, max: 0.28, decimals: 2, format: v => `Kills grant +${Math.round(v * 100)}% Fire Cadence (2.5s)` },
+    kill_haste: { id: 'kill_haste', min: 0.18, max: 0.28, decimals: 2, format: v => `Kills or Boss Break/8th Hit grant +${Math.round(v * 100)}% Fire Cadence (2.5s)` },
     kinetic_nova: { id: 'kinetic_nova', min: 8, max: 8, decimals: 0, format: () => 'Every 8th Hit releases an 85px Pulse (55% Dmg)' }
   };
 
@@ -358,7 +358,7 @@ const NeonSystems = (() => {
       name: 'Void Harvester Engine',
       slot: 'relic',
       poiId: 'mythic_vault_se',
-      positiveText: '+28% Matter Yield, +35% Discovery, Kill Plasma Surge & +6 All Attributes',
+      positiveText: '+28% Matter Yield, +35% Discovery, Kill & Boss-Cadence Plasma Surge & +6 All Attributes',
       tradeoffText: '-15% Max Barrier',
       effects: {
         matterMultBonus: 0.28,

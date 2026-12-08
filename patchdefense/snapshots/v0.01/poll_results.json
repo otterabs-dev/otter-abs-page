@@ -1,0 +1,155 @@
+{
+  "versionId": "v0.01",
+  "generatedAt": "2026-12-07T16:15:00.000Z",
+  "totalVotes": 8,
+  "usedFallback": false,
+  "categoryRankings": [
+    { "categoryId": "towers_synergies", "rank": 1, "votes": 3, "slots": 3 },
+    { "categoryId": "map_pathing", "rank": 2, "votes": 2, "slots": 2 },
+    { "categoryId": "enemies_bosses", "rank": 3, "votes": 1, "slots": 2 },
+    { "categoryId": "upgrades_economy", "rank": 4, "votes": 1, "slots": 2 },
+    { "categoryId": "visuals_audio_klotz", "rank": 5, "votes": 1, "slots": 1 },
+    { "categoryId": "ui_qol_balance", "rank": 6, "votes": 0, "slots": 1 }
+  ],
+  "candidateTallies": {
+    "101": 4,
+    "102": 3,
+    "103": 2,
+    "104": 1,
+    "105": 2,
+    "106": 0,
+    "107": 2,
+    "108": 1,
+    "109": 1,
+    "110": 3,
+    "111": 2,
+    "112": 0,
+    "113": 2,
+    "114": 1,
+    "115": 0,
+    "116": 0,
+    "117": 0,
+    "118": 0
+  },
+  "selectedCandidates": [
+    {
+      "id": 101,
+      "categoryId": "towers_synergies",
+      "title": "Frost-Prisma",
+      "summary": "GemTD/ElementTD slow-beam prism that chills mobs (-35% speed) and amplifies Siege Block shatter damage (+25%).",
+      "benchmarkRef": "GemTD / ElementTD",
+      "authorHandle": "@PatchBot",
+      "votes": 4,
+      "slotSource": "community_vote"
+    },
+    {
+      "id": 102,
+      "categoryId": "towers_synergies",
+      "title": "Kettenblitz-Spule",
+      "summary": "WC3 GreenTD-inspired arc coil chaining lightning across up to 4 nearby cubes with rapid shock decay.",
+      "benchmarkRef": "WC3 GreenTD",
+      "authorHandle": "@PatchBot",
+      "votes": 3,
+      "slotSource": "community_vote"
+    },
+    {
+      "id": 103,
+      "categoryId": "towers_synergies",
+      "title": "Prisma-Fusion",
+      "summary": "GemTD-style merge recipe allowing two adjacent Lv2 towers to fuse into an empowered hybrid turret.",
+      "benchmarkRef": "GemTD",
+      "authorHandle": "@PatchBot",
+      "votes": 2,
+      "slotSource": "community_vote"
+    },
+    {
+      "id": 110,
+      "categoryId": "map_pathing",
+      "title": "Freies Mazing",
+      "summary": "Wintermaul/GemTD dynamic Flow-Field blocking on open tiles while strictly preventing full path seal-off.",
+      "benchmarkRef": "Wintermaul / GemTD",
+      "authorHandle": "@PatchBot",
+      "votes": 3,
+      "slotSource": "community_vote"
+    },
+    {
+      "id": 111,
+      "categoryId": "map_pathing",
+      "title": "Bonus-Tiles",
+      "summary": "Infinitode-style tactical grid tiles granting +25% damage or +25% range to towers built atop them.",
+      "benchmarkRef": "Infinitode 2",
+      "authorHandle": "@PatchBot",
+      "votes": 2,
+      "slotSource": "community_vote"
+    },
+    {
+      "id": 105,
+      "categoryId": "enemies_bosses",
+      "title": "Schild-Golem Boss",
+      "summary": "Wave 10/15 armored boss projecting a regenerating energy shield that rewards sustained focus fire.",
+      "benchmarkRef": "Kingdom Rush / Infinitode",
+      "authorHandle": "@PatchBot",
+      "votes": 2,
+      "slotSource": "community_vote"
+    },
+    {
+      "id": 104,
+      "categoryId": "enemies_bosses",
+      "title": "Splitter-Klötze",
+      "summary": "Mid-wave cube variant that fractures into two fast Swarmlets upon defeat, rewarding splash and rapid fire.",
+      "benchmarkRef": "Classic TD / BTD",
+      "authorHandle": "@PatchBot",
+      "votes": 1,
+      "slotSource": "community_vote"
+    },
+    {
+      "id": 107,
+      "categoryId": "upgrades_economy",
+      "title": "Verzweigte Tier-3 Pfade",
+      "summary": "BTD6-inspired Tier-3 specialization fork per tower (e.g. Long-Range Sniper vs. Heavy Splash Barrage).",
+      "benchmarkRef": "BTD6",
+      "authorHandle": "@PatchBot",
+      "votes": 2,
+      "slotSource": "community_vote"
+    },
+    {
+      "id": 108,
+      "categoryId": "upgrades_economy",
+      "title": "Zins-Tresor",
+      "summary": "ElementTD-style bank module granting +5% interest on unspent gold at each wave clear (capped).",
+      "benchmarkRef": "ElementTD",
+      "authorHandle": "@PatchBot",
+      "votes": 1,
+      "slotSource": "community_vote"
+    },
+    {
+      "id": 113,
+      "categoryId": "visuals_audio_klotz",
+      "title": "Prozedurale WebAudio Synth-SFX",
+      "summary": "Zero-asset procedural WebAudio synthesizer for crisp turret shots, shield hits, wave horns, and core impacts.",
+      "benchmarkRef": "Synthesized Arcade Audio",
+      "authorHandle": "@PatchBot",
+      "votes": 2,
+      "slotSource": "community_vote"
+    },
+    {
+      "id": 116,
+      "categoryId": "ui_qol_balance",
+      "title": "Live DPS- & Kill-Meter",
+      "summary": "Per-tower real-time DPS, total damage share, and kill counter inside the inspector panel.",
+      "benchmarkRef": "Infinitode / BTD6",
+      "authorHandle": "@PatchBot",
+      "votes": 0,
+      "slotSource": "patchbot_fallback"
+    }
+  ],
+  "telemetryAutoSlot": {
+    "id": "patchbot_telemetry_auto",
+    "categoryId": "ui_qol_balance",
+    "title": "@PatchBot Telemetry Auto-Balance",
+    "summary": "Automated wave/tower DPS & win-rate calibration pass derived from anonymous aggregate run telemetry.",
+    "authorHandle": "@PatchBot",
+    "slotSource": "patchbot_telemetry"
+  },
+  "totalChanges": 12
+}

@@ -4,81 +4,118 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Impressum / Legal Notice – Otter Abs</title>
+  <meta name="description" content="Impressum und gesetzliche Anbieterangaben gemäß § 5 DDG und § 18 Abs. 2 MStV für Otter Abs (Paul Kern, Wolfschlugen).">
+  <link rel="canonical" href="https://otterabs.dev/impressum.html">
   <link rel="icon" type="image/png" href="assets/logo.png">
-  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="assets/site.css">
   <script src="assets/ga4.js"></script>
 </head>
-<body class="bg-slate-950 text-slate-200 font-sans antialiased min-h-screen flex flex-col">
+<body data-root="">
 
-  <header class="border-b border-slate-800/80 sticky top-0 z-50 bg-slate-950/90 backdrop-blur">
-    <div class="max-w-4xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
-      <a href="index.html" class="flex items-center space-x-3">
-        <img src="assets/logo.png" alt="Otter Abs" class="w-8 h-8 object-contain">
-        <span class="font-extrabold text-lg text-white">Otter Abs</span>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a href="index.html" class="brand-link">
+        <img src="assets/logo.png" alt="Otter Abs Logo" width="36" height="36" class="brand-logo">
+        <span>Otter Abs</span>
       </a>
-      <a href="index.html" class="text-sm font-medium text-slate-400 hover:text-white transition-colors">&larr; Zurück zur Startseite</a>
+      <nav class="nav-desktop" aria-label="Hauptnavigation">
+        <a href="index.html" class="nav-link">Startseite</a>
+        <a href="spiele.html" class="nav-link">Spiele</a>
+        <a href="guides/" class="nav-link">Guides</a>
+        <a href="devlog.html" class="nav-link">Devlog</a>
+        <a href="about.html" class="nav-link">Über uns</a>
+        <a href="faq.html" class="nav-link">FAQ</a>
+      </nav>
+      <button id="navToggle" class="nav-toggle" type="button" aria-expanded="false" aria-controls="mobileNav">Menü</button>
     </div>
+    <nav id="mobileNav" class="nav-mobile" aria-label="Mobile Navigation">
+      <a href="index.html" class="nav-link">Startseite</a>
+      <a href="spiele.html" class="nav-link">Spiele</a>
+      <a href="guides/" class="nav-link">Guides</a>
+      <a href="devlog.html" class="nav-link">Devlog</a>
+      <a href="about.html" class="nav-link">Über uns</a>
+      <a href="faq.html" class="nav-link">FAQ</a>
+    </nav>
   </header>
 
-  <main class="max-w-4xl mx-auto px-4 sm:px-6 py-12 flex-grow prose prose-invert prose-slate">
-    <h1 class="text-3xl sm:text-4xl font-black text-white mb-2">Impressum (Legal Notice)</h1>
-    <p class="text-sm text-slate-400 mb-8">Angaben gemäß § 5 Digitale-Dienste-Gesetz (DDG) &amp; § 18 Abs. 2 MStV</p>
+  <main class="main-content">
+    <div class="container">
+      <nav class="breadcrumbs" aria-label="Brotkrümel-Navigation">
+        <a href="index.html">Startseite</a>
+        <span>/</span>
+        <span>Impressum</span>
+      </nav>
 
-    <div class="space-y-8 text-sm leading-relaxed text-slate-300">
-      <section class="bg-slate-900/60 border border-slate-800 rounded-2xl p-6">
-        <h2 class="text-lg font-bold text-white mb-3">Diensteanbieter &amp; Herausgeber</h2>
-        <div class="font-mono text-xs bg-slate-950 p-4 rounded-lg border border-slate-800 text-slate-300 space-y-1">
-          <p class="font-bold text-orange-400">Otter Abs – Independent Mobile Games &amp; Apps</p>
-          <p>Inhaber: Paul Kern</p>
-          <p>Im Stillert 3</p>
-          <p>72649 Wolfschlugen</p>
-          <p>Deutschland (Germany)</p>
-        </div>
-      </section>
+      <header class="page-header">
+        <h1>Impressum (Legal Notice)</h1>
+        <p class="page-lead">Angaben gemäß &sect; 5 Digitale-Dienste-Gesetz (DDG) &amp; &sect; 18 Abs. 2 MStV</p>
+      </header>
 
-      <section class="bg-slate-900/60 border border-slate-800 rounded-2xl p-6">
-        <h2 class="text-lg font-bold text-white mb-3">Kontakt &amp; Support</h2>
-        <p>E-Mail: <a href="mailto:otterabs@gmail.com" class="text-orange-400 underline">otterabs@gmail.com</a></p>
-        <p class="mt-1">Website: <a href="https://otterabs.dev" class="text-orange-400 underline">https://otterabs.dev</a></p>
-      </section>
+      <div class="prose-article">
+        <section class="legal-box">
+          <h2>Diensteanbieter &amp; Herausgeber</h2>
+          <div class="mono-box">
+            <strong>Otter Abs – Independent Mobile Games &amp; Apps</strong><br>
+            Inhaber: Paul Kern<br>
+            Im Stillert 3<br>
+            72649 Wolfschlugen<br>
+            Deutschland (Germany)
+          </div>
+        </section>
 
-      <section class="bg-slate-900/60 border border-slate-800 rounded-2xl p-6">
-        <h2 class="text-lg font-bold text-white mb-3">Verantwortlich für den Inhalt nach § 18 Abs. 2 MStV</h2>
-        <p class="text-slate-300">
-          Paul Kern<br>
-          Im Stillert 3<br>
-          72649 Wolfschlugen<br>
-          Deutschland
-        </p>
-      </section>
+        <section class="legal-box">
+          <h2>Kontakt &amp; Support</h2>
+          <p>E-Mail: <a href="mailto:otterabs@gmail.com">otterabs@gmail.com</a></p>
+          <p>Website: <a href="https://otterabs.dev">https://otterabs.dev</a></p>
+        </section>
 
-      <section>
-        <h2 class="text-lg font-bold text-white mb-3">Umsatzsteuer</h2>
-        <p class="text-slate-400">Gemäß § 19 UStG wird keine Umsatzsteuer berechnet (Kleinunternehmerregelung), sofern nicht anders ausgewiesen.</p>
-      </section>
+        <section class="legal-box">
+          <h2>Verantwortlich für den Inhalt nach &sect; 18 Abs. 2 MStV</h2>
+          <p>
+            Paul Kern<br>
+            Im Stillert 3<br>
+            72649 Wolfschlugen<br>
+            Deutschland
+          </p>
+        </section>
 
-      <section>
-        <h2 class="text-lg font-bold text-white mb-3">Verbraucherstreitbeilegung (§ 36 VSBG)</h2>
-        <p class="text-slate-400">Wir sind nicht bereit oder verpflichtet, an Streitbeilegungsverfahren vor einer Verbraucherschlichtungsstelle teilzunehmen.</p>
-      </section>
+        <section>
+          <h2>Umsatzsteuer</h2>
+          <p>Gemäß &sect; 19 UStG wird keine Umsatzsteuer berechnet (Kleinunternehmerregelung), sofern nicht anders ausgewiesen.</p>
+        </section>
 
-      <section>
-        <h2 class="text-lg font-bold text-white mb-3">Haftung für Inhalte und Links</h2>
-        <p class="text-slate-400">Als Diensteanbieter sind wir gemäß § 7 Abs. 1 DDG für eigene Inhalte auf diesen Seiten und in unseren Spielen und mobilen Applikationen (u. a. <em>NeonCore (Void Core)</em>, <em>CrossFive</em>, <em>QuickSix</em>, <em>FlipTwelve</em>, <em>NightOtter</em>, <em>PartyOtter</em>, <em>OtterRPS</em>, <em>OtterDB</em>, <em>OtterEgg</em>, <em>OtterSleep</em>, <em>OmniScore</em>) nach den allgemeinen Gesetzen verantwortlich. Wir sind jedoch nicht verpflichtet, übermittelte oder gespeicherte fremde Informationen zu überwachen.</p>
-      </section>
+        <section>
+          <h2>Verbraucherstreitbeilegung (&sect; 36 VSBG)</h2>
+          <p>Wir sind nicht bereit oder verpflichtet, an Streitbeilegungsverfahren vor einer Verbraucherschlichtungsstelle teilzunehmen.</p>
+        </section>
+
+        <section>
+          <h2>Haftung für Inhalte und Links</h2>
+          <p>Als Diensteanbieter sind wir gemäß &sect; 7 Abs. 1 DDG für eigene Inhalte auf diesen Seiten und in unseren Spielen und mobilen Applikationen (u. a. <em>NeonCore (Void Core)</em>, <em>Patch Defense</em>, <em>AGAIN AGAIN AGAIN</em>, <em>CrossFive</em>, <em>QuickSix</em>, <em>FlipTwelve</em>, <em>NightOtter</em>, <em>PartyOtter</em>, <em>OtterRPS</em>, <em>OtterDB</em>, <em>OtterEgg</em>, <em>OtterSleep</em>, <em>OmniScore</em>) nach den allgemeinen Gesetzen verantwortlich. Wir sind jedoch nicht verpflichtet, übermittelte oder gespeicherte fremde Informationen zu überwachen.</p>
+        </section>
+      </div>
     </div>
   </main>
 
-  <footer class="border-t border-slate-800/80 py-8 px-4 text-center text-xs text-slate-500">
-    <div class="space-x-4">
-      <a href="index.html" class="hover:text-slate-300">Startseite</a>
-      <a href="neoncore/" class="hover:text-slate-300">NeonCore spielen</a>
-      <a href="impressum.html" class="hover:text-slate-300">Impressum</a>
-      <a href="privacy.html" class="hover:text-slate-300">Datenschutzerklärung</a>
-      <a href="ads.txt" class="hover:text-slate-300">ads.txt</a>
-      <a href="app-ads.txt" class="hover:text-slate-300">app-ads.txt</a>
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <img src="assets/logo.png" alt="Otter Abs" width="22" height="22">
+        <span>&copy; 2026 Otter Abs (Paul Kern) &bull; Wolfschlugen, Deutschland</span>
+      </div>
+      <nav class="footer-links" aria-label="Footer-Navigation">
+        <a href="index.html">Startseite</a>
+        <a href="spiele.html">Spiele</a>
+        <a href="guides/">Guides</a>
+        <a href="devlog.html">Devlog</a>
+        <a href="impressum.html">Impressum</a>
+        <a href="privacy.html">Datenschutzerklärung</a>
+        <a href="ads.txt">ads.txt</a>
+        <a href="app-ads.txt">app-ads.txt</a>
+      </nav>
     </div>
   </footer>
 
+  <script src="assets/site.js" defer></script>
 </body>
 </html>

@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Devlog &amp; Patch-Notes – Otter Abs</title>
+  <meta name="description" content="Offenes Entwicklungs-Tagebuch von Otter Abs: Aktuelle Patch-Notes, Engine-Verbesserungen und Nightly-Builds für NeonCore, Patch Defense und AGAIN AGAIN AGAIN.">
+  <link rel="canonical" href="https://otterabs.dev/devlog.html">
+  <meta name="google-adsense-account" content="ca-pub-3667259962655426">
+  <link rel="icon" type="image/png" href="assets/logo.png">
+  <link rel="stylesheet" href="assets/site.css">
+  <script src="assets/ga4.js"></script>
+  <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-3667259962655426" crossorigin="anonymous"></script>
+</head>
+<body data-root="">
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a href="index.html" class="brand-link">
+        <img src="assets/logo.png" alt="Otter Abs Logo" width="36" height="36" class="brand-logo">
+        <span>Otter Abs</span>
+      </a>
+      <nav class="nav-desktop" aria-label="Hauptnavigation">
+        <a href="index.html" class="nav-link">Startseite</a>
+        <a href="spiele.html" class="nav-link">Spiele</a>
+        <a href="guides/" class="nav-link">Guides</a>
+        <a href="devlog.html" class="nav-link active">Devlog</a>
+        <a href="about.html" class="nav-link">Über uns</a>
+        <a href="faq.html" class="nav-link">FAQ</a>
+      </nav>
+      <button id="navToggle" class="nav-toggle" type="button" aria-expanded="false" aria-controls="mobileNav">Menü</button>
+    </div>
+    <nav id="mobileNav" class="nav-mobile" aria-label="Mobile Navigation">
+      <a href="index.html" class="nav-link">Startseite</a>
+      <a href="spiele.html" class="nav-link">Spiele</a>
+      <a href="guides/" class="nav-link">Guides</a>
+      <a href="devlog.html" class="nav-link active">Devlog</a>
+      <a href="about.html" class="nav-link">Über uns</a>
+      <a href="faq.html" class="nav-link">FAQ</a>
+    </nav>
+  </header>
+
+  <main class="main-content">
+    <div class="container">
+      <nav class="breadcrumbs" aria-label="Brotkrümel-Navigation">
+        <a href="index.html">Startseite</a>
+        <span>/</span>
+        <span>Devlog</span>
+      </nav>
+
+      <header class="page-header">
+        <div class="badges">
+          <span class="badge emerald">Laufende Entwicklung</span>
+          <span class="badge">Nightly-Builds</span>
+        </div>
+        <h1>Devlog &amp; Patch-Notes</h1>
+        <p class="page-lead">
+          Bei Otter Abs entwickeln wir unsere Browser-Spiele in schnellen, transparenten Iterationen weiter. Hier dokumentieren wir alle wichtigen Gameplay-, Balancing- und Engine-Updates aus den Dezember-2026-Builds.
+        </p>
+      </header>
+
+      <!-- Live Build Strip -->
+      <section class="grid-3">
+        <div class="card">
+          <div>
+            <div class="badges"><span class="badge cyan">NeonCore</span></div>
+            <h2>Aktueller Build</h2>
+          </div>
+          <div id="neoncoreBuildStatus" class="build-status">08.12.2026 &middot; Boss-Duel Buildcraft Parity</div>
+          <a href="neoncore/" class="card-link">Build im Browser spielen &rarr;</a>
+        </div>
+
+        <div class="card">
+          <div>
+            <div class="badges"><span class="badge amber">Patch Defense</span></div>
+            <h2>Aktueller Build</h2>
+          </div>
+          <div id="patchdefenseBuildStatus" class="build-status amber">07.12.2026 &middot; v0.01 Live Build</div>
+          <a href="patchdefense/" class="card-link">Build im Browser spielen &rarr;</a>
+        </div>
+
+        <div class="card">
+          <div>
+            <div class="badges"><span class="badge violet">AGAIN AGAIN AGAIN</span></div>
+            <h2>Aktueller Build</h2>
+          </div>
+          <div id="againBuildStatus" class="build-status violet">07.12.2026 &middot; Jump-Arc-Silhouetten</div>
+          <a href="again/" class="card-link">Build im Browser spielen &rarr;</a>
+        </div>
+      </section>
+
+      <!-- Chronological Changelog -->
+      <section class="section">
+        <h2 class="section-title">Chronologisches Entwicklungs-Protokoll</h2>
+        <p class="section-subtitle">Alle Einträge basieren auf den veröffentlichten Builds und den technischen Verbesserungen im Studio.</p>
+
+        <div class="devlog-list">
+          <article id="entry-2026-12-08" class="devlog-entry">
+            <div class="devlog-meta">
+              <span class="badge cyan">NeonCore</span>
+              <span>08.12.2026 &bull; Nightly Build <code>e5f58f4</code></span>
+            </div>
+            <h3>Boss-Duel Buildcraft Parity: On-Kill-Affix-, Relic- &amp; Execute-Brücke</h3>
+            <p>
+              In Arena-Roguelites entsteht oft ein unangenehmes Gefälle: Builds, die auf Kill-Trigger (wie Heilung, Explosionen oder Affix-Boni beim Besiegen von Gegnern) setzen, glänzen in normalen Wellen, verlieren aber in langen 1-gegen-1-Bosskämpfen plötzlich an Schwung. Mit dem heutigen Update greift eine eigene Brücke für Phase II–IV und Crucible-Bosse, sodass On-Kill-Affixe, Relics und Execute-Schwellenwerte auch in Boss-Duellen verlässlich zum Tragen kommen.
+            </p>
+            <p>
+              Passend dazu haben wir im <a href="guides/neoncore.html">NeonCore-Guide</a> erklärt, warum Perks wie <em>Execute Threshold</em> (+25 % Schaden gegen Bosse unter 25 % HP) jetzt noch stärker in späten Runs skalieren.
+            </p>
+          </article>
+
+          <article id="entry-2026-12-07-pd" class="devlog-entry">
+            <div class="devlog-meta">
+              <span class="badge amber">Patch Defense</span>
+              <span>07.12.2026 &bull; Release <code>v0.01</code></span>
+            </div>
+            <h3>Patch Defense v0.01 Live: 11&times;11 Blueprint, Version-Passport &amp; 18 Patch-Kandidaten</h3>
+            <p>
+              Mit <strong>Patch Defense v0.01</strong> startet unser kompaktes 11&times;11 Tower Defense im Web. Das erste Release umfasst drei spielbare Level (L1–L3), 15 Wellen gegen den 20-HP-Klotz, die drei ausbalancierten Basistürme <em>Block</em> (50g), <em>Pulse</em> (75g) und <em>Siege</em> (100g) sowie den kontextuellen Turm-Inspector mit Kill- und Schadensstatistik.
+            </p>
+            <p>
+              Ebenfalls an Bord: der 2.000-Mob Bullet-Hell Benchmark unter WebGL2 und das erste Ballot mit 18 Ideen in sechs Kategorien (u. a. <em>Frost-Prisma</em>, <em>Kettenblitz-Spule</em>, <em>Freies Mazing</em> und <em>Prozedurale WebAudio Synth-SFX</em>). Mehr dazu im <a href="guides/patchdefense.html">Patch Defense Guide</a>.
+            </p>
+          </article>
+
+          <article id="entry-2026-12-07-again" class="devlog-entry">
+            <div class="devlog-meta">
+              <span class="badge violet">AGAIN AGAIN AGAIN</span>
+              <span>07.12.2026 &bull; Nightly Build <code>4734897</code></span>
+            </div>
+            <h3>Gelenk-rotierte High-Tops, Jump-Arc-Silhouetten &amp; Stage-5-Halo-Framing</h3>
+            <p>
+              Das aktuelle Update für <em>AGAIN AGAIN AGAIN</em> verfeinert die visuelle Lesbarkeit in schnellen Passagen: Neue Jump-Arc-Silhouetten trennen Takeoff, Apex und Parkour sauber voneinander, während gelenk-rotierte High-Tops und Bündchen jede Richtungsänderung spürbarer machen. Zusätzlich wurde das Portrait-Framing für den Stage-5-Halo überarbeitet.
+            </p>
+          </article>
+
+          <article id="entry-2026-12-07-nc" class="devlog-entry">
+            <div class="devlog-meta">
+              <span class="badge cyan">NeonCore</span>
+              <span>07.12.2026 &bull; Nightly Build <code>f7b6089</code></span>
+            </div>
+            <h3>Zero-GC Broadphase Crowd Separation &amp; Anti-Pileup</h3>
+            <p>
+              Wenn sich hunderte Gegner rund um den Kern sammeln, neigen einfache Kollisionsroutinen dazu, viele Gegner exakt aufeinander zu stapeln oder unnötige Speicherallokationen zu erzeugen. Die neue Zero-GC Broadphase-Trennung verteilt Schwärme gleichmäßig ohne zusätzliche Garbage-Collection-Spitzen. Die technischen Hintergründe beschreiben wir im Artikel <a href="guides/browser-gaming-technik.html">60 FPS im Browser</a>.
+            </p>
+          </article>
+
+          <article id="entry-2026-12-06-nc" class="devlog-entry">
+            <div class="devlog-meta">
+              <span class="badge cyan">NeonCore</span>
+              <span>06.12.2026 &bull; Balancing &amp; Progression</span>
+            </div>
+            <h3>Frost-Nova-Parität, Turret-Biome &amp; deterministisches Run-Scoring</h3>
+            <p>
+              Mehrere Iterationen am 6. Dezember haben den Unterbau für faire Vergleiche gelegt: <em>Frost Nova</em> wurde auf volle Area-of-Effect-Parität gebracht, autonome Geschütztürme arbeiten sauber über Biome hinweg, und das Run-End-Scoring nutzt nun eine deterministische <code>computeRunScore</code>-Berechnung samt robusterer Streak-Auswertung.
+            </p>
+          </article>
+
+          <article id="entry-2026-12-06-again" class="devlog-entry">
+            <div class="devlog-meta">
+              <span class="badge violet">AGAIN AGAIN AGAIN</span>
+              <span>06.12.2026 &bull; Engine &amp; Grafik</span>
+            </div>
+            <h3>N++-Momentum, Grapple/Mantle-Flow &amp; 5-Archetypen-Parallax-Architektur</h3>
+            <p>
+              Mit diesem Meilenstein erhielt der Platformer sein charakteristisches weiches Momentum-Handling samt flüssigem Kanten-Mantle, kalligraphischen Dash-Schlieren, Landing-Dust-Effekten und einer mehrstufigen handgezeichneten Parallax-Kulisse mit Tusche-Wolken und Spawn-Altar.
+            </p>
+          </article>
+        </div>
+      </section>
+
+      <section class="section prose-article">
+        <h2>Wie unsere Nightly-Update-Pipeline funktioniert</h2>
+        <p>
+          Statt Änderungen monatelang zurückzuhalten, veröffentlichen wir Verbesserungen an Gameplay, Performance und UI automatisiert als tägliche Web-Builds. Jeder Build aktualisiert die jeweilige <code>build-info.json</code> direkt im Spielordner. Falls du einen Bug entdeckst oder eine Balancing-Idee hast, schreib uns einfach an <a href="mailto:otterabs@gmail.com">otterabs@gmail.com</a>.
+        </p>
+      </section>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <img src="assets/logo.png" alt="Otter Abs" width="22" height="22">
+        <span>&copy; 2026 Otter Abs (Paul Kern) &bull; Wolfschlugen, Deutschland</span>
+      </div>
+      <nav class="footer-links" aria-label="Footer-Navigation">
+        <a href="index.html">Startseite</a>
+        <a href="spiele.html">Spiele</a>
+        <a href="guides/">Guides</a>
+        <a href="about.html">Über uns</a>
+        <a href="faq.html">FAQ</a>
+        <a href="privacy.html">Datenschutzerklärung</a>
+        <a href="impressum.html">Impressum</a>
+      </nav>
+    </div>
+  </footer>
+
+  <script src="assets/site.js" defer></script>
+</body>
+</html>

@@ -1,0 +1,78 @@
+{
+  "versionId": "v0.01",
+  "generatedAt": "2026-12-07T16:15:00.000Z",
+  "levels": {
+    "1": [
+      {
+        "rank": 1,
+        "handle": "@PatchBot",
+        "score": 8450,
+        "maxWave": 15,
+        "won": true,
+        "assisted": false,
+        "replayHash": "b0100001a1",
+        "updatedAt": "2026-12-07T16:00:00.000Z",
+        "isSystemPar": true
+      },
+      {
+        "rank": 2,
+        "handle": "@PatchBot",
+        "score": 6920,
+        "maxWave": 15,
+        "won": true,
+        "assisted": false,
+        "replayHash": "b0100001b2",
+        "updatedAt": "2026-12-07T16:00:00.000Z",
+        "isSystemPar": true
+      }
+    ],
+    "2": [
+      {
+        "rank": 1,
+        "handle": "@PatchBot",
+        "score": 9180,
+        "maxWave": 15,
+        "won": true,
+        "assisted": false,
+        "replayHash": "b0100002a1",
+        "updatedAt": "2026-12-07T16:00:00.000Z",
+        "isSystemPar": true
+      },
+      {
+        "rank": 2,
+        "handle": "@PatchBot",
+        "score": 7410,
+        "maxWave": 15,
+        "won": true,
+        "assisted": false,
+        "replayHash": "b0100002b2",
+        "updatedAt": "2026-12-07T16:00:00.000Z",
+        "isSystemPar": true
+      }
+    ],
+    "3": [
+      {
+        "rank": 1,
+        "handle": "@PatchBot",
+        "score": 10340,
+        "maxWave": 15,
+        "won": true,
+        "assisted": false,
+        "replayHash": "b0100003a1",
+        "updatedAt": "2026-12-07T16:00:00.000Z",
+        "isSystemPar": true
+      },
+      {
+        "rank": 2,
+        "handle": "@PatchBot",
+        "score": 8120,
+        "maxWave": 15,
+        "won": true,
+        "assisted": false,
+        "replayHash": "b0100003b2",
+        "updatedAt": "2026-12-07T16:00:00.000Z",
+        "isSystemPar": true
+      }
+    ]
+  }
+}

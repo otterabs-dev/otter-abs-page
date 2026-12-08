@@ -1,154 +1,345 @@
 <!DOCTYPE html>
-<html lang="de" class="scroll-smooth h-full">
+<html lang="de">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Otter Abs – Independent Mobile Games &amp; Table-Companion Apps</title>
-  <meta name="description" content="Otter Abs – Smarte Würfel-, Karten- und Gesellschaftsspiel-Apps für Android &amp; iOS: CrossFive, QuickSix, FlipTwelve, NightOtter, PartyOtter &amp; OtterRPS.">
+  <title>Otter Abs – Kostenlose Browser-Spiele, Strategie-Guides &amp; Devlogs</title>
+  <meta name="description" content="Otter Abs entwickelt schnelle HTML5- und WebGL2-Browser-Spiele ohne Download: NeonCore (Void Core), Patch Defense und AGAIN AGAIN AGAIN – inklusive Strategie-Guides, Builds und täglichem Devlog.">
+  <link rel="canonical" href="https://otterabs.dev/">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Otter Abs – Browser-Spiele, Strategie-Guides &amp; Devlogs">
+  <meta property="og:description" content="Spiele NeonCore, Patch Defense und AGAIN AGAIN AGAIN direkt im Browser – mit ausführlichen Guides, Build-Tipps und täglichen Nightly-Updates.">
+  <meta property="og:url" content="https://otterabs.dev/">
+  <meta property="og:image" content="https://otterabs.dev/assets/logo.png">
+  <meta name="google-adsense-account" content="ca-pub-3667259962655426">
   <link rel="icon" type="image/png" href="assets/logo.png">
-  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="assets/site.css">
   <script src="assets/ga4.js"></script>
   <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-3667259962655426" crossorigin="anonymous"></script>
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "Organization",
+        "name": "Otter Abs",
+        "url": "https://otterabs.dev/",
+        "logo": "https://otterabs.dev/assets/logo.png",
+        "email": "mailto:otterabs@gmail.com",
+        "founder": {
+          "@type": "Person",
+          "name": "Paul Kern"
+        }
+      },
+      {
+        "@type": "WebSite",
+        "name": "Otter Abs",
+        "url": "https://otterabs.dev/",
+        "inLanguage": "de"
+      }
+    ]
+  }
+  </script>
 </head>
-<body class="bg-slate-950 text-slate-100 font-sans antialiased min-h-screen flex flex-col justify-between selection:bg-orange-500 selection:text-white">
+<body data-root="">
 
-  <!-- Header -->
-  <header class="border-b border-slate-900/80 backdrop-blur-sm sticky top-0 z-50 bg-slate-950/80">
-    <div class="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
-      <a href="index.html" class="flex items-center space-x-3 group">
-        <img src="assets/logo.png" alt="Otter Abs Logo" class="w-9 h-9 object-contain drop-shadow group-hover:scale-105 transition-transform duration-200">
-        <span class="font-extrabold text-lg tracking-tight text-white group-hover:text-orange-400 transition-colors">Otter Abs</span>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a href="index.html" class="brand-link">
+        <img src="assets/logo.png" alt="Otter Abs Logo" width="36" height="36" class="brand-logo">
+        <span>Otter Abs</span>
       </a>
-      <nav class="flex items-center space-x-5 text-xs sm:text-sm font-medium text-slate-400">
-        <a href="#games" class="hover:text-white transition-colors">Spiele</a>
-        <a href="privacy.html" class="hover:text-white transition-colors">Datenschutz</a>
-        <a href="privacy.html#data-deletion" class="hover:text-white transition-colors hidden sm:inline">Datenlöschung</a>
-        <a href="impressum.html" class="hover:text-white transition-colors">Impressum</a>
+      <nav class="nav-desktop" aria-label="Hauptnavigation">
+        <a href="index.html" class="nav-link active">Startseite</a>
+        <a href="spiele.html" class="nav-link">Spiele</a>
+        <a href="guides/" class="nav-link">Guides</a>
+        <a href="devlog.html" class="nav-link">Devlog</a>
+        <a href="about.html" class="nav-link">Über uns</a>
+        <a href="faq.html" class="nav-link">FAQ</a>
       </nav>
+      <button id="navToggle" class="nav-toggle" type="button" aria-expanded="false" aria-controls="mobileNav">Menü</button>
     </div>
+    <nav id="mobileNav" class="nav-mobile" aria-label="Mobile Navigation">
+      <a href="index.html" class="nav-link active">Startseite</a>
+      <a href="spiele.html" class="nav-link">Spiele</a>
+      <a href="guides/" class="nav-link">Guides</a>
+      <a href="devlog.html" class="nav-link">Devlog</a>
+      <a href="about.html" class="nav-link">Über uns</a>
+      <a href="faq.html" class="nav-link">FAQ</a>
+    </nav>
   </header>
 
-  <!-- Hero Content -->
-  <main class="flex-grow py-12 sm:py-16 px-4 sm:px-6">
-    <div class="max-w-3xl mx-auto flex flex-col items-center text-center mb-14">
-      <div class="inline-flex items-center space-x-2 px-3 py-1 rounded-full text-xs font-medium bg-amber-500/10 text-amber-400 border border-amber-500/20 mb-6">
-        <span class="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse"></span>
-        <span>Mobile Games &amp; Table-Companions &bull; Android &amp; iOS</span>
-      </div>
+  <main class="main-content">
+    <div class="container">
 
-      <div class="relative mb-6 flex justify-center">
-        <div class="absolute inset-0 bg-gradient-to-tr from-teal-500/20 via-orange-500/20 to-transparent rounded-full blur-2xl transform scale-110 pointer-events-none"></div>
-        <img src="assets/logo.png" alt="Otter Abs Mascot" class="relative w-44 sm:w-56 drop-shadow-2xl hover:scale-105 transition-transform duration-300">
-      </div>
+      <!-- Hero -->
+      <section class="hero">
+        <div>
+          <div class="hero-eyebrow">Unabhängiges Spiele-Studio &bull; Direkt im Browser</div>
+          <h1>
+            Schnelle Web-Spiele.<br>
+            <span class="hero-gradient">Tiefe Taktik &amp; tägliche Updates.</span>
+          </h1>
+          <p>
+            Willkommen bei <strong>Otter Abs</strong>: Hier spielst du eigenständige HTML5- und WebGL2-Titel ohne Download, ohne Registrierungszwang und ohne Pay-to-Win. Zu jedem Spiel findest du ausführliche Strategie-Guides, Mechanik-Tabellen und ein offenes Entwicklungs-Tagebuch.
+          </p>
+          <div class="hero-actions">
+            <a href="#games" class="btn-primary">Zu den 3 Live-Spielen</a>
+            <a href="guides/" class="btn-secondary">Strategie-Guides entdecken</a>
+          </div>
+        </div>
+        <div class="hero-mascot">
+          <img src="assets/logo.png" alt="Otter Abs Maskottchen" width="170" height="170">
+          <span class="hero-mascot-caption">3 Browser-Spiele live &bull; Lokale Savegames &bull; Nightly-Builds</span>
+        </div>
+      </section>
 
-      <h1 class="text-4xl sm:text-5xl font-black tracking-tight text-white mb-4">
-        Other Apps? <br />
-        <span class="text-transparent bg-clip-text bg-gradient-to-r from-orange-400 via-amber-300 to-teal-400">No, Otter Abs!</span>
-      </h1>
+      <!-- Live Playable Games -->
+      <section id="games" class="section">
+        <div class="section-header">
+          <div>
+            <h2 class="section-title">Unsere 3 spielbaren Browser-Spiele</h2>
+            <p class="section-subtitle">Alle hier gezeigten Titel laufen direkt auf Desktop und Smartphone im Browser. Keine Platzhalter, kein Download nötig.</p>
+          </div>
+          <a href="spiele.html" class="card-link">Alle Spielmodi &amp; Vergleich ansehen &rarr;</a>
+        </div>
 
-      <p class="text-sm sm:text-base text-slate-400 max-w-xl mx-auto leading-relaxed">
-        Smarte Roll-&amp;-Write-Würfelspiele, Kartenspiele und synchronisierte Tisch-Companions für gemeinsame Spieleabende auf Android und iOS.
-      </p>
+        <div class="games-stack">
+          <!-- NeonCore -->
+          <article class="game-feature cyan">
+            <div>
+              <div class="badges">
+                <span class="badge emerald">Live im Browser</span>
+                <span class="badge cyan">Sci-Fi Arena-Roguelite</span>
+              </div>
+              <h3>NeonCore (Void Core)</h3>
+              <p>
+                Steuere deinen Kern durch dichter werdende Gegnerwellen, sammle XP-Orbs und baue mit elementaren Perks, Keystones und Gear-Upgrades verheerende Synergien. Ob Storm-Crit-Kettenblitze, Toxin-Wolken oder das Key-Build <em>Autonomous Architect</em> mit zwei autonomen Geschütztürmen – jeder Run stellt dein Buildcraft gegen eskalierende Boss-Phasen auf die Probe.
+              </p>
+              <ul class="game-meta-list">
+                <li><strong>Steuerung:</strong> WASD / Pfeiltasten oder Touch-Joystick, Auto-Aim &amp; manuelles Ausweichen</li>
+                <li><strong>Fortschritt:</strong> 3 Void-Save-Slots lokal im Browser (Void Matter, Crystals, Perk Points)</li>
+              </ul>
+              <div id="neoncoreBuildStatus" class="build-status">
+                Letztes Update: 08.12.2026 &middot; Boss-Duel Buildcraft Parity &amp; On-Kill-Brücke aktiv
+              </div>
+            </div>
+            <div class="game-cta-col">
+              <a href="neoncore/" onclick="if(window.otterTrackEvent) window.otterTrackEvent('neoncore_play_click', { source: 'homepage_card' });" class="btn-primary">Jetzt spielen &rarr;</a>
+              <a href="guides/neoncore.html" class="btn-secondary">Build- &amp; Perk-Guide</a>
+            </div>
+          </article>
+
+          <!-- Patch Defense -->
+          <article class="game-feature amber">
+            <div>
+              <div class="badges">
+                <span class="badge emerald">Live im Browser</span>
+                <span class="badge amber">11&times;11 Living Tower Defense</span>
+              </div>
+              <h3>Patch Defense (11&times;11 Living TD)</h3>
+              <p>
+                Verteidige den Klotz-Kern (20 HP) über 15 Wellen auf einem kompakten 11&times;11-Blueprint-Raster. Mit nur drei klar definierten Basistürmen – <strong>Block</strong> (50g), <strong>Pulse</strong> (75g) und <strong>Siege</strong> (100g) – zählt jede Platzierung und jedes Upgrade. Das Besondere: Im integrierten Stimmzettel wählt die Community über 18 Patch-Kandidaten mit, was ins nächste Update kommt.
+              </p>
+              <ul class="game-meta-list">
+                <li><strong>Technik:</strong> WebGL2-Simulation mit eigenem 2.000-Mob Bullet-Hell Benchmark</li>
+                <li><strong>Wertung:</strong> Standard-Run (1.0x Score) oder optionaler +40g Start-Boost (0.9x Assisted)</li>
+              </ul>
+              <div id="patchdefenseBuildStatus" class="build-status amber">
+                Letztes Update: 07.12.2026 &middot; v0.01 &middot; Live Build &amp; Balancing aktiv
+              </div>
+            </div>
+            <div class="game-cta-col">
+              <a href="patchdefense/" onclick="if(window.otterTrackEvent) window.otterTrackEvent('patchdefense_play_click', { source: 'homepage_card' });" class="btn-primary amber">Jetzt spielen &rarr;</a>
+              <a href="guides/patchdefense.html" class="btn-secondary">Taktik- &amp; Turm-Guide</a>
+            </div>
+          </article>
+
+          <!-- AGAIN AGAIN AGAIN -->
+          <article class="game-feature violet">
+            <div>
+              <div class="badges">
+                <span class="badge emerald">Live im Browser</span>
+                <span class="badge violet">Präzisions-Jump&rsquo;n&rsquo;Run</span>
+              </div>
+              <h3>AGAIN AGAIN AGAIN</h3>
+              <p>
+                Ein kompromissloser Momentum-Platformer mit direktem Neustart-Flow, Grapple- und Mantle-Mechanik sowie kalligraphischer Tusche- und Parallax-Ästhetik. Präzise Jump-Arcs (Takeoff, Apex, Parkour), Ghost-Silhouetten und stufenweise Stage-Progression belohnen sauberes Timing und kurzes Ausprobieren neuer Routen.
+              </p>
+              <ul class="game-meta-list">
+                <li><strong>Gefühl:</strong> Weiches Momentum inspiriert von klassischen High-Skill-Platformern</li>
+                <li><strong>Plattform:</strong> Sofort spielbar auf Desktop-Tastatur und Mobilgeräten</li>
+              </ul>
+              <div id="againBuildStatus" class="build-status violet">
+                Letztes Update: 07.12.2026 &middot; Jump-Arc-Silhouetten &amp; Stage-5-Halo aktiv
+              </div>
+            </div>
+            <div class="game-cta-col">
+              <a href="again/" onclick="if(window.otterTrackEvent) window.otterTrackEvent('again_play_click', { source: 'homepage_card' });" class="btn-primary violet">Jetzt spielen &rarr;</a>
+              <a href="guides/again.html" class="btn-secondary">Movement- &amp; Run-Guide</a>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <!-- Strategy Guides & Editorial Articles -->
+      <section class="section">
+        <div class="section-header">
+          <div>
+            <h2 class="section-title">Strategie-Guides &amp; Technik-Wissen</h2>
+            <p class="section-subtitle">Ausführliche Handbücher zu Perks, Turm-Ökonomie, Bewegungsphysik und moderner WebGL2-Performance.</p>
+          </div>
+          <a href="guides/" class="card-link">Zur Guide-Übersicht &rarr;</a>
+        </div>
+
+        <div class="grid-2">
+          <article class="card">
+            <div>
+              <div class="badges"><span class="badge cyan">NeonCore Guide</span></div>
+              <h3>Perk-Synergien, Keystones &amp; Boss-Duell-Builds</h3>
+              <p>Wie Common-, Rare- und Keystone-Perks ineinandergreifen, warum <em>Storm-Crit</em> und <em>Toxin-Kite</em> so stark skalieren und welche Fehler du im Command Hub vermeiden solltest.</p>
+            </div>
+            <a href="guides/neoncore.html" class="card-link">NeonCore Guide lesen &rarr;</a>
+          </article>
+
+          <article class="card">
+            <div>
+              <div class="badges"><span class="badge amber">Patch Defense Guide</span></div>
+              <h3>11&times;11 Grid-Ökonomie, Turm-Mathematik &amp; Patch-Vote</h3>
+              <p>Wann sich ein Upgrade von Block oder Pulse (35g) mehr lohnt als ein zweiter Siege-Turm, wie du Chokepoints nutzt und wie das Community-Voting über v0.02 funktioniert.</p>
+            </div>
+            <a href="guides/patchdefense.html" class="card-link">Patch Defense Guide lesen &rarr;</a>
+          </article>
+
+          <article class="card">
+            <div>
+              <div class="badges"><span class="badge violet">AGAIN Guide</span></div>
+              <h3>Momentum, Grapple-Mantle &amp; saubere Jump-Arcs</h3>
+              <p>Sieben Praxis-Tipps für gleichmäßiges Tempo, kontrollierte Apex-Korrekturen in der Luft und fehlerfreie Ketten aus Dash, Wandkontakt und Kantengriff.</p>
+            </div>
+            <a href="guides/again.html" class="card-link">Movement-Guide lesen &rarr;</a>
+          </article>
+
+          <article class="card">
+            <div>
+              <div class="badges"><span class="badge">Technik-Artikel</span></div>
+              <h3>60 FPS im Browser: WebGL2, Zero-GC &amp; lokale Savegames</h3>
+              <p>Ein Blick unter die Haube von Otter Abs: Warum Garbage-Collection-Pausen Ruckler auslösen, wie 2.000 Mobs flüssig gerendert werden und wie wir ohne Login speichern.</p>
+            </div>
+            <a href="guides/browser-gaming-technik.html" class="card-link">Technik-Artikel lesen &rarr;</a>
+          </article>
+        </div>
+      </section>
+
+      <!-- Editorial Value Proposition -->
+      <section class="section">
+        <div class="section-header">
+          <div>
+            <h2 class="section-title">Warum Otter Abs direkt im Browser?</h2>
+          </div>
+        </div>
+        <div class="prose-article">
+          <p>
+            Viele moderne Web-Portale überladen Besucher mit Registrierungsformularen, langen Ladezeiten oder unfertigen Platzhaltern. Bei <strong>Otter Abs</strong> verfolgen wir einen klaren Gegenentwurf: Jedes Spiel auf dieser Seite ist sofort spielbar und wird über automatisierte Nightly-Builds kontinuierlich weiterentwickelt.
+          </p>
+          <p>
+            Damit eine kurze Pause oder ein längerer Strategie-Abend Spaß macht, verzichten wir komplett auf verpflichtende Benutzerkonten. Dein Fortschritt in <em>NeonCore</em> oder <em>Patch Defense</em> landet direkt im lokalen Browserspeicher (<code>localStorage</code>) auf deinem eigenen Gerät. Gleichzeitig dokumentieren wir Balancing-Anpassungen, Engine-Optimierungen und neue Spielmechaniken offen in unseren Guides und im <a href="devlog.html">Devlog</a>.
+          </p>
+          <p>
+            Die Finanzierung läuft transparent über nicht-intrusive Werbung (Google AdSense) auf unseren Informations- und Guide-Seiten sowie optionale, klar gekennzeichnete In-Game-Boni – niemals über künstliche Energiebalken oder versteckte Paywalls.
+          </p>
+        </div>
+      </section>
+
+      <!-- Latest Devlog Highlights -->
+      <section class="section">
+        <div class="section-header">
+          <div>
+            <h2 class="section-title">Aktuelle Devlog-Highlights</h2>
+            <p class="section-subtitle">Echte Änderungen aus unseren laufenden Dezember-2026-Builds.</p>
+          </div>
+          <a href="devlog.html" class="card-link">Komplettes Devlog öffnen &rarr;</a>
+        </div>
+
+        <div class="grid-3">
+          <article class="card">
+            <div>
+              <div class="badges"><span class="badge cyan">08.12.2026 &bull; NeonCore</span></div>
+              <h3>Boss-Duel Buildcraft Parity</h3>
+              <p>On-Kill-Affixe, Relics und Execute-Mechaniken greifen jetzt sauber auch in Phase II–IV sowie gegen Crucible-Bosse, sodass On-Kill-Builds in langen Bosskämpfen nicht verhungern.</p>
+            </div>
+            <a href="devlog.html#entry-2026-12-08" class="card-link">Details im Devlog &rarr;</a>
+          </article>
+
+          <article class="card">
+            <div>
+              <div class="badges"><span class="badge amber">07.12.2026 &bull; Patch Defense</span></div>
+              <h3>Version v0.01 &amp; Ballot-Start</h3>
+              <p>Live-Veröffentlichung des 11&times;11 Blueprint-Rasters mit WebGL2-2.000-Mob-Benchmark, Version-Passport und den ersten 18 Community-Patch-Kandidaten in 6 Kategorien.</p>
+            </div>
+            <a href="devlog.html#entry-2026-12-07-pd" class="card-link">Details im Devlog &rarr;</a>
+          </article>
+
+          <article class="card">
+            <div>
+              <div class="badges"><span class="badge violet">07.12.2026 &bull; AGAIN</span></div>
+              <h3>Jump-Arc-Silhouetten &amp; Stage-5-Halo</h3>
+              <p>Gelenk-rotierte High-Tops, feinere Takeoff-/Apex-/Parkour-Silhouetten und Portrait-Framing für Stage 5 verbessern die Lesbarkeit bei hohem Tempo deutlich.</p>
+            </div>
+            <a href="devlog.html#entry-2026-12-07-again" class="card-link">Details im Devlog &rarr;</a>
+          </article>
+        </div>
+      </section>
+
+      <!-- Mini FAQ -->
+      <section class="section">
+        <div class="section-header">
+          <div>
+            <h2 class="section-title">Häufige Fragen auf einen Blick</h2>
+          </div>
+          <a href="faq.html" class="card-link">Alle 10 Fragen &amp; Antworten &rarr;</a>
+        </div>
+        <div class="faq-list">
+          <details class="faq-item">
+            <summary>Sind alle Browser-Spiele auf otterabs.dev kostenlos?</summary>
+            <p>Ja. NeonCore, Patch Defense und AGAIN AGAIN AGAIN sind vollständig kostenlos direkt im Browser spielbar. Es gibt keine kostenpflichtigen Zugangsbarrieren.</p>
+          </details>
+          <details class="faq-item">
+            <summary>Wo werden meine Spielstände gespeichert?</summary>
+            <p>Deine Fortschritte werden lokal in deinem Browser (<code>localStorage</code>) gesichert. Du brauchst keinen Account und musst keine E-Mail-Adresse angeben.</p>
+          </details>
+          <details class="faq-item">
+            <summary>Wie funktioniert die Abstimmung in Patch Defense?</summary>
+            <p>Nach jeder Runde oder über das Passport-Menü kannst du im Spiel über 6 Kategorien (von neuen Türmen wie <em>Frost-Prisma</em> bis zu <em>4x Speed</em>) abstimmen und so den nächsten Patch mitbestimmen.</p>
+          </details>
+        </div>
+      </section>
+
     </div>
-
-    <!-- Games Showcase -->
-    <section id="games" class="max-w-5xl mx-auto grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-      <!-- Featured Live Web Game: NeonCore -->
-      <div class="sm:col-span-2 lg:col-span-3 relative overflow-hidden bg-gradient-to-br from-slate-900 via-slate-900/95 to-cyan-950/50 border border-cyan-500/40 rounded-2xl p-6 sm:p-7 shadow-lg shadow-cyan-500/10 hover:border-cyan-400/70 transition-all">
-        <div class="flex flex-col md:flex-row md:items-center justify-between gap-6">
-          <div class="space-y-3 max-w-2xl">
-            <div class="flex flex-wrap items-center gap-2">
-              <span class="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/35">
-                <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-                LIVE IM BROWSER &bull; T&Auml;GLICHE UPDATES
-              </span>
-              <span class="text-[11px] px-2.5 py-1 rounded-full bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 font-semibold">
-                Direkt spielbar (Desktop &amp; Mobil)
-              </span>
-            </div>
-            <h2 class="text-2xl sm:text-3xl font-black tracking-tight text-white">
-              NeonCore <span class="text-cyan-400 font-bold text-lg sm:text-xl">(Void Core)</span>
-            </h2>
-            <p class="text-xs sm:text-sm text-slate-300 leading-relaxed">
-              Rasantes Neon-Arcade-Roguelite direkt im Browser spielen &ndash; mit Elementar-Perks, Boss-Phasen, Gear-Arsenal und automatisierten t&auml;glichen / h&auml;ufigen Studio-Updates.
-            </p>
-            <div id="neoncoreBuildStatus" class="text-[11px] font-mono text-cyan-300/90 bg-slate-950/70 border border-slate-800 rounded-lg px-3 py-2 inline-block">
-              Letztes Update: T&auml;glicher automatischer Build aktiv
-            </div>
-          </div>
-          <div class="flex flex-col sm:flex-row md:flex-col items-stretch sm:items-center md:items-end gap-3 shrink-0">
-            <a href="neoncore/" onclick="if(window.otterTrackEvent) window.otterTrackEvent('neoncore_play_click', { source: 'homepage_card' });" class="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl bg-gradient-to-r from-cyan-400 to-teal-400 text-slate-950 font-extrabold text-sm tracking-wide shadow-lg shadow-cyan-500/25 hover:from-cyan-300 hover:to-teal-300 hover:scale-[1.02] transition-all">
-              <span>Jetzt im Browser spielen</span>
-              <span aria-hidden="true">&rarr;</span>
-            </a>
-            <span class="text-[11px] text-slate-400 text-center md:text-right">Kein Download n&ouml;tig &bull; Mit Web-Savegame</span>
-          </div>
-        </div>
-      </div>
-
-      <div class="bg-slate-900/70 border border-slate-800 rounded-2xl p-5 hover:border-orange-500/40 transition-colors">
-        <div class="flex items-center justify-between mb-2">
-          <span class="text-xs font-bold uppercase tracking-wider text-orange-400">Roll &amp; Write Flaggschiff</span>
-          <span class="text-[11px] px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">Release v1.0</span>
-        </div>
-        <h2 class="text-lg font-extrabold text-white mb-1">CrossFive</h2>
-        <p class="text-xs text-slate-400 leading-relaxed">Das taktische 15&times;7-Farbblock-Würfelspiel mit 5 Spielmodi, Täglichen Herausforderungen, KI-Duell, Online-Tischräumen und W6-Haushaltswürfel-Übersetzer.</p>
-      </div>
-
-      <div class="bg-slate-900/70 border border-slate-800 rounded-2xl p-5 hover:border-amber-500/40 transition-colors">
-        <div class="flex items-center justify-between mb-2">
-          <span class="text-xs font-bold uppercase tracking-wider text-amber-400">Würfel-Klassiker</span>
-          <span class="text-[11px] px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">Release v1.0</span>
-        </div>
-        <h2 class="text-lg font-extrabold text-white mb-1">QuickSix</h2>
-        <p class="text-xs text-slate-400 leading-relaxed">4 Farbreihen, 6 Würfel, null Wartezeit: Klassik-, Mixx- &amp; Blitz-Modus, globale Bestenliste, Tages-Challenge und synchronisierter Tisch-Block.</p>
-      </div>
-
-      <div class="bg-slate-900/70 border border-slate-800 rounded-2xl p-5 hover:border-teal-500/40 transition-colors">
-        <div class="flex items-center justify-between mb-2">
-          <span class="text-xs font-bold uppercase tracking-wider text-teal-400">Karten &amp; Companion</span>
-          <span class="text-[11px] px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30">Bald verfügbar</span>
-        </div>
-        <h2 class="text-lg font-extrabold text-white mb-1">FlipTwelve</h2>
-        <p class="text-xs text-slate-400 leading-relaxed">Das spannende 3&times;4-Kartenraster-Spiel inklusive Live-Tisch-Scoreboard, Verdoppelungs-Gefahrenradar und Wahrscheinlichkeits-Rechner.</p>
-      </div>
-    </section>
   </main>
 
-  <!-- Footer -->
-  <footer class="border-t border-slate-900 py-8 px-4 sm:px-6 bg-slate-950 text-xs text-slate-500">
-    <div class="max-w-5xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4">
-      <div class="flex items-center space-x-2">
-        <img src="assets/logo.png" alt="Otter Abs" class="w-5 h-5 object-contain">
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <img src="assets/logo.png" alt="Otter Abs" width="22" height="22">
         <span>&copy; 2026 Otter Abs (Paul Kern) &bull; Wolfschlugen, Deutschland</span>
       </div>
-      <div class="flex flex-wrap justify-center gap-5">
-        <a href="neoncore/" class="hover:text-cyan-300 transition-colors">NeonCore spielen</a>
-        <a href="privacy.html" class="hover:text-slate-300 transition-colors">Datenschutzerklärung</a>
-        <a href="privacy.html#data-deletion" class="hover:text-slate-300 transition-colors">Datenlöschung</a>
-        <a href="impressum.html" class="hover:text-slate-300 transition-colors">Impressum</a>
-        <a href="ads.txt" class="hover:text-slate-300 transition-colors">ads.txt</a>
-        <a href="app-ads.txt" class="hover:text-slate-300 transition-colors">app-ads.txt</a>
-        <a href="mailto:otterabs@gmail.com" class="hover:text-slate-300 transition-colors">otterabs@gmail.com</a>
-      </div>
+      <nav class="footer-links" aria-label="Footer-Navigation">
+        <a href="spiele.html">Spiele</a>
+        <a href="guides/">Guides</a>
+        <a href="devlog.html">Devlog</a>
+        <a href="about.html">Über uns</a>
+        <a href="faq.html">FAQ</a>
+        <a href="privacy.html">Datenschutzerklärung</a>
+        <a href="privacy.html#data-deletion">Datenlöschung</a>
+        <a href="impressum.html">Impressum</a>
+        <a href="ads.txt">ads.txt</a>
+        <a href="app-ads.txt">app-ads.txt</a>
+        <a href="mailto:otterabs@gmail.com">otterabs@gmail.com</a>
+      </nav>
     </div>
   </footer>
 
-  <script>
-    (function () {
-      var el = document.getElementById('neoncoreBuildStatus');
-      if (!el || typeof fetch !== 'function') return;
-      fetch('neoncore/build-info.json?t=' + Date.now(), { cache: 'no-store' })
-        .then(function (r) { return r && r.ok ? r.json() : null; })
-        .then(function (info) {
-          if (!info || !info.updatedDate) return;
-          var parts = ['Letztes Update: ' + info.updatedDate + (info.updatedTime ? ', ' + info.updatedTime + ' Uhr' : '')];
-          if (info.headline) parts.push(String(info.headline));
-          el.textContent = parts.join(' \u00b7 ');
-        })
-        .catch(function () {});
-    })();
-  </script>
-
+  <script src="assets/site.js" defer></script>
 </body>
 </html>

@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="de">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#070b14" />
+    <meta name="google-adsense-account" content="ca-pub-3667259962655426" />
+    <title>Patch Defense — 11x11 Living Tower Defense</title>
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23070b14'/%3E%3Crect x='6' y='6' width='20' height='20' rx='3' fill='%2338bdf8'/%3E%3Crect x='11' y='11' width='10' height='10' rx='1.5' fill='%23070b14'/%3E%3C/svg%3E"
+    />
+    <script>
+      (function () {
+        var host = window.location.hostname || '';
+        var isLocal =
+          window.location.protocol === 'file:' ||
+          host === 'localhost' ||
+          host === '127.0.0.1' ||
+          host === '0.0.0.0';
+        var isNative = Boolean(
+          window.OtterAdsChannel || window.OtterStorageChannel || window.OtterHapticsChannel
+        );
+        if (isNative) {
+          document.documentElement.classList.add('pd-native-shell');
+        }
+        if (false && !isLocal && !isNative) {
+          window.adsbygoogle = window.adsbygoogle || [];
+          window.adBreak =
+            window.adConfig =
+            function (o) {
+              window.adsbygoogle.push(o);
+            };
+          var s = document.createElement('script');
+          s.async = true;
+          s.crossOrigin = 'anonymous';
+          s.src =
+            'https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-3667259962655426';
+          s.onerror = function () {
+            window.__pdAdSenseScriptFailed = true;
+          };
+          document.head.appendChild(s);
+        }
+      })();
+    </script>
+    <script type="module" crossorigin src="./assets/index-2ETUY6uv.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-C_PmbAMy.css">
+    <!-- Google Analytics 4 (Consent Mode v2) -->
+  <script src="../assets/ga4.js"></script>
+  <!-- Google H5 Games Ad Placement API (AdSense for Games) -->
+  <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-3667259962655426" crossorigin="anonymous" onload="window.__pdAdSenseScriptLoaded=true" onerror="window.__pdAdSenseScriptFailed=true"></script>
+  <script>
+    window.adsbygoogle = window.adsbygoogle || [];
+    window.adBreak = window.adConfig = function(o) { window.adsbygoogle.push(o); };
+    window.adConfig({ preloadAdBreaks: 'on' });
+  </script></head>
+  <body>
+    <div id="appShell" class="pd-app-shell">
+      <!-- Daily Patch Briefing Banner (shown on GAME_VERSION transition) -->
+      <div id="patchBriefingBanner" class="pd-patch-banner hidden" role="status" aria-live="polite">
+        <span id="patchBriefingText" class="pd-patch-banner-text"></span>
+        <div class="pd-patch-banner-actions">
+          <button id="btnBannerPassport" class="pd-btn-mini accent" type="button">Passport</button>
+          <button id="btnBannerDismiss" class="pd-btn-mini" type="button" aria-label="Schließen">✕</button>
+        </div>
+      </div>
+
+      <!-- Top HUD & Version Corner Badge -->
+      <header class="pd-topbar">
+        <div class="pd-hud-left">
+          <div class="pd-brand">
+            <span class="pd-brand-mark" aria-hidden="true">◆</span>
+            <span class="pd-brand-title">PATCH DEFENSE</span>
+          </div>
+
+          <div class="pd-level-tabs" role="group" aria-label="Level Auswahl">
+            <button id="btnLevel1" class="pd-level-btn active" type="button" data-level="1">L1</button>
+            <button id="btnLevel2" class="pd-level-btn" type="button" data-level="2">L2</button>
+            <button id="btnLevel3" class="pd-level-btn" type="button" data-level="3">L3</button>
+          </div>
+        </div>
+
+        <div class="pd-hud-stats" aria-label="Spielstatus">
+          <div class="pd-stat gold">
+            <span class="pd-stat-lbl">GOLD</span>
+            <span id="hudGold" class="pd-stat-val">160g</span>
+          </div>
+          <div class="pd-stat hp">
+            <span class="pd-stat-lbl">KLOTZ</span>
+            <span id="hudCoreHp" class="pd-stat-val">20/20</span>
+          </div>
+          <div class="pd-stat wave">
+            <span class="pd-stat-lbl">WELLE</span>
+            <span id="hudWave" class="pd-stat-val">0/15</span>
+          </div>
+          <div class="pd-stat score">
+            <span class="pd-stat-lbl">SCORE</span>
+            <span id="hudScore" class="pd-stat-val">0</span>
+            <span id="hudAssistedTag" class="pd-assisted-pill hidden">0.9x</span>
+          </div>
+        </div>
+
+        <div class="pd-hud-controls">
+          <button id="btnSpeedToggle" class="pd-ctrl-btn" type="button" title="Simulationsgeschwindigkeit">1x</button>
+          <button id="btnNextWave" class="pd-ctrl-btn primary" type="button">Welle 1</button>
+          <button
+            id="btnSfxPlaceholder"
+            class="pd-ctrl-btn sfx-placeholder"
+            type="button"
+            disabled
+            title="In v0.01 nicht aktiv — stimme im Patch-Vote für #113 Prozedurale WebAudio Synth-SFX ab!"
+          >
+            SFX: Noch nicht gewählt!
+          </button>
+
+          <div class="pd-nav-group">
+            <button id="btnOpenPassport" class="pd-nav-btn" type="button">Passport</button>
+            <button id="btnOpenHighscores" class="pd-nav-btn" type="button">Highscores</button>
+            <button id="btnOpenVote" class="pd-nav-btn vote" type="button">
+              Vote <span id="voteBadgeCount" class="pd-badge-dot hidden">1</span>
+            </button>
+            <button id="btnOpenSettings" class="pd-nav-btn" type="button" aria-label="Einstellungen">⚙</button>
+          </div>
+        </div>
+
+        <!-- Top-Right Version Corner Badge -->
+        <button
+          id="btnVersionCornerBadge"
+          class="pd-version-badge"
+          type="button"
+          title="Version Passport & Globale Statistiken öffnen"
+        >
+          <span class="pd-version-top">
+            <span id="badgeVersionId" class="pd-ver-id">v0.01</span>
+            <span id="badgeCountdown" class="pd-ver-countdown">PATCH IN 24:00:00</span>
+          </span>
+          <span class="pd-ver-hint">Tägl. Update · Reset</span>
+        </button>
+      </header>
+
+      <!-- Main 11x11 Blueprint Stage -->
+      <main class="pd-stage-area">
+        <div id="boardWrap" class="pd-board-wrap">
+          <div id="boardStage" class="pd-board-stage" aria-label="11x11 Patch Defense Spielfeld"></div>
+
+          <!-- Benchmark Telemetry Overlay (shown only during 2,000-mob live benchmark) -->
+          <div id="benchmarkOverlay" class="pd-benchmark-hud hidden" role="status">
+            <div class="pd-bench-head">
+              <span class="pd-bench-title">2.000-MOB BULLET-HELL BENCHMARK</span>
+              <button id="btnStopBenchmark" class="pd-btn-mini danger" type="button">Beenden</button>
+            </div>
+            <div class="pd-bench-metrics">
+              <span>FPS: <strong id="benchFps">60</strong></span>
+              <span>Sim: <strong id="benchSimMs">0.00 ms/tick</strong></span>
+              <span>Mobs: <strong id="benchMobs">0</strong></span>
+              <span>Bullets: <strong id="benchBullets">0</strong></span>
+              <span>Particles: <strong id="benchParticles">0</strong></span>
+              <span>Renderer: <strong id="benchBackend">WebGL2</strong></span>
+            </div>
+          </div>
+
+          <!-- Paused Banner -->
+          <div id="pauseOverlayChip" class="pd-pause-chip hidden">SIMULATION PAUSIERT</div>
+        </div>
+      </main>
+
+      <!-- Bottom Build Bar + Contextual Selected Tower Inspector -->
+      <footer class="pd-bottom-deck">
+        <!-- Contextual Inspector -->
+        <section
+          id="towerInspector"
+          class="pd-inspector hidden"
+          aria-label="Ausgewählter Turm"
+        >
+          <div class="pd-insp-info">
+            <div class="pd-insp-title-row">
+              <strong id="inspName">Block Turret</strong>
+              <span id="inspLevelBadge" class="pd-insp-lv">Lv 1</span>
+            </div>
+            <div id="inspStats" class="pd-insp-stats">
+              DMG 16 · RNG 2.6 · Kills 0 · Schaden 0
+            </div>
+          </div>
+          <div class="pd-insp-actions">
+            <button id="btnUpgradeTower" class="pd-insp-btn upgrade" type="button">
+              Upgrade Lv 1 → 2 (35g)
+            </button>
+            <button id="btnSellTower" class="pd-insp-btn sell" type="button">
+              Verkaufen (+35g)
+            </button>
+            <button id="btnCloseInspector" class="pd-insp-btn close" type="button" aria-label="Schließen">
+              ✕
+            </button>
+          </div>
+        </section>
+
+        <!-- Tower Build Bar -->
+        <div class="pd-build-bar" role="group" aria-label="Turm bauen">
+          <button id="btnBuild0" class="pd-tower-card" type="button" data-tower="0">
+            <span class="pd-tc-glyph basic" aria-hidden="true">■</span>
+            <span class="pd-tc-main">
+              <span class="pd-tc-head"><strong>Block</strong> <span class="pd-tc-cost">50g</span></span>
+              <span class="pd-tc-meta">DMG 16 · RNG 2.6 · Allround</span>
+            </span>
+          </button>
+
+          <button id="btnBuild1" class="pd-tower-card" type="button" data-tower="1">
+            <span class="pd-tc-glyph rapid" aria-hidden="true">◆</span>
+            <span class="pd-tc-main">
+              <span class="pd-tc-head"><strong>Pulse</strong> <span class="pd-tc-cost">75g</span></span>
+              <span class="pd-tc-meta">DMG 6 · 4.8/s · Schnellfeuer</span>
+            </span>
+          </button>
+
+          <button id="btnBuild2" class="pd-tower-card" type="button" data-tower="2">
+            <span class="pd-tc-glyph heavy" aria-hidden="true">▣</span>
+            <span class="pd-tc-main">
+              <span class="pd-tc-head"><strong>Siege</strong> <span class="pd-tc-cost">100g</span></span>
+              <span class="pd-tc-meta">DMG 46 · Splash 0.95 · Artillerie</span>
+            </span>
+          </button>
+
+          <button
+            id="btnStartGoldBoost"
+            class="pd-tower-card boost"
+            type="button"
+            title="Start-Boost vor Welle 1 (setzt Score-Faktor auf 0.9x Assisted)"
+          >
+            <span class="pd-tc-glyph boost" aria-hidden="true">⚡</span>
+            <span class="pd-tc-main">
+              <span class="pd-tc-head"><strong>+40g Boost</strong> <span class="pd-tc-cost">Ad</span></span>
+              <span class="pd-tc-meta">Vor Welle 1 · 0.9x Score</span>
+            </span>
+          </button>
+        </div>
+      </footer>
+    </div>
+
+    <!-- Toast Notifications Host -->
+    <div id="pdNoticeHost" class="pd-notice-host" aria-live="polite"></div>
+
+    <!-- Shared Accessible Modal Backdrop -->
+    <div id="pdModalBackdrop" class="pd-modal-backdrop hidden" role="dialog" aria-modal="true">
+      <div id="pdModalDialog" class="pd-modal-dialog">
+        <div class="pd-modal-header">
+          <div class="pd-modal-title-group">
+            <span id="pdModalKicker" class="pd-modal-kicker">PATCH DEFENSE</span>
+            <h2 id="pdModalTitle" class="pd-modal-title">Dialog</h2>
+          </div>
+          <button id="btnModalClose" class="pd-modal-close" type="button" aria-label="Dialog schließen">✕</button>
+        </div>
+        <div id="pdModalBody" class="pd-modal-body"></div>
+      </div>
+    </div>
+
+  </body>
+</html>

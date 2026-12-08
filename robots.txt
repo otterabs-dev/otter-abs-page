@@ -1,0 +1,10 @@
+User-agent: *
+Allow: /
+Disallow: /again/+not-found.html
+Disallow: /again/_sitemap.html
+Disallow: /again/simRuntimeGlue.html
+Disallow: /again/_expo/
+Disallow: /neoncore/src/
+Disallow: /patchdefense/snapshots/
+
+Sitemap: https://otterabs.dev/sitemap.xml

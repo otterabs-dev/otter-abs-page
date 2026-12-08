@@ -1,0 +1,27 @@
+{
+  "activeVersion": "v0.01",
+  "cycleHours": 24,
+  "nextPatchAt": "2026-12-08T16:00:00.000Z",
+  "generatedAt": "2026-12-07T16:15:00.000Z",
+  "versions": [
+    {
+      "versionId": "v0.01",
+      "title": "Prototype Kickoff: Grid & Klotz",
+      "releasedAt": "2026-12-07T16:00:00.000Z",
+      "nextPatchAt": "2026-12-08T16:00:00.000Z",
+      "isActive": true,
+      "globalStats": {
+        "totalRuns": 12,
+        "wins": 5,
+        "winRate": 0.417,
+        "totalVotes": 8
+      },
+      "changelog": [
+        "Launched 11x11 deterministic Flow-Field grid with central Klotz Core (20 HP).",
+        "Added 3 foundational towers: Block Turret, Pulse Turret, and Siege Block (Lv 1-4).",
+        "Added 3 campaign maps: Single Lane, Dual Flank, and Crossfire (15 waves + Endless).",
+        "Enabled Zero-Read CDN Snapshots and Community Patch Triage voting for v0.02."
+      ]
+    }
+  ]
+}

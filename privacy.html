@@ -1,128 +1,165 @@
 <!DOCTYPE html>
-<html lang="de" class="scroll-smooth">
+<html lang="de">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Datenschutzerklärung (Privacy Policy) – Otter Abs</title>
+  <meta name="description" content="Datenschutzerklärung (DSGVO / Privacy Policy) für otterabs.dev, unsere Browser-Spiele (NeonCore, Patch Defense, AGAIN AGAIN AGAIN) sowie alle mobilen Apps von Otter Abs.">
+  <link rel="canonical" href="https://otterabs.dev/privacy.html">
   <link rel="icon" type="image/png" href="assets/logo.png">
-  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="assets/site.css">
   <script src="assets/ga4.js"></script>
 </head>
-<body class="bg-slate-950 text-slate-200 font-sans antialiased min-h-screen flex flex-col">
+<body data-root="">
 
-  <header class="border-b border-slate-800/80 sticky top-0 z-50 bg-slate-950/90 backdrop-blur">
-    <div class="max-w-4xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
-      <a href="index.html" class="flex items-center space-x-3">
-        <img src="assets/logo.png" alt="Otter Abs" class="w-8 h-8 object-contain">
-        <span class="font-extrabold text-lg text-white">Otter Abs</span>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a href="index.html" class="brand-link">
+        <img src="assets/logo.png" alt="Otter Abs Logo" width="36" height="36" class="brand-logo">
+        <span>Otter Abs</span>
       </a>
-      <div class="flex items-center space-x-4 text-sm font-medium text-slate-400">
-        <a href="impressum.html" class="hover:text-white transition-colors">Impressum</a>
-        <a href="index.html" class="hover:text-white transition-colors">&larr; Startseite</a>
-      </div>
+      <nav class="nav-desktop" aria-label="Hauptnavigation">
+        <a href="index.html" class="nav-link">Startseite</a>
+        <a href="spiele.html" class="nav-link">Spiele</a>
+        <a href="guides/" class="nav-link">Guides</a>
+        <a href="devlog.html" class="nav-link">Devlog</a>
+        <a href="about.html" class="nav-link">Über uns</a>
+        <a href="faq.html" class="nav-link">FAQ</a>
+      </nav>
+      <button id="navToggle" class="nav-toggle" type="button" aria-expanded="false" aria-controls="mobileNav">Menü</button>
     </div>
+    <nav id="mobileNav" class="nav-mobile" aria-label="Mobile Navigation">
+      <a href="index.html" class="nav-link">Startseite</a>
+      <a href="spiele.html" class="nav-link">Spiele</a>
+      <a href="guides/" class="nav-link">Guides</a>
+      <a href="devlog.html" class="nav-link">Devlog</a>
+      <a href="about.html" class="nav-link">Über uns</a>
+      <a href="faq.html" class="nav-link">FAQ</a>
+    </nav>
   </header>
 
-  <main class="max-w-4xl mx-auto px-4 sm:px-6 py-12 flex-grow prose prose-invert prose-slate">
-    <h1 class="text-3xl sm:text-4xl font-black text-white mb-2">Datenschutzerklärung (Privacy Policy)</h1>
-    <p class="text-sm text-slate-400 mb-8">Gültig für die Website <strong>otterabs.dev</strong> (inkl. des Web-Spiels <em>NeonCore / Void Core</em> unter <code>otterabs.dev/neoncore/</code>) sowie alle unter <strong>Otter Abs</strong> im Google Play Store und Apple App Store veröffentlichten Apps (insb. <em>NeonCore (Void Core)</em>, <em>CrossFive</em>, <em>QuickSix</em>, <em>FlipTwelve</em>, <em>NightOtter</em>, <em>PartyOtter</em>, <em>OtterRPS</em>, <em>Pizzatastico</em> u. a.) &bull; Stand: November 2026</p>
+  <main class="main-content">
+    <div class="container">
+      <nav class="breadcrumbs" aria-label="Brotkrümel-Navigation">
+        <a href="index.html">Startseite</a>
+        <span>/</span>
+        <span>Datenschutzerklärung</span>
+      </nav>
 
-    <div class="space-y-8 text-sm leading-relaxed text-slate-300">
-      <section class="bg-slate-900/60 border border-slate-800 rounded-2xl p-6">
-        <h2 class="text-lg font-bold text-white mb-3">1. Verantwortlicher (Controller)</h2>
-        <p>Verantwortlich für die Datenverarbeitung auf dieser Website sowie in den unter dem Entwicklerprofil „Otter Abs“ veröffentlichten mobilen Anwendungen (Android &amp; iOS) im Sinne der Datenschutz-Grundverordnung (DSGVO / GDPR) ist:</p>
-        <p class="mt-3 font-mono text-xs bg-slate-950 p-4 rounded-lg border border-slate-800 text-slate-200 leading-relaxed">
-          Otter Abs – Independent Mobile Games &amp; Apps<br>
-          Inhaber: Paul Kern<br>
-          Im Stillert 3<br>
-          72649 Wolfschlugen<br>
-          Deutschland (Germany)<br>
-          E-Mail: <a href="mailto:otterabs@gmail.com" class="text-orange-400 underline">otterabs@gmail.com</a><br>
-          Website: <a href="https://otterabs.dev" class="text-orange-400 underline">https://otterabs.dev</a>
+      <header class="page-header">
+        <h1>Datenschutzerklärung (Privacy Policy)</h1>
+        <p class="page-lead">
+          Gültig für die Website <strong>otterabs.dev</strong> (inkl. der Browser-Spiele <em>NeonCore / Void Core</em> unter <code>otterabs.dev/neoncore/</code>, <em>Patch Defense</em> unter <code>otterabs.dev/patchdefense/</code> und <em>AGAIN AGAIN AGAIN</em> unter <code>otterabs.dev/again/</code>) sowie alle unter <strong>Otter Abs</strong> im Google Play Store und Apple App Store veröffentlichten Apps (insb. <em>NeonCore (Void Core)</em>, <em>CrossFive</em>, <em>QuickSix</em>, <em>FlipTwelve</em>, <em>NightOtter</em>, <em>PartyOtter</em>, <em>OtterRPS</em>, <em>Pizzatastico</em> u. a.) &bull; Stand: Dezember 2026
         </p>
-        <p class="mt-2 text-xs text-slate-400">Weitere rechtliche Angaben finden Sie in unserem <a href="impressum.html" class="text-orange-400 underline">Impressum</a>.</p>
-      </section>
+      </header>
 
-      <section>
-        <h2 class="text-lg font-bold text-white mb-3">2. Grundsätze der Datenverarbeitung in unseren Apps</h2>
-        <p>Der Schutz Ihrer persönlichen Daten hat für uns höchste Priorität. Unsere Spiele und Begleit-Apps sind nach dem Prinzip der Datensparsamkeit (<em>Privacy by Design</em>) konzipiert:</p>
-        <ul class="list-disc pl-5 mt-2 space-y-1 text-slate-300">
-          <li><strong>Keine Registrierungspflicht:</strong> Unsere Apps können ohne Erstellung eines Benutzerkontos, ohne Angabe Ihres Klarnamens, Ihrer E-Mail-Adresse oder Telefonnummer genutzt werden.</li>
-          <li><strong>Lokale Speicherung (SharedPreferences / Local Storage):</strong> Spielstände, Einstellungen, frei gewählte Spitznamen, Tages-Serien (Streaks) und lokale Rekorde werden primär lokal auf Ihrem Endgerät gespeichert.</li>
-        </ul>
-      </section>
+      <div class="prose-article">
+        <section class="legal-box">
+          <h2>1. Verantwortlicher (Controller)</h2>
+          <p>Verantwortlich für die Datenverarbeitung auf dieser Website sowie in den unter dem Entwicklerprofil „Otter Abs“ veröffentlichten mobilen Anwendungen (Android &amp; iOS) im Sinne der Datenschutz-Grundverordnung (DSGVO / GDPR) ist:</p>
+          <div class="mono-box">
+            Otter Abs – Independent Mobile Games &amp; Apps<br>
+            Inhaber: Paul Kern<br>
+            Im Stillert 3<br>
+            72649 Wolfschlugen<br>
+            Deutschland (Germany)<br>
+            E-Mail: <a href="mailto:otterabs@gmail.com">otterabs@gmail.com</a><br>
+            Website: <a href="https://otterabs.dev">https://otterabs.dev</a>
+          </div>
+          <p style="margin-top: 0.75rem;">Weitere rechtliche Angaben finden Sie in unserem <a href="impressum.html">Impressum</a>.</p>
+        </section>
 
-      <section>
-        <h2 class="text-lg font-bold text-white mb-3">3. Online-Mehrspielerräume, Tisch-Sync &amp; Weltweite Bestenlisten (Google Firebase)</h2>
-        <p>Für optionale Online-Funktionen – wie weltweite Highscore-Bestenlisten, Tägliche Herausforderungen (Daily Challenges) sowie Mehrspieler-Tischräume (z. B. in <em>CrossFive</em> und <em>QuickSix</em>) – nutzen wir <strong>Google Firebase</strong> (Cloud Firestore &amp; anonyme Authentifizierung), bereitgestellt durch die Google Ireland Limited, Gordon House, Barrow Street, Dublin 4, Irland.</p>
-        <ul class="list-disc pl-5 mt-2 space-y-1 text-slate-300">
-          <li><strong>Verarbeitete Daten:</strong> Frei gewählter Spieler-Spitzname (Nickname), erreichter Punktestand, Spielvariante, Sitzungs-/Raum-Code (4- bis 6-stellig), Zeitstempel sowie eine zufällig generierte, anonyme Installations-/Sitzungs-ID.</li>
-          <li><strong>Rechtsgrundlage:</strong> Art. 6 Abs. 1 lit. b DSGVO (Bereitstellung der vom Nutzer aktiv gewählten Online-/Leaderboard-Funktion) sowie Art. 6 Abs. 1 lit. f DSGVO (berechtigtes Interesse an einem manipuliationssicheren Spielbetrieb).</li>
-          <li><strong>Offline-Fallback:</strong> Wenn keine Internetverbindung besteht, funktionieren alle Spiele uneingeschränkt über unsere lokale Offline-Speicherung weiter.</li>
-        </ul>
-      </section>
+        <section>
+          <h2>2. Grundsätze der Datenverarbeitung in unseren Apps &amp; Web-Spielen</h2>
+          <p>Der Schutz Ihrer persönlichen Daten hat für uns höchste Priorität. Unsere Spiele und Begleit-Apps sind nach dem Prinzip der Datensparsamkeit (<em>Privacy by Design</em>) konzipiert:</p>
+          <ul>
+            <li><strong>Keine Registrierungspflicht:</strong> Unsere Apps und Browser-Spiele können ohne Erstellung eines Benutzerkontos, ohne Angabe Ihres Klarnamens, Ihrer E-Mail-Adresse oder Telefonnummer genutzt werden.</li>
+            <li><strong>Lokale Speicherung (SharedPreferences / Local Storage):</strong> Spielstände, Einstellungen, frei gewählte Spitznamen, Tages-Serien (Streaks) und lokale Rekorde werden primär lokal auf Ihrem Endgerät bzw. in Ihrem Browser gespeichert.</li>
+          </ul>
+        </section>
 
-      <section class="bg-slate-900/60 border border-slate-800 rounded-2xl p-6">
-        <h2 class="text-lg font-bold text-white mb-3">4. Werbeanzeigen, Einwilligungsmanagement (Google UMP / CMP) &amp; iOS App Tracking Transparency (Google AdMob &amp; Google AdSense / H5 Games Ads)</h2>
-        <p>Um unsere kostenlosen Apps und Browser-Spiele zu finanzieren, binden wir Werbeanzeigen (Banner, Interstitial-Pausen und optionale Belohnungs-Videos / Rewarded Ads) in den mobilen Apps &uuml;ber <strong>Google AdMob</strong> sowie auf unserer Website inkl. <code>otterabs.dev/neoncore/</code> &uuml;ber <strong>Google AdSense / H5 Games Ads</strong> (jeweils Google Ireland Limited, Gordon House, Barrow Street, Dublin 4, Irland) ein.</p>
-        <ul class="list-disc pl-5 mt-3 space-y-2 text-slate-300">
-          <li><strong>Einwilligungsformular nach DSGVO (Google UMP / CMP):</strong> Beim ersten Start einer werbefinanzierten App bzw. beim Aufruf unserer Website im Europ&auml;ischen Wirtschaftsraum (EWR), dem Vereinigten K&ouml;nigreich oder der Schweiz wird Ihnen automatisch ein zertifiziertes Einwilligungsformular (IAB TCF v2.2 / Google CMP) angezeigt. Dort k&ouml;nnen Sie frei entscheiden, ob Sie personalisierten oder nicht-personalisierten Werbeanzeigen sowie den zugeh&ouml;rigen Cookies/Speicherzugriffen zustimmen.</li>
-          <li><strong>Widerruf jederzeit m&ouml;glich:</strong> In den mobilen Apps k&ouml;nnen Sie Ihre Entscheidung jederzeit unter <em>„Info, Impressum &amp; Datenschutz“ &rarr; „Werbe-Einwilligung (DSGVO / UMP) anpassen“</em> &auml;ndern oder widerrufen. Im Browser k&ouml;nnen Sie Ihre Einwilligung &uuml;ber den Datenschutz-/Cookie-Link im Einwilligungsbanner bzw. durch L&ouml;schen Ihrer Browser-Daten jederzeit widerrufen.</li>
-          <li><strong>iOS App Tracking Transparency (ATT) &amp; SKAdNetwork:</strong> Auf Apple-iOS-Ger&auml;ten fragen wir vor jeglichem Zugriff auf den Werbe-Identifikator (IDFA) explizit &uuml;ber den Systemdialog (ATT) nach Ihrer Erlaubnis. Lehnen Sie das Tracking ab, wird kein IDFA gelesen und es werden ausschlie&szlig;lich kontextbezogene Anzeigen ausgeliefert.</li>
-          <li><strong>Verarbeitete Daten durch Google AdMob / AdSense:</strong> IP-Adresse (gek&uuml;rzt/anonymisiert zur groben Regionsbestimmung und Betrugspr&auml;vention), Ger&auml;te-, Browser- und App-Informationen, Cookies/Local-Storage-Kennungen (im Web, sofern eingewilligt), Werbe-ID (Google Advertising ID / Apple IDFA &ndash; nur bei entsprechender Freigabe) sowie Interaktionsdaten mit Werbeanzeigen.</li>
-        </ul>
-        <p class="mt-3 text-xs text-slate-400">Weitere Informationen zur Datenverarbeitung durch Google finden Sie unter <a href="https://policies.google.com/technologies/ads" target="_blank" rel="noopener noreferrer" class="text-orange-400 underline">https://policies.google.com/technologies/ads</a> sowie <a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer" class="text-orange-400 underline">https://policies.google.com/privacy</a>.</p>
-      </section>
+        <section>
+          <h2>3. Online-Mehrspielerräume, Tisch-Sync &amp; Weltweite Bestenlisten (Google Firebase)</h2>
+          <p>Für optionale Online-Funktionen – wie weltweite Highscore-Bestenlisten, Tägliche Herausforderungen (Daily Challenges) sowie Mehrspieler-Tischräume in unseren mobilen Apps (z. B. in <em>CrossFive</em> und <em>QuickSix</em>) – nutzen wir <strong>Google Firebase</strong> (Cloud Firestore &amp; anonyme Authentifizierung), bereitgestellt durch die Google Ireland Limited, Gordon House, Barrow Street, Dublin 4, Irland.</p>
+          <ul>
+            <li><strong>Verarbeitete Daten:</strong> Frei gewählter Spieler-Spitzname (Nickname), erreichter Punktestand, Spielvariante, Sitzungs-/Raum-Code (4- bis 6-stellig), Zeitstempel sowie eine zufällig generierte, anonyme Installations-/Sitzungs-ID.</li>
+            <li><strong>Rechtsgrundlage:</strong> Art. 6 Abs. 1 lit. b DSGVO (Bereitstellung der vom Nutzer aktiv gewählten Online-/Leaderboard-Funktion) sowie Art. 6 Abs. 1 lit. f DSGVO (berechtigtes Interesse an einem manipulationssicheren Spielbetrieb).</li>
+            <li><strong>Offline-Fallback:</strong> Wenn keine Internetverbindung besteht, funktionieren alle Spiele uneingeschränkt über unsere lokale Offline-Speicherung weiter.</li>
+          </ul>
+        </section>
 
-      <section id="data-deletion" class="bg-slate-900/80 border border-orange-500/40 rounded-2xl p-6 scroll-mt-24">
-        <h2 class="text-lg font-bold text-orange-400 mb-3">5. Datenlöschung (Data Deletion Request / Google Play &amp; App Store)</h2>
-        <p>Sie können sämtliche in unseren Apps erhobenen oder gespeicherten Daten jederzeit auf zwei Wegen vollständig löschen:</p>
-        <ol class="list-decimal pl-5 mt-3 space-y-2 text-slate-300">
-          <li>
-            <strong>Direkt in der App (1-Klick-Löschung):</strong><br>
-            Öffnen Sie im Hauptmenü der jeweiligen App (z. B. <em>CrossFive</em> oder <em>QuickSix</em>) den Dialog <strong>„Info, Impressum &amp; Datenschutz“</strong> (Symbol oben rechts) und tippen Sie auf den roten Button <strong>„Alle lokalen Daten / Spielstände &amp; Highscores löschen“</strong> (bzw. deinstallieren Sie die App). Dadurch werden alle lokalen Spielstände, Serien und Kennungen sofort gelöscht.
-          </li>
-          <li>
-            <strong>Löschung von Online-Bestenlisten-Einträgen (Cloud Data Deletion per E-Mail):</strong><br>
-            Wenn Sie möchten, dass ein von Ihnen übermittelter Eintrag in der weltweiten Online-Bestenliste (Firebase Firestore) gelöscht wird, senden Sie bitte eine kurze E-Mail mit Ihrem verwendeten Spielernamen (Nickname) und dem Namen der App an:<br>
-            <a href="mailto:otterabs@gmail.com?subject=Antrag%20auf%20Datenloeschung%20(Otter%20Abs)" class="inline-block mt-2 px-4 py-2 rounded-lg bg-orange-500/20 border border-orange-500/50 text-orange-300 font-semibold hover:bg-orange-500/30 transition-colors">otterabs@gmail.com – Datenlöschung anfordern</a><br>
-            <span class="text-xs text-slate-400">Wir löschen die betreffenden Cloud-Einträge unverzüglich (spätestens innerhalb von 7 Werktagen) rückstandslos aus unserer Datenbank.</span>
-          </li>
-        </ol>
-      </section>
+        <section class="legal-box">
+          <h2>4. Werbeanzeigen, Einwilligungsmanagement (Google UMP / CMP) &amp; iOS App Tracking Transparency (Google AdMob &amp; Google AdSense / H5 Games Ads)</h2>
+          <p>Um unsere kostenlosen Apps und Browser-Spiele zu finanzieren, binden wir Werbeanzeigen (Banner, Interstitial-Pausen und optionale Belohnungs-Videos / Rewarded Ads) in den mobilen Apps über <strong>Google AdMob</strong> sowie auf unserer Website inkl. der Browser-Spiele (<em>NeonCore</em>, <em>Patch Defense</em>) über <strong>Google AdSense / H5 Games Ads</strong> (jeweils Google Ireland Limited, Gordon House, Barrow Street, Dublin 4, Irland) ein.</p>
+          <ul>
+            <li><strong>Einwilligungsformular nach DSGVO (Google UMP / CMP):</strong> Beim ersten Start einer werbefinanzierten App bzw. beim Aufruf unserer Website im Europäischen Wirtschaftsraum (EWR), dem Vereinigten Königreich oder der Schweiz wird Ihnen automatisch ein zertifiziertes Einwilligungsformular (IAB TCF v2.2 / Google CMP) angezeigt. Dort können Sie frei entscheiden, ob Sie personalisierten oder nicht-personalisierten Werbeanzeigen sowie den zugehörigen Cookies/Speicherzugriffen zustimmen.</li>
+            <li><strong>Widerruf jederzeit möglich:</strong> In den mobilen Apps können Sie Ihre Entscheidung jederzeit unter <em>„Info, Impressum &amp; Datenschutz“ &rarr; „Werbe-Einwilligung (DSGVO / UMP) anpassen“</em> ändern oder widerrufen. Im Browser können Sie Ihre Einwilligung über den Datenschutz-/Cookie-Link im Einwilligungsbanner bzw. durch Löschen Ihrer Browser-Daten jederzeit widerrufen.</li>
+            <li><strong>iOS App Tracking Transparency (ATT) &amp; SKAdNetwork:</strong> Auf Apple-iOS-Geräten fragen wir vor jeglichem Zugriff auf den Werbe-Identifikator (IDFA) explizit über den Systemdialog (ATT) nach Ihrer Erlaubnis. Lehnen Sie das Tracking ab, wird kein IDFA gelesen und es werden ausschließlich kontextbezogene Anzeigen ausgeliefert.</li>
+            <li><strong>Verarbeitete Daten durch Google AdMob / AdSense:</strong> IP-Adresse (gekürzt/anonymisiert zur groben Regionsbestimmung und Betrugsprävention), Geräte-, Browser- und App-Informationen, Cookies/Local-Storage-Kennungen (im Web, sofern eingewilligt), Werbe-ID (Google Advertising ID / Apple IDFA – nur bei entsprechender Freigabe) sowie Interaktionsdaten mit Werbeanzeigen.</li>
+          </ul>
+          <p>Weitere Informationen zur Datenverarbeitung durch Google finden Sie unter <a href="https://policies.google.com/technologies/ads" target="_blank" rel="noopener noreferrer">https://policies.google.com/technologies/ads</a> sowie <a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer">https://policies.google.com/privacy</a>.</p>
+        </section>
 
-      <section>
-        <h2 class="text-lg font-bold text-white mb-3">6. Hosting dieser Website (GitHub Pages), CDN &amp; Browser-Speicherung</h2>
-        <p>Diese Website (<code>otterabs.dev</code>) wird als statische Webseite über <strong>GitHub Pages</strong> (GitHub Inc., 88 Colin P Kelly Jr St, San Francisco, CA 94107, USA) bereitgestellt. Beim Aufruf der Webseite erfasst GitHub technisch notwendige Server-Logdaten (z. B. IP-Adresse, Zeitstempel, angefragte URL, User-Agent), um die Sicherheit und Auslieferung der Seite zu gewährleisten (Art. 6 Abs. 1 lit. f DSGVO). Für das Layout der Informationsseiten (<code>index.html</code>, <code>impressum.html</code>, <code>privacy.html</code>) wird das Stylesheet-Skript über <code>cdn.tailwindcss.com</code> geladen, wodurch technisch bedingt Ihre IP-Adresse an den CDN-Anbieter übermittelt wird (Art. 6 Abs. 1 lit. f DSGVO). Bei Web-Spielen wie <em>NeonCore (Void Core)</em> werden Spielstände lokal im Browser (<code>localStorage</code>) gespeichert. Werbe-Cookies bzw. Speicherzugriffe durch <strong>Google AdSense / H5 Games Ads</strong> erfolgen im EWR ausschlie&szlig;lich gem&auml;&szlig; Ihrer im EU-Einwilligungsbanner (Google CMP) gew&auml;hlten Pr&auml;ferenz.</p>
-      </section>
+        <section id="data-deletion" class="callout orange">
+          <h2>5. Datenlöschung (Data Deletion Request / Google Play &amp; App Store)</h2>
+          <p>Sie können sämtliche in unseren Apps erhobenen oder gespeicherten Daten jederzeit auf zwei Wegen vollständig löschen:</p>
+          <ol>
+            <li>
+              <strong>Direkt in der App oder im Browser (1-Klick-Löschung):</strong><br>
+              Öffnen Sie im Hauptmenü der jeweiligen App (z. B. <em>CrossFive</em> oder <em>QuickSix</em>) den Dialog <strong>„Info, Impressum &amp; Datenschutz“</strong> und tippen Sie auf <strong>„Alle lokalen Daten / Spielstände &amp; Highscores löschen“</strong> (bzw. deinstallieren Sie die App). Im Browser können Sie Spielstände über den jeweiligen Reset-Button (z. B. <code>RESET VOID</code> in NeonCore) oder über die Website-Daten-Einstellungen Ihres Browsers löschen.
+            </li>
+            <li>
+              <strong>Löschung von Online-Bestenlisten-Einträgen (Cloud Data Deletion per E-Mail):</strong><br>
+              Wenn Sie möchten, dass ein von Ihnen übermittelter Eintrag in der weltweiten Online-Bestenliste (Firebase Firestore) gelöscht wird, senden Sie bitte eine kurze E-Mail mit Ihrem verwendeten Spielernamen (Nickname) und dem Namen der App an:<br>
+              <a href="mailto:otterabs@gmail.com?subject=Antrag%20auf%20Datenloeschung%20(Otter%20Abs)" class="btn-secondary" style="margin-top: 0.5rem;">otterabs@gmail.com – Datenlöschung anfordern</a><br>
+              <span>Wir löschen die betreffenden Cloud-Einträge unverzüglich (spätestens innerhalb von 7 Werktagen) rückstandslos aus unserer Datenbank.</span>
+            </li>
+          </ol>
+        </section>
 
-      <section class="bg-slate-900/60 border border-slate-800 rounded-2xl p-6">
-        <h2 class="text-lg font-bold text-white mb-3">7. Reichweitenmessung &amp; Spiel-Statistiken (Google Analytics 4 mit Consent Mode v2)</h2>
-        <p>Sofern Sie über unser EU-Einwilligungsbanner (Google CMP) zustimmen, nutzen wir auf <code>otterabs.dev</code> und in der Web-Version von <em>NeonCore</em> <strong>Google Analytics 4 (GA4)</strong> (Google Ireland Limited, Gordon House, Barrow Street, Dublin 4, Irland), um Seitenaufrufe sowie anonyme Spielereignisse (z. B. Spielstart, Rundenende inkl. Spieldauer/Level, abgeschlossene Werbespots) auszuwerten und das Spiel zu verbessern.</p>
-        <ul class="list-disc pl-5 mt-3 space-y-2 text-slate-300">
-          <li><strong>Google Consent Mode v2 (Standard: abgelehnt):</strong> Standardmäßig sind <code>analytics_storage</code> und <code>ad_storage</code> deaktiviert. Erst nach Ihrer ausdrücklichen Einwilligung im Banner (Art. 6 Abs. 1 lit. a DSGVO, § 25 Abs. 1 TDDDG) werden Analyse-Cookies gesetzt.</li>
-          <li><strong>IP-Anonymisierung &amp; Widerruf:</strong> GA4 kürzt IP-Adressen innerhalb der EU bzw. des EWR vor der Speicherung. Sie können Ihre Einwilligung jederzeit über die Einwilligungs-Einstellungen im Banner bzw. durch Löschen Ihrer Browser-Cookies widerrufen.</li>
-        </ul>
-      </section>
+        <section>
+          <h2>6. Hosting dieser Website (GitHub Pages) &amp; Browser-Speicherung</h2>
+          <p>Diese Website (<code>otterabs.dev</code>) wird als statische Webseite über <strong>GitHub Pages</strong> (GitHub Inc., 88 Colin P Kelly Jr St, San Francisco, CA 94107, USA) bereitgestellt. Beim Aufruf der Webseite erfasst GitHub technisch notwendige Server-Logdaten (z. B. IP-Adresse, Zeitstempel, angefragte URL, User-Agent), um die Sicherheit und Auslieferung der Seite zu gewährleisten (Art. 6 Abs. 1 lit. f DSGVO). Alle Layout-Stylesheets und Skripte für unsere Informations- und Guide-Seiten werden direkt über diese Domain ausgeliefert. Bei unseren Web-Spielen (<em>NeonCore</em>, <em>Patch Defense</em>, <em>AGAIN AGAIN AGAIN</em>) werden Spielstände lokal im Browser (<code>localStorage</code>) gespeichert. Werbe-Cookies bzw. Speicherzugriffe durch <strong>Google AdSense / H5 Games Ads</strong> erfolgen im EWR ausschließlich gemäß Ihrer im EU-Einwilligungsbanner (Google CMP) gewählten Präferenz.</p>
+        </section>
 
-      <section>
-        <h2 class="text-lg font-bold text-white mb-3">8. Ihre Betroffenenrechte nach DSGVO &amp; Kontakt</h2>
-        <p>Sie haben im Rahmen der geltenden gesetzlichen Bestimmungen (Art. 15–21 DSGVO) jederzeit das Recht auf unentgeltliche <strong>Auskunft</strong> über Ihre gespeicherten Daten, deren <strong>Berichtigung</strong>, <strong>Löschung</strong>, <strong>Einschränkung der Verarbeitung</strong>, <strong>Datenübertragbarkeit</strong> sowie ein <strong>Widerspruchsrecht</strong> und das Recht auf <strong>Beschwerde bei einer Datenschutz-Aufsichtsbehörde</strong> (z. B. beim Landesbeauftragten für den Datenschutz und die Informationsfreiheit Baden-Württemberg).</p>
-        <p class="mt-2">Wenden Sie sich bei Fragen oder Anliegen jederzeit direkt an: <a href="mailto:otterabs@gmail.com" class="text-orange-400 underline">otterabs@gmail.com</a>.</p>
-      </section>
+        <section class="legal-box">
+          <h2>7. Reichweitenmessung &amp; Spiel-Statistiken (Google Analytics 4 mit Consent Mode v2)</h2>
+          <p>Sofern Sie über unser EU-Einwilligungsbanner (Google CMP) zustimmen, nutzen wir auf <code>otterabs.dev</code> und in den Web-Versionen unserer Spiele <strong>Google Analytics 4 (GA4)</strong> (Google Ireland Limited, Gordon House, Barrow Street, Dublin 4, Irland), um Seitenaufrufe sowie anonyme Spielereignisse (z. B. Spielstart, Rundenende inkl. Spieldauer/Level, abgeschlossene Werbespots) auszuwerten und unsere Spiele zu verbessern.</p>
+          <ul>
+            <li><strong>Google Consent Mode v2 (Standard: abgelehnt):</strong> Standardmäßig sind <code>analytics_storage</code> und <code>ad_storage</code> deaktiviert. Erst nach Ihrer ausdrücklichen Einwilligung im Banner (Art. 6 Abs. 1 lit. a DSGVO, &sect; 25 Abs. 1 TDDDG) werden Analyse-Cookies gesetzt.</li>
+            <li><strong>IP-Anonymisierung &amp; Widerruf:</strong> GA4 kürzt IP-Adressen innerhalb der EU bzw. des EWR vor der Speicherung. Sie können Ihre Einwilligung jederzeit über die Einwilligungs-Einstellungen im Banner bzw. durch Löschen Ihrer Browser-Cookies widerrufen.</li>
+          </ul>
+        </section>
+
+        <section>
+          <h2>8. Ihre Betroffenenrechte nach DSGVO &amp; Kontakt</h2>
+          <p>Sie haben im Rahmen der geltenden gesetzlichen Bestimmungen (Art. 15–21 DSGVO) jederzeit das Recht auf unentgeltliche <strong>Auskunft</strong> über Ihre gespeicherten Daten, deren <strong>Berichtigung</strong>, <strong>Löschung</strong>, <strong>Einschränkung der Verarbeitung</strong>, <strong>Datenübertragbarkeit</strong> sowie ein <strong>Widerspruchsrecht</strong> und das Recht auf <strong>Beschwerde bei einer Datenschutz-Aufsichtsbehörde</strong> (z. B. beim Landesbeauftragten für den Datenschutz und die Informationsfreiheit Baden-Württemberg).</p>
+          <p>Wenden Sie sich bei Fragen oder Anliegen jederzeit direkt an: <a href="mailto:otterabs@gmail.com">otterabs@gmail.com</a>.</p>
+        </section>
+      </div>
     </div>
   </main>
 
-  <footer class="border-t border-slate-800/80 py-8 px-4 text-center text-xs text-slate-500">
-    <div class="space-x-4">
-      <a href="index.html" class="hover:text-slate-300">Startseite</a>
-      <a href="impressum.html" class="hover:text-slate-300">Impressum</a>
-      <a href="privacy.html" class="hover:text-slate-300">Datenschutz</a>
-      <a href="privacy.html#data-deletion" class="hover:text-slate-300">Datenlöschung</a>
-      <a href="ads.txt" class="hover:text-slate-300">ads.txt</a>
-      <a href="app-ads.txt" class="hover:text-slate-300">app-ads.txt</a>
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <img src="assets/logo.png" alt="Otter Abs" width="22" height="22">
+        <span>&copy; 2026 Otter Abs (Paul Kern) &bull; Wolfschlugen, Deutschland</span>
+      </div>
+      <nav class="footer-links" aria-label="Footer-Navigation">
+        <a href="index.html">Startseite</a>
+        <a href="spiele.html">Spiele</a>
+        <a href="guides/">Guides</a>
+        <a href="devlog.html">Devlog</a>
+        <a href="impressum.html">Impressum</a>
+        <a href="privacy.html">Datenschutz</a>
+        <a href="privacy.html#data-deletion">Datenlöschung</a>
+        <a href="ads.txt">ads.txt</a>
+        <a href="app-ads.txt">app-ads.txt</a>
+      </nav>
     </div>
   </footer>
 
+  <script src="assets/site.js" defer></script>
 </body>
 </html>

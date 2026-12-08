@@ -1,0 +1,168 @@
+{
+  "versionId": "v0.01",
+  "generatedAt": "2026-12-07T16:15:00.000Z",
+  "categories": [
+    {
+      "categoryId": "towers_synergies",
+      "label": "Towers & Synergies",
+      "candidates": [
+        {
+          "id": 101,
+          "title": "Frost-Prisma",
+          "summary": "GemTD/ElementTD slow-beam prism that chills mobs (-35% speed) and amplifies Siege Block shatter damage (+25%).",
+          "benchmarkRef": "GemTD / ElementTD",
+          "authorHandle": "@PatchBot"
+        },
+        {
+          "id": 102,
+          "title": "Kettenblitz-Spule",
+          "summary": "WC3 GreenTD-inspired arc coil chaining lightning across up to 4 nearby cubes with rapid shock decay.",
+          "benchmarkRef": "WC3 GreenTD",
+          "authorHandle": "@PatchBot"
+        },
+        {
+          "id": 103,
+          "title": "Prisma-Fusion",
+          "summary": "GemTD-style merge recipe allowing two adjacent Lv2 towers to fuse into an empowered hybrid turret.",
+          "benchmarkRef": "GemTD",
+          "authorHandle": "@PatchBot"
+        }
+      ]
+    },
+    {
+      "categoryId": "enemies_bosses",
+      "label": "Enemies & Bosses",
+      "candidates": [
+        {
+          "id": 104,
+          "title": "Splitter-Klötze",
+          "summary": "Mid-wave cube variant that fractures into two fast Swarmlets upon defeat, rewarding splash and rapid fire.",
+          "benchmarkRef": "Classic TD / BTD",
+          "authorHandle": "@PatchBot"
+        },
+        {
+          "id": 105,
+          "title": "Schild-Golem Boss",
+          "summary": "Wave 10/15 armored boss projecting a regenerating energy shield that rewards sustained focus fire.",
+          "benchmarkRef": "Kingdom Rush / Infinitode",
+          "authorHandle": "@PatchBot"
+        },
+        {
+          "id": 106,
+          "title": "Phase-Drohnen",
+          "summary": "Fast aerial swarmers that briefly phase over ground corners and test anti-swarm Pulse coverage.",
+          "benchmarkRef": "WC3 / ElementTD",
+          "authorHandle": "@PatchBot"
+        }
+      ]
+    },
+    {
+      "categoryId": "upgrades_economy",
+      "label": "Upgrades & Economy",
+      "candidates": [
+        {
+          "id": 107,
+          "title": "Verzweigte Tier-3 Pfade",
+          "summary": "BTD6-inspired Tier-3 specialization fork per tower (e.g. Long-Range Sniper vs. Heavy Splash Barrage).",
+          "benchmarkRef": "BTD6",
+          "authorHandle": "@PatchBot"
+        },
+        {
+          "id": 108,
+          "title": "Zins-Tresor",
+          "summary": "ElementTD-style bank module granting +5% interest on unspent gold at each wave clear (capped).",
+          "benchmarkRef": "ElementTD",
+          "authorHandle": "@PatchBot"
+        },
+        {
+          "id": 109,
+          "title": "Notfall-EMP Skill",
+          "summary": "Kingdom Rush-style active tactical cooldown that stuns and strips shields in a 2.5-tile radius.",
+          "benchmarkRef": "Kingdom Rush",
+          "authorHandle": "@PatchBot"
+        }
+      ]
+    },
+    {
+      "categoryId": "map_pathing",
+      "label": "Map & Pathing",
+      "candidates": [
+        {
+          "id": 110,
+          "title": "Freies Mazing",
+          "summary": "Wintermaul/GemTD dynamic Flow-Field blocking on open tiles while strictly preventing full path seal-off.",
+          "benchmarkRef": "Wintermaul / GemTD",
+          "authorHandle": "@PatchBot"
+        },
+        {
+          "id": 111,
+          "title": "Bonus-Tiles",
+          "summary": "Infinitode-style tactical grid tiles granting +25% damage or +25% range to towers built atop them.",
+          "benchmarkRef": "Infinitode 2",
+          "authorHandle": "@PatchBot"
+        },
+        {
+          "id": 112,
+          "title": "Doppel-Spawner Welle 10+",
+          "summary": "Secondary rift portal activating from Wave 10 onward to create dynamic late-game split pressure.",
+          "benchmarkRef": "WC3 Custom TD",
+          "authorHandle": "@PatchBot"
+        }
+      ]
+    },
+    {
+      "categoryId": "visuals_audio_klotz",
+      "label": "Visuals, Audio & Klotz",
+      "candidates": [
+        {
+          "id": 113,
+          "title": "Prozedurale WebAudio Synth-SFX",
+          "summary": "Zero-asset procedural WebAudio synthesizer for crisp turret shots, shield hits, wave horns, and core impacts.",
+          "benchmarkRef": "Synthesized Arcade Audio",
+          "authorHandle": "@PatchBot"
+        },
+        {
+          "id": 114,
+          "title": "Klotz-Evolution",
+          "summary": "Expressive central Klotz animations: reactive eyes, damage cracks at low HP, and glowing shield aura.",
+          "benchmarkRef": "Klotz Mascot Polish",
+          "authorHandle": "@PatchBot"
+        },
+        {
+          "id": 115,
+          "title": "Neon-Trails & Hitstop",
+          "summary": "Tactile projectile trails, micro-hitstop on boss crits, and crisp radial explosion rings.",
+          "benchmarkRef": "Geometry Wars / Infinitode",
+          "authorHandle": "@PatchBot"
+        }
+      ]
+    },
+    {
+      "categoryId": "ui_qol_balance",
+      "label": "UI, QoL & Balance",
+      "candidates": [
+        {
+          "id": 116,
+          "title": "Live DPS- & Kill-Meter",
+          "summary": "Per-tower real-time DPS, total damage share, and kill counter inside the inspector panel.",
+          "benchmarkRef": "Infinitode / BTD6",
+          "authorHandle": "@PatchBot"
+        },
+        {
+          "id": 117,
+          "title": "4x Speed + Auto-Wave (+5% Gold)",
+          "summary": "Adds 4x fast-forward toggle and optional Auto-Wave trigger rewarding +5% bonus wave gold.",
+          "benchmarkRef": "Infinitode 2",
+          "authorHandle": "@PatchBot"
+        },
+        {
+          "id": 118,
+          "title": "Reichweiten- & Synergie-Overlay",
+          "summary": "Hover/select overlay visualizing exact turret range rings, splash radii, and adjacent synergy links.",
+          "benchmarkRef": "ElementTD / BTD6",
+          "authorHandle": "@PatchBot"
+        }
+      ]
+    }
+  ]
+}

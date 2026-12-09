@@ -1,12 +1,14 @@
 {
     "app":  "NeonCore (Void Core)",
     "channel":  "LIVE WEB • TÄGLICHE UPDATES",
-    "updatedAtIso":  "2026-12-09T08:05:58+01:00",
+    "updatedAtIso":  "2026-12-09T09:40:46+01:00",
     "updatedDate":  "09.12.2026",
-    "updatedTime":  "08:05",
+    "updatedTime":  "09:40",
     "branch":  "nightly/2026-12-09-r5",
-    "commit":  "8e8a0f8",
-    "headline":  "seamless 540x540 void/storm floor tiles, Ring III gate clearance \u0026 asymmetric tactical pockets",
+    "commit":  "2cea33b",
+    "headline":  "Leveldesign Overhaul Stufen A-D \u0026 Homepage Android APK (v3.3.9+34)",
+    "apkVersion":  "v3.3.9+34",
+    "apkDownloadUrl":  "https://github.com/otterabs-dev/otter-abs-page/releases/download/neoncore-apk-latest/NeonCore-latest.apk",
     "adsenseClient":  "ca-pub-3667259962655426",
     "adBreakTestMode":  false
 }

@@ -32,6 +32,13 @@
         if (includeVersion && info.version) parts.push(String(info.version));
         if (info.headline) parts.push(String(info.headline));
         el.textContent = parts.join(' \u00b7 ');
+        if (elementId === 'neoncoreBuildStatus') {
+          var apkBtn = document.getElementById('neoncoreApkBtn');
+          if (apkBtn) {
+            if (info.apkDownloadUrl) apkBtn.href = String(info.apkDownloadUrl);
+            if (info.apkVersion) apkBtn.textContent = 'Android APK (' + String(info.apkVersion) + ') \u2193';
+          }
+        }
       })
       .catch(function () {});
   }

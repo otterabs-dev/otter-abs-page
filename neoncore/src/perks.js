@@ -182,9 +182,9 @@ function getRandomPerks(count, currentPerks = [], rerollCount = 0, ignoreMinLeve
     available = available.filter(p => !MULTI_HIT_PERKS.includes(p.id));
   }
 
-  // v2.3 5-Level Special Perk Milestone Cadence + Anti-Snowball Pacing:
+  // v2.3+ 5-Level Special Perk Milestone Cadence + Anti-Snowball Pacing:
   // - Standard level-ups (not divisible by 5 and not Bonus/Ad starter perks) offer Core Calibrations only.
-  // - Every 5th level (5, 10, 15, 20...) guarantees 1 Special/Elemental pick (2 at Lv 15+) paired with Core Calibrations.
+  // - Every 5th level (5, 10, 15, 20...) fills all offered slots (3/3) from unlocked Special/Elemental/Keystone tree perks (falling back to Core Calibrations only if fewer than count eligible tree perks remain).
   if (!isBonusPerk && !isMilestoneLevel) {
     const coreOnly = available.filter(p => CORE_CALIBRATION_IDS.includes(p.id));
     if (coreOnly.length > 0) {
@@ -251,9 +251,7 @@ function getRandomPerks(count, currentPerks = [], rerollCount = 0, ignoreMinLeve
         specialPool.push(entry);
       }
     }
-    const specialQuota = count > 3
-      ? specialPool.length
-      : Math.min(specialPool.length, playerLevel >= 15 ? Math.min(2, count) : 1);
+    const specialQuota = Math.min(specialPool.length, count);
 
     for (let s = 0; s < specialQuota && choices.length < count; s++) {
       const picked = drawFromPool(specialPool);

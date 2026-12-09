@@ -1,12 +1,12 @@
 {
     "app":  "NeonCore (Void Core)",
     "channel":  "LIVE WEB • TÄGLICHE UPDATES",
-    "updatedAtIso":  "2026-12-09T01:30:07+01:00",
+    "updatedAtIso":  "2026-12-09T07:56:37+01:00",
     "updatedDate":  "09.12.2026",
-    "updatedTime":  "01:30",
-    "branch":  "nightly/2026-12-09",
-    "commit":  "9145273",
-    "headline":  "Elementares Treffer-Layering, Crit-Transienten \u0026 Einheitliche 2D-Stereo-Spatialisierung",
+    "updatedTime":  "07:56",
+    "branch":  "nightly/2026-12-09-r5",
+    "commit":  "ff59608",
+    "headline":  "Leveldesign Stufen A-D: Baked Tiles, Parallax, 2.5D Walls, Conduits, Gates, Pockets \u0026 Reactive Atmosphere",
     "adsenseClient":  "ca-pub-3667259962655426",
     "adBreakTestMode":  false
 }

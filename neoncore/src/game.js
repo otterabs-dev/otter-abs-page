@@ -461,6 +461,9 @@ class Game {
     this.activeNemesisRef = null;
     this.lastDamageSource = null;
 
+    this._biomeTileCache = this._biomeTileCache || new Map();
+    this._worldAtmoScratch = { phase: 1, pulseSpeed: 1.0, phaseAccent: '#00ffff', bossNearFactor: 0, arenaDim: 1.0 };
+
     // Tactical Pause Map & Mini-Radar Zoom State (v2.6.1)
     this.mapZoom = this.isDescentMode ? 1.0 : (this.mapZoom || 2.6);
     this.mapCamX = this.world ? this.world.center : 48000;
@@ -8756,6 +8759,12 @@ class Game {
           }
         }
         this._drawSanctumCenterSignposts(ctx, viewMinX, viewMaxX, viewMinY, viewMaxY);
+        if (this.world.signalConduits && !this._isArchitectFightActive()) {
+          this._drawSignalConduits(ctx, viewMinX, viewMaxX, viewMinY, viewMaxY, this.runTime || 0);
+        }
+        if (this.world.tacticalPockets && !this.activeBossArena) {
+          this._drawTacticalPockets(ctx, viewMinX, viewMaxX, viewMinY, viewMaxY, this.runTime || 0);
+        }
       }
 
       // Storm Conduit Accelerator Boost Strips
@@ -8764,6 +8773,11 @@ class Game {
           if (bs.maxX < viewMinX || bs.minX > viewMaxX || bs.maxY < viewMinY || bs.minY > viewMaxY) continue;
           this._drawBoostStrip(ctx, bs, this.runTime);
         }
+      }
+
+      // Silent Environmental Storytelling Micro-Vignettes
+      if (!this.isDescentMode && !this.activeBossArena && this.world.storyVignettes) {
+        this._drawStoryVignettes(ctx, viewMinX, viewMaxX, viewMinY, viewMaxY, this.runTime || 0);
       }
 
       // Biome Environmental Decor Props
@@ -8809,33 +8823,11 @@ class Game {
         }
       }
 
-      // Neon Bridges (safe glowing walkways across Chasms)
+      // Neon Bridges (safe glowing walkways across Chasms with 2.5D stanchions & flowing light rails)
       if (this.world.bridges) {
         for (const b of this.world.bridges) {
           if (b.maxX < viewMinX || b.minX > viewMaxX || b.maxY < viewMinY || b.minY > viewMaxY) continue;
-          const dx = b.x2 - b.x1;
-          const dy = b.y2 - b.y1;
-          const len = Math.hypot(dx, dy) || 1;
-          const nx = (-dy / len) * (b.width * 0.45);
-          const ny = (dx / len) * (b.width * 0.45);
-          ctx.save();
-          ctx.strokeStyle = b.color || '#00eeff';
-          ctx.globalAlpha = 0.14;
-          ctx.lineWidth = b.width;
-          ctx.beginPath();
-          ctx.moveTo(b.x1, b.y1);
-          ctx.lineTo(b.x2, b.y2);
-          ctx.stroke();
-
-          ctx.globalAlpha = 0.7;
-          ctx.lineWidth = 2.5;
-          ctx.beginPath();
-          ctx.moveTo(b.x1 + nx, b.y1 + ny);
-          ctx.lineTo(b.x2 + nx, b.y2 + ny);
-          ctx.moveTo(b.x1 - nx, b.y1 - ny);
-          ctx.lineTo(b.x2 - nx, b.y2 - ny);
-          ctx.stroke();
-          ctx.restore();
+          this._drawNeonBridge(ctx, b, this.runTime || 0);
         }
       }
 
@@ -8898,6 +8890,11 @@ class Game {
           }
           ctx.restore();
         }
+      }
+
+      // Ring Threshold Gates (Megalattice Gates at r = 14500, 26500, 39000)
+      if (!this.isDescentMode && !architectArenaClean && this.world.thresholdGates) {
+        this._drawThresholdGates(ctx, viewMinX, viewMaxX, viewMinY, viewMaxY, this.runTime || 0);
       }
 
       // Sanctum Echo Warp Pads (Outpost, Citadel & Deep Abyss — Bidirectional Repeatable)
@@ -9707,38 +9704,13 @@ class Game {
         ctx.restore();
       }
 
-      // Minimalist Neon Walls & Radial Biome Dividers (O(1) spatial hash viewport query)
+      // 2.5D Neon Walls & Radial Biome Dividers (O(1) spatial hash viewport query, 0 shadowBlur)
       const visibleWalls = this.world.getWallsInRect
         ? this.world.getWallsInRect(viewMinX, viewMinY, viewMaxX, viewMaxY)
         : this.world.walls;
       for (const w of visibleWalls) {
         if (w.maxX < viewMinX || w.minX > viewMaxX || w.maxY < viewMinY || w.minY > viewMaxY) continue;
-        ctx.save();
-        ctx.lineCap = 'round';
-        ctx.strokeStyle = w.isSectorDivider ? '#33ddff' : w.color;
-        ctx.globalAlpha = 0.22;
-        ctx.lineWidth = w.thickness * (w.isSectorDivider ? 2.1 : 1.9);
-        ctx.beginPath();
-        ctx.moveTo(w.x1, w.y1);
-        ctx.lineTo(w.x2, w.y2);
-        ctx.stroke();
-
-        ctx.globalAlpha = 1;
-        ctx.lineWidth = w.thickness * (w.isSectorDivider ? 1.55 : 1.4);
-        ctx.beginPath();
-        ctx.moveTo(w.x1, w.y1);
-        ctx.lineTo(w.x2, w.y2);
-        ctx.stroke();
-
-        ctx.strokeStyle = w.isSectorDivider ? '#aaffff' : '#ffffff';
-        ctx.lineWidth = w.isSectorDivider ? 3.0 : 2.5;
-        if (w.isSectorDivider && ctx.setLineDash) ctx.setLineDash([18, 10]);
-        ctx.beginPath();
-        ctx.moveTo(w.x1, w.y1);
-        ctx.lineTo(w.x2, w.y2);
-        ctx.stroke();
-        if (w.isSectorDivider && ctx.setLineDash) ctx.setLineDash([]);
-        ctx.restore();
+        this._draw25DWall(ctx, w);
       }
     }
 
@@ -10128,21 +10100,116 @@ class Game {
     this._drawMiniRadar(ctx, vw, vh);
   }
 
+  _getWorldAtmosphereState() {
+    const out = this._worldAtmoScratch || (this._worldAtmoScratch = { phase: 1, pulseSpeed: 1.0, phaseAccent: '#00ffff', bossNearFactor: 0, arenaDim: 1.0 });
+    const phaseCfg = (typeof this.getActivePhaseConfig === 'function') ? this.getActivePhaseConfig() : null;
+    const phase = Math.max(1, Math.min(4, Number(phaseCfg && phaseCfg.phase) || 1));
+    out.phase = phase;
+    out.pulseSpeed = 1.0 + (phase - 1) * 0.45;
+    out.phaseAccent = phase >= 4 ? '#ff22ee' : (phase === 3 ? '#ff66aa' : (phase === 2 ? '#44ddff' : '#00ffff'));
+
+    let bossNearFactor = (this.activeBossArena || this._isArchitectFightActive()) ? 1.0 : 0;
+    if (bossNearFactor < 1.0 && Array.isArray(this.enemies) && this.enemies.length > 0) {
+      const refX = (this.camera && Number.isFinite(this.camera.x)) ? this.camera.x : (this.player ? this.player.x : 48000);
+      const refY = (this.camera && Number.isFinite(this.camera.y)) ? this.camera.y : (this.player ? this.player.y : 48000);
+      for (let i = 0; i < this.enemies.length; i++) {
+        const e = this.enemies[i];
+        if (!e || !e.isBoss || e.markedForDeletion || e.hp <= 0) continue;
+        const dist = Math.hypot(e.x - refX, e.y - refY);
+        if (dist < 1900) {
+          const prox = dist <= 700 ? 1.0 : Math.max(0, 1.0 - (dist - 700) / 1200);
+          if (prox > bossNearFactor) bossNearFactor = prox;
+        }
+      }
+    }
+    out.bossNearFactor = bossNearFactor;
+    out.arenaDim = 1.0 - 0.35 * bossNearFactor;
+    return out;
+  }
+
+  _drawNeonBridge(ctx, b, t) {
+    if (!ctx || !b) return;
+    const dx = b.x2 - b.x1;
+    const dy = b.y2 - b.y1;
+    const len = Math.hypot(dx, dy) || 1;
+    const ux = dx / len;
+    const uy = dy / len;
+    const nx = -uy * (b.width * 0.45);
+    const ny = ux * (b.width * 0.45);
+    const col = b.color || '#00eeff';
+
+    ctx.save();
+    // Deck floor wash
+    ctx.strokeStyle = col;
+    ctx.globalAlpha = 0.14;
+    ctx.lineWidth = b.width;
+    ctx.beginPath();
+    ctx.moveTo(b.x1, b.y1);
+    ctx.lineTo(b.x2, b.y2);
+    ctx.stroke();
+
+    // Flowing light-rail pulses across bridge span (0 shadowBlur, zero GC)
+    const flowPhase = ((t || 0) * 110) % 48;
+    ctx.strokeStyle = col;
+    ctx.globalAlpha = 0.28 + 0.10 * Math.sin((t || 0) * 3.0);
+    ctx.lineWidth = 2.0;
+    if (ctx.setLineDash) ctx.setLineDash([14, 34]);
+    if ('lineDashOffset' in ctx) ctx.lineDashOffset = -flowPhase;
+    ctx.beginPath();
+    ctx.moveTo(b.x1 + nx * 0.48, b.y1 + ny * 0.48);
+    ctx.lineTo(b.x2 + nx * 0.48, b.y2 + ny * 0.48);
+    ctx.moveTo(b.x1 - nx * 0.48, b.y1 - ny * 0.48);
+    ctx.lineTo(b.x2 - nx * 0.48, b.y2 - ny * 0.48);
+    ctx.stroke();
+    if (ctx.setLineDash) ctx.setLineDash([]);
+    if ('lineDashOffset' in ctx) ctx.lineDashOffset = 0;
+
+    // Crisp side guard rails
+    ctx.globalAlpha = 0.7;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(b.x1 + nx, b.y1 + ny);
+    ctx.lineTo(b.x2 + nx, b.y2 + ny);
+    ctx.moveTo(b.x1 - nx, b.y1 - ny);
+    ctx.lineTo(b.x2 - nx, b.y2 - ny);
+    ctx.stroke();
+
+    // 4 Corner 2.5D Bridge Abutment Stanchions
+    const corners = [
+      [b.x1 + nx, b.y1 + ny], [b.x1 - nx, b.y1 - ny],
+      [b.x2 + nx, b.y2 + ny], [b.x2 - nx, b.y2 - ny]
+    ];
+    for (let i = 0; i < corners.length; i++) {
+      const cx = corners[i][0];
+      const cy = corners[i][1];
+      ctx.fillStyle = '#050a16';
+      ctx.globalAlpha = 0.88;
+      ctx.fillRect(cx - 5, cy - 5, 14, 14);
+      ctx.strokeStyle = col;
+      ctx.globalAlpha = 0.85;
+      ctx.lineWidth = 1.8;
+      ctx.strokeRect(cx - 7, cy - 7, 14, 14);
+    }
+    ctx.restore();
+  }
+
   _drawBoostStrip(ctx, bs, t) {
     const dx = bs.x2 - bs.x1;
     const dy = bs.y2 - bs.y1;
     const len = Math.hypot(dx, dy) || 1;
     const ang = Math.atan2(dy, dx);
     const halfW = (bs.width || 110) * 0.5;
+    const col = bs.color || '#00eeff';
+    const elem = bs.element || 'storm';
     ctx.save();
     ctx.translate(bs.x1, bs.y1);
     ctx.rotate(ang);
 
-    ctx.fillStyle = bs.color || '#00eeff';
+    ctx.fillStyle = col;
     ctx.globalAlpha = 0.11;
     ctx.fillRect(0, -halfW, len, halfW * 2);
 
-    ctx.strokeStyle = bs.color || '#00eeff';
+    ctx.strokeStyle = col;
     ctx.globalAlpha = 0.65;
     ctx.lineWidth = 2.5;
     ctx.beginPath();
@@ -10163,7 +10230,400 @@ class Game {
       ctx.lineTo(x - 12, halfW * 0.55);
     }
     ctx.stroke();
+
+    // Biome-specific procedural ambient wake streaks along boost edges (0 shadowBlur, zero GC)
+    const wakeStep = 140;
+    const wakeOff = ((t || 0) * 210) % wakeStep;
+    ctx.strokeStyle = elem === 'descent' ? '#ff99ff' : '#ffffff';
+    ctx.globalAlpha = 0.34;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    for (let x = wakeOff, idx = 0; x < len - 32; x += wakeStep, idx++) {
+      const side = (idx & 1) === 0 ? 1 : -1;
+      const wy = side * (halfW * 0.82);
+      ctx.moveTo(x, wy);
+      ctx.lineTo(x + 22, wy - side * 4);
+    }
+    ctx.stroke();
     ctx.restore();
+  }
+
+  _draw25DWall(ctx, w) {
+    if (!ctx || !w) return;
+    const isDiv = Boolean(w.isSectorDivider);
+    const col = isDiv ? '#33ddff' : (w.color || '#00ffff');
+    const thick = w.thickness || 12;
+    const bevX = 8;
+    const bevY = 11;
+
+    ctx.save();
+    ctx.lineCap = 'round';
+
+    // 1. Soft Floor-Bounce Spur (0 shadowBlur)
+    ctx.strokeStyle = col;
+    ctx.globalAlpha = 0.10;
+    ctx.lineWidth = thick * (isDiv ? 2.6 : 2.5);
+    ctx.beginPath();
+    ctx.moveTo(w.x1 + 4, w.y1 + 6);
+    ctx.lineTo(w.x2 + 4, w.y2 + 6);
+    ctx.stroke();
+
+    // 2. 2.5D Extruded Dark Plinth / Sockel
+    ctx.strokeStyle = '#060b18';
+    ctx.globalAlpha = 0.92;
+    ctx.lineWidth = thick * (isDiv ? 1.52 : 1.45);
+    ctx.beginPath();
+    ctx.moveTo(w.x1 + bevX, w.y1 + bevY);
+    ctx.lineTo(w.x2 + bevX, w.y2 + bevY);
+    ctx.stroke();
+
+    // 3. Lower Plinth Bevel Rim
+    ctx.strokeStyle = col;
+    ctx.globalAlpha = 0.28;
+    ctx.lineWidth = 2.0;
+    ctx.beginPath();
+    ctx.moveTo(w.x1 + bevX, w.y1 + bevY);
+    ctx.lineTo(w.x2 + bevX, w.y2 + bevY);
+    ctx.stroke();
+
+    // 4. Upper Luminous Wall Halo & Solid Cap
+    ctx.strokeStyle = col;
+    ctx.globalAlpha = 0.22;
+    ctx.lineWidth = thick * (isDiv ? 2.1 : 1.9);
+    ctx.beginPath();
+    ctx.moveTo(w.x1, w.y1);
+    ctx.lineTo(w.x2, w.y2);
+    ctx.stroke();
+
+    ctx.globalAlpha = 1;
+    ctx.lineWidth = thick * (isDiv ? 1.55 : 1.4);
+    ctx.beginPath();
+    ctx.moveTo(w.x1, w.y1);
+    ctx.lineTo(w.x2, w.y2);
+    ctx.stroke();
+
+    // 5. Crisp Top Core Strip
+    ctx.strokeStyle = isDiv ? '#aaffff' : '#ffffff';
+    ctx.lineWidth = isDiv ? 3.0 : 2.5;
+    if (isDiv && ctx.setLineDash) ctx.setLineDash([18, 10]);
+    ctx.beginPath();
+    ctx.moveTo(w.x1, w.y1);
+    ctx.lineTo(w.x2, w.y2);
+    ctx.stroke();
+    if (isDiv && ctx.setLineDash) ctx.setLineDash([]);
+    ctx.restore();
+  }
+
+  _drawSignalConduits(ctx, viewMinX, viewMaxX, viewMinY, viewMaxY, t) {
+    if (!this.world || !this.world.signalConduits) return;
+    const list = this.world.signalConduits;
+    const atmo = this._getWorldAtmosphereState();
+    const dim = atmo.arenaDim;
+    const phaseShift = ((t || 0) * 90 * atmo.pulseSpeed) % 44;
+
+    ctx.save();
+    for (let i = 0; i < list.length; i++) {
+      const c = list[i];
+      if (!c || c.maxX < viewMinX || c.minX > viewMaxX || c.maxY < viewMinY || c.minY > viewMaxY) continue;
+      const dx = c.x2 - c.x1;
+      const dy = c.y2 - c.y1;
+      const len = Math.hypot(dx, dy) || 1;
+      const nx = (-dy / len) * ((c.width || 24) * 0.36);
+      const ny = (dx / len) * ((c.width || 24) * 0.36);
+
+      // Dark recessed floor trench
+      ctx.strokeStyle = '#040a16';
+      ctx.globalAlpha = 0.62 * dim;
+      ctx.lineWidth = c.width || 24;
+      ctx.lineCap = 'butt';
+      ctx.beginPath();
+      ctx.moveTo(c.x1, c.y1);
+      ctx.lineTo(c.x2, c.y2);
+      ctx.stroke();
+
+      // Twin parallel neon guide rails
+      ctx.strokeStyle = c.color || '#00eeff';
+      ctx.globalAlpha = (c.kind === 'spine' ? 0.22 : 0.16) * dim;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(c.x1 + nx, c.y1 + ny);
+      ctx.lineTo(c.x2 + nx, c.y2 + ny);
+      ctx.moveTo(c.x1 - nx, c.y1 - ny);
+      ctx.lineTo(c.x2 - nx, c.y2 - ny);
+      ctx.stroke();
+
+      // Pulsing center signal dash (modulated subtly by World Phase I-IV)
+      ctx.strokeStyle = atmo.phase >= 3 ? atmo.phaseAccent : (c.color || '#00eeff');
+      ctx.globalAlpha = (0.16 + 0.06 * Math.sin((t || 0) * 2.4 * atmo.pulseSpeed + i)) * dim;
+      ctx.lineWidth = 2.0;
+      if (ctx.setLineDash) ctx.setLineDash([16, 28]);
+      if ('lineDashOffset' in ctx) ctx.lineDashOffset = -phaseShift;
+      ctx.beginPath();
+      ctx.moveTo(c.x1, c.y1);
+      ctx.lineTo(c.x2, c.y2);
+      ctx.stroke();
+      if (ctx.setLineDash) ctx.setLineDash([]);
+      if ('lineDashOffset' in ctx) ctx.lineDashOffset = 0;
+    }
+    ctx.restore();
+  }
+
+  _drawThresholdGates(ctx, viewMinX, viewMaxX, viewMinY, viewMaxY, t) {
+    if (!this.world || !this.world.thresholdGates) return;
+    const gates = this.world.thresholdGates;
+    const atmo = this._getWorldAtmosphereState();
+    const pulse = 0.72 + 0.22 * Math.sin((t || 0) * 2.8 * atmo.pulseSpeed);
+
+    for (let i = 0; i < gates.length; i++) {
+      const g = gates[i];
+      if (!g || g.maxX < viewMinX || g.minX > viewMaxX || g.maxY < viewMinY || g.minY > viewMaxY) continue;
+      const ux = Math.cos(g.angle || 0);
+      const uy = Math.sin(g.angle || 0);
+      const col = g.ringColor || g.color || '#00ffff';
+
+      ctx.save();
+      // Floor hazard threshold line across gateway
+      ctx.strokeStyle = col;
+      ctx.globalAlpha = 0.28 * pulse;
+      ctx.lineWidth = 3.2;
+      if (ctx.setLineDash) ctx.setLineDash([18, 12]);
+      ctx.beginPath();
+      ctx.moveTo(g.x1, g.y1);
+      ctx.lineTo(g.x2, g.y2);
+      ctx.stroke();
+      if (ctx.setLineDash) ctx.setLineDash([]);
+
+      // Directional threshold chevrons pointing outward into deeper ring
+      ctx.globalAlpha = 0.26;
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      for (let c = -1; c <= 1; c++) {
+        const bx = g.cx + (-uy) * (c * 110);
+        const by = g.cy + ux * (c * 110);
+        ctx.moveTo(bx - ux * 16 - (-uy) * 18, by - uy * 16 - ux * 18);
+        ctx.lineTo(bx + ux * 18, by + uy * 18);
+        ctx.lineTo(bx - ux * 16 + (-uy) * 18, by - uy * 16 + ux * 18);
+      }
+      ctx.stroke();
+
+      // Twin 2.5D Hexagonal Gate Pylons
+      const pylons = [[g.x1, g.y1], [g.x2, g.y2]];
+      for (let pi = 0; pi < pylons.length; pi++) {
+        const px = pylons[pi][0];
+        const py = pylons[pi][1];
+        // 2.5D Bevel plinth
+        ctx.fillStyle = '#050a16';
+        ctx.strokeStyle = col;
+        ctx.globalAlpha = 0.85;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        for (let k = 0; k < 6; k++) {
+          const a = (k * Math.PI) / 3;
+          const vx = px + 8 + Math.cos(a) * 28;
+          const vy = py + 11 + Math.sin(a) * 28;
+          if (k === 0) ctx.moveTo(vx, vy);
+          else ctx.lineTo(vx, vy);
+        }
+        ctx.closePath();
+        ctx.fill();
+
+        // Top pylon cap
+        ctx.fillStyle = '#091426';
+        ctx.strokeStyle = col;
+        ctx.globalAlpha = 0.94;
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        for (let k = 0; k < 6; k++) {
+          const a = (k * Math.PI) / 3;
+          const vx = px + Math.cos(a) * 26;
+          const vy = py + Math.sin(a) * 26;
+          if (k === 0) ctx.moveTo(vx, vy);
+          else ctx.lineTo(vx, vy);
+        }
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = '#ffffff';
+        ctx.globalAlpha = 0.72 * pulse;
+        ctx.beginPath();
+        ctx.arc(px, py, 6, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      if (!this.activeBossArena && g.label) {
+        this._drawWorldLabel(ctx, g.label, g.cx + ux * 36, g.cy + uy * 36, col);
+      }
+      ctx.restore();
+    }
+  }
+
+  _drawTacticalPockets(ctx, viewMinX, viewMaxX, viewMinY, viewMaxY, t) {
+    if (!this.world || !this.world.tacticalPockets) return;
+    const pockets = this.world.tacticalPockets;
+    const dim = this._getWorldAtmosphereState().arenaDim;
+
+    for (let i = 0; i < pockets.length; i++) {
+      const pk = pockets[i];
+      const rad = pk.radius || 310;
+      if (pk.x + rad + 40 < viewMinX || pk.x - rad - 40 > viewMaxX || pk.y + rad + 40 < viewMinY || pk.y - rad - 40 > viewMaxY) continue;
+      const col = pk.color || '#00ffff';
+
+      ctx.save();
+      ctx.translate(pk.x, pk.y);
+      ctx.rotate(pk.angle || 0);
+
+      // Subtle arena pocket perimeter ring (Tier-3/4 luminance)
+      ctx.strokeStyle = col;
+      ctx.globalAlpha = 0.14 * dim;
+      ctx.lineWidth = 2.0;
+      if (ctx.setLineDash) ctx.setLineDash([22, 16]);
+      ctx.beginPath();
+      ctx.arc(0, 0, rad, 0, Math.PI * 2);
+      ctx.stroke();
+      if (ctx.setLineDash) ctx.setLineDash([]);
+
+      // Biome-specific pocket tactical corner brackets & sightline ticks
+      ctx.globalAlpha = 0.18 * dim;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      const sides = pk.element === 'frost' || pk.element === 'toxin' ? 6 : (pk.element === 'storm' || pk.element === 'earth' ? 4 : 8);
+      for (let k = 0; k < sides; k++) {
+        const a0 = (k * Math.PI * 2) / sides;
+        const rIn = rad * 0.68;
+        const rOut = rad * 0.82;
+        ctx.moveTo(Math.cos(a0) * rIn, Math.sin(a0) * rIn);
+        ctx.lineTo(Math.cos(a0) * rOut, Math.sin(a0) * rOut);
+      }
+      // Central flanking lane chevron tick
+      ctx.moveTo(-26, -18);
+      ctx.lineTo(20, 0);
+      ctx.lineTo(-26, 18);
+      ctx.stroke();
+
+      ctx.restore();
+    }
+  }
+
+  _drawStoryVignettes(ctx, viewMinX, viewMaxX, viewMinY, viewMaxY, t) {
+    if (!this.world || !this.world.storyVignettes) return;
+    const list = this.world.storyVignettes;
+    const dim = this._getWorldAtmosphereState().arenaDim;
+
+    for (let i = 0; i < list.length; i++) {
+      const v = list[i];
+      if (!v || v.x + 140 < viewMinX || v.x - 140 > viewMaxX || v.y + 140 < viewMinY || v.y - 140 > viewMaxY) continue;
+      const col = v.color || '#00eeff';
+      const sc = v.scale || 1.0;
+
+      ctx.save();
+      ctx.translate(v.x, v.y);
+      ctx.rotate(v.rot || 0);
+      ctx.scale(sc, sc);
+
+      if (v.kind === 'wrecked_sentinel') {
+        // Shattered Sentinel chassis + severed energy cables + faint residual core flicker
+        ctx.fillStyle = '#070b14';
+        ctx.strokeStyle = '#334455';
+        ctx.globalAlpha = 0.78 * dim;
+        ctx.lineWidth = 2.0;
+        ctx.beginPath();
+        ctx.moveTo(-28, -14);
+        ctx.lineTo(12, -24);
+        ctx.lineTo(30, 4);
+        ctx.lineTo(6, 24);
+        ctx.lineTo(-22, 16);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.strokeStyle = col;
+        ctx.globalAlpha = (0.34 + 0.14 * Math.sin((t || 0) * 5.2 + v.x)) * dim;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(-24, 6);
+        ctx.lineTo(-46, 22);
+        ctx.lineTo(-62, 14);
+        ctx.moveTo(18, -14);
+        ctx.lineTo(44, -28);
+        ctx.lineTo(58, -18);
+        ctx.stroke();
+
+        ctx.fillStyle = col;
+        ctx.globalAlpha = 0.28 * dim;
+        ctx.beginPath();
+        ctx.arc(2, 0, 5, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (v.kind === 'scorched_crater') {
+        // Charred radial crater rim + melted blast fractures
+        ctx.fillStyle = '#0a0404';
+        ctx.strokeStyle = col;
+        ctx.globalAlpha = 0.30 * dim;
+        ctx.lineWidth = 2.0;
+        ctx.beginPath();
+        ctx.arc(0, 0, 42, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.globalAlpha = 0.24 * dim;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        for (let k = 0; k < 7; k++) {
+          const a = (k * Math.PI * 2) / 7;
+          ctx.moveTo(Math.cos(a) * 18, Math.sin(a) * 18);
+          ctx.lineTo(Math.cos(a + 0.14) * 58, Math.sin(a + 0.14) * 58);
+        }
+        ctx.stroke();
+      } else if (v.kind === 'ritual_scar') {
+        // Cracked occult sigil & severed ritual arc
+        ctx.strokeStyle = col;
+        ctx.globalAlpha = 0.28 * dim;
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.arc(0, 0, 46, 0.25, Math.PI * 1.78);
+        ctx.moveTo(0, -40);
+        ctx.lineTo(34, 22);
+        ctx.lineTo(-34, 22);
+        ctx.closePath();
+        ctx.stroke();
+
+        ctx.strokeStyle = '#ffffff';
+        ctx.globalAlpha = 0.16 * dim;
+        ctx.beginPath();
+        ctx.moveTo(-48, -16);
+        ctx.lineTo(52, 20);
+        ctx.stroke();
+      } else if (v.kind === 'fallen_pylon') {
+        // Toppled 2.5D pylon segment with offset shadow plinth
+        ctx.fillStyle = '#060a14';
+        ctx.globalAlpha = 0.80 * dim;
+        ctx.fillRect(-34, -8, 72, 22);
+        ctx.strokeStyle = col;
+        ctx.globalAlpha = 0.42 * dim;
+        ctx.lineWidth = 2.0;
+        ctx.strokeRect(-38, -14, 70, 20);
+        ctx.beginPath();
+        ctx.moveTo(-26, -4);
+        ctx.lineTo(22, -4);
+        ctx.stroke();
+      } else {
+        // severed_conduit: broken bus node & dual severed cables
+        ctx.strokeStyle = col;
+        ctx.globalAlpha = 0.34 * dim;
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.moveTo(-54, -10);
+        ctx.lineTo(-14, -10);
+        ctx.lineTo(-6, -2);
+        ctx.moveTo(14, 10);
+        ctx.lineTo(54, 10);
+        ctx.stroke();
+
+        ctx.strokeRect(-14, -14, 28, 28);
+      }
+
+      ctx.restore();
+    }
   }
 
   _drawDecorProp(ctx, p, t) {
@@ -11315,10 +11775,457 @@ class Game {
     ctx.restore();
   }
 
+  _getBiomeFloorTile(secId, theme, targetCtx) {
+    if (typeof document === 'undefined' || typeof document.createElement !== 'function') return null;
+    const key = secId || 'void';
+    if (!this._biomeTileCache) this._biomeTileCache = new Map();
+    let entry = this._biomeTileCache.get(key);
+    if (!entry) {
+      const tileSize = 540;
+      const cell = 180;
+      const off = document.createElement('canvas');
+      if (!off || typeof off.getContext !== 'function') return null;
+      off.width = tileSize;
+      off.height = tileSize;
+      const octx = off.getContext('2d');
+      if (!octx || typeof octx.beginPath !== 'function' || typeof octx.fillRect !== 'function' || typeof octx.strokeRect !== 'function') {
+        return null;
+      }
+
+      const primary = (theme && theme.primary) || '#00ffff';
+      const accent = (theme && theme.accent) || primary;
+      const wash = (theme && theme.washColor) || '#001824';
+      const kind = (theme && theme.patternKind) || 'sanctum';
+
+      octx.shadowBlur = 0;
+
+      // Subtle dark base sub-plates (Tier-4 <= 12-14% luminance)
+      octx.save();
+      octx.fillStyle = wash;
+      for (let ix = 0; ix < 3; ix++) {
+        for (let iy = 0; iy < 3; iy++) {
+          const x = ix * cell;
+          const y = iy * cell;
+          const plateHash = (ix * 3 + iy * 7) % 5;
+          if (plateHash === 0 || plateHash === 3) {
+            octx.globalAlpha = kind === 'sanctum' ? 0.16 : 0.24;
+            octx.fillRect(x + 8, y + 8, cell - 16, cell - 16);
+          } else if (plateHash === 2) {
+            octx.globalAlpha = 0.12;
+            octx.fillRect(x + 18, y + 18, cell - 36, cell - 36);
+          }
+        }
+      }
+      octx.restore();
+
+      // 90px hairline sub-grid
+      octx.save();
+      octx.strokeStyle = primary;
+      octx.globalAlpha = 0.035;
+      octx.lineWidth = 1;
+      octx.beginPath();
+      for (let g = 90; g < tileSize; g += 180) {
+        octx.moveTo(g, 0);
+        octx.lineTo(g, tileSize);
+        octx.moveTo(0, g);
+        octx.lineTo(tileSize, g);
+      }
+      octx.stroke();
+
+      // Primary 180px seamless grid
+      octx.globalAlpha = kind === 'sanctum' ? 0.105 : 0.09;
+      octx.beginPath();
+      for (let g = 0; g < tileSize; g += cell) {
+        octx.moveTo(g + 0.5, 0);
+        octx.lineTo(g + 0.5, tileSize);
+        octx.moveTo(0, g + 0.5);
+        octx.lineTo(tileSize, g + 0.5);
+      }
+      octx.stroke();
+      octx.restore();
+
+      // Biome-specific high-density vector tile details (strictly 0 shadowBlur)
+      octx.save();
+      octx.lineWidth = 1.25;
+      for (let ix = 0; ix < 3; ix++) {
+        for (let iy = 0; iy < 3; iy++) {
+          const x = ix * cell;
+          const y = iy * cell;
+          const cx = x + cell * 0.5;
+          const cy = y + cell * 0.5;
+          const h = (ix * 7 + iy * 13) % 9;
+
+          if (kind === 'sanctum') {
+            // Precision hexagon plates, calibrated rings & gold/cyan bus traces
+            octx.strokeStyle = primary;
+            octx.globalAlpha = 0.14;
+            octx.beginPath();
+            octx.moveTo(x - 6, y); octx.lineTo(x + 6, y);
+            octx.moveTo(x, y - 6); octx.lineTo(x, y + 6);
+            octx.stroke();
+
+            if (h % 2 === 0) {
+              octx.globalAlpha = 0.11;
+              octx.beginPath();
+              for (let k = 0; k < 6; k++) {
+                const a = (k * Math.PI) / 3;
+                const px = cx + Math.cos(a) * 52;
+                const py = cy + Math.sin(a) * 52;
+                if (k === 0) octx.moveTo(px, py);
+                else octx.lineTo(px, py);
+              }
+              octx.closePath();
+              octx.stroke();
+            }
+            if (h === 1 || h === 5 || h === 7) {
+              octx.strokeStyle = '#ffd700';
+              octx.globalAlpha = 0.075;
+              octx.beginPath();
+              octx.arc(cx, cy, 34, 0, Math.PI * 2);
+              octx.moveTo(x + 12, cy);
+              octx.lineTo(cx - 34, cy);
+              octx.moveTo(cx + 34, cy);
+              octx.lineTo(x + cell - 12, cy);
+              octx.stroke();
+            }
+          } else if (kind === 'fissures') {
+            // Fractured basalt hexagons, welded heat cracks & warning corner hatchings
+            octx.strokeStyle = primary;
+            octx.globalAlpha = 0.12;
+            octx.beginPath();
+            for (let k = 0; k < 6; k++) {
+              const a = (k * Math.PI) / 3 + 0.12;
+              const px = cx + Math.cos(a) * 58;
+              const py = cy + Math.sin(a) * 58;
+              if (k === 0) octx.moveTo(px, py);
+              else octx.lineTo(px, py);
+            }
+            octx.closePath();
+            octx.stroke();
+
+            octx.strokeStyle = accent;
+            octx.globalAlpha = 0.14;
+            octx.beginPath();
+            if (h <= 3) {
+              octx.moveTo(x + 14, y + 22);
+              octx.lineTo(cx - 12, cy + 8);
+              octx.lineTo(cx + 14, cy - 10);
+              octx.lineTo(x + cell - 16, y + cell - 18);
+            } else {
+              octx.moveTo(x + 26, y + cell - 24);
+              octx.lineTo(cx, cy + 4);
+              octx.lineTo(x + cell - 24, y + 28);
+            }
+            octx.stroke();
+
+            if ((ix === 0 && iy === 0) || (ix === 2 && iy === 1)) {
+              octx.strokeStyle = primary;
+              octx.globalAlpha = 0.10;
+              octx.beginPath();
+              for (let s = 0; s < 4; s++) {
+                octx.moveTo(x + 10 + s * 10, y + 10);
+                octx.lineTo(x + 10, y + 10 + s * 10);
+              }
+              octx.stroke();
+            }
+          } else if (kind === 'prism') {
+            // Voronoi / 60-degree crystal facets & razor-sharp ice fractures
+            octx.strokeStyle = primary;
+            octx.globalAlpha = 0.11;
+            octx.beginPath();
+            octx.moveTo(x, y);
+            octx.lineTo(x + cell, y + cell);
+            if ((ix + iy) % 2 === 0) {
+              octx.moveTo(x + cell, y);
+              octx.lineTo(x, y + cell);
+            }
+            octx.stroke();
+
+            octx.strokeStyle = accent;
+            octx.globalAlpha = 0.13;
+            octx.beginPath();
+            octx.moveTo(cx, cy - 44);
+            octx.lineTo(cx + 34, cy);
+            octx.lineTo(cx, cy + 44);
+            octx.lineTo(cx - 34, cy);
+            octx.closePath();
+            if (h % 3 === 0) {
+              octx.moveTo(cx - 16, cy - 22);
+              octx.lineTo(cx + 16, cy + 22);
+            }
+            octx.stroke();
+          } else if (kind === 'circuit') {
+            // High-performance PCB trace layout: 45-degree bends, bus lanes, solder pads
+            octx.strokeStyle = primary;
+            octx.globalAlpha = 0.13;
+            octx.beginPath();
+            octx.moveTo(x, cy - 22);
+            octx.lineTo(cx - 28, cy - 22);
+            octx.lineTo(cx - 8, cy);
+            octx.lineTo(cx + 28, cy);
+            octx.lineTo(x + cell, cy);
+            octx.moveTo(cx, y);
+            octx.lineTo(cx, cy - 26);
+            octx.lineTo(cx + 22, cy - 48);
+            octx.lineTo(cx + 22, y);
+            if (h <= 4) {
+              octx.moveTo(x + 20, y + cell - 20);
+              octx.lineTo(cx - 14, y + cell - 20);
+              octx.lineTo(cx, y + cell);
+            }
+            octx.stroke();
+
+            octx.strokeStyle = accent;
+            octx.globalAlpha = 0.15;
+            octx.beginPath();
+            octx.arc(cx - 8, cy, 5, 0, Math.PI * 2);
+            octx.moveTo(cx + 33, cy);
+            octx.arc(cx + 28, cy, 5, 0, Math.PI * 2);
+            octx.stroke();
+          } else if (kind === 'hex') {
+            // Corroded bio-honeycomb lattice & broken grate ribs
+            octx.strokeStyle = primary;
+            octx.globalAlpha = 0.12;
+            octx.beginPath();
+            const hr = 48;
+            for (let k = 0; k < 6; k++) {
+              const a = (k * Math.PI) / 3;
+              const px = cx + Math.cos(a) * hr;
+              const py = cy + Math.sin(a) * hr;
+              if (k === 0) octx.moveTo(px, py);
+              else octx.lineTo(px, py);
+            }
+            octx.closePath();
+            octx.stroke();
+
+            octx.strokeStyle = accent;
+            octx.globalAlpha = 0.11;
+            octx.beginPath();
+            if (h % 2 === 0) {
+              for (let g = -22; g <= 22; g += 11) {
+                octx.moveTo(cx - 24, cy + g);
+                octx.lineTo(cx + 24, cy + g);
+              }
+            } else {
+              octx.arc(cx - 14, cy + 8, 9, 0, Math.PI * 2);
+              octx.moveTo(cx + 20, cy - 12);
+              octx.arc(cx + 14, cy - 12, 6, 0, Math.PI * 2);
+            }
+            octx.stroke();
+          } else if (kind === 'ritual') {
+            // Occult concentric circles, blade runes & nested ritual triangles
+            octx.strokeStyle = primary;
+            octx.globalAlpha = 0.12;
+            octx.beginPath();
+            octx.arc(cx, cy, 54, 0, Math.PI * 2);
+            octx.moveTo(cx + 30, cy);
+            octx.arc(cx, cy, 30, 0, Math.PI * 2);
+            octx.stroke();
+
+            octx.strokeStyle = accent;
+            octx.globalAlpha = 0.13;
+            octx.beginPath();
+            octx.moveTo(cx, cy - 42);
+            octx.lineTo(cx + 36, cy + 21);
+            octx.lineTo(cx - 36, cy + 21);
+            octx.closePath();
+            if (h % 2 === 0) {
+              octx.moveTo(cx, cy + 42);
+              octx.lineTo(cx + 36, cy - 21);
+              octx.lineTo(cx - 36, cy - 21);
+              octx.closePath();
+            }
+            octx.stroke();
+          } else if (kind === 'astral') {
+            // Geometric mandala rosettes, golden astrolabe arcs & star axes
+            octx.strokeStyle = primary;
+            octx.globalAlpha = 0.12;
+            octx.beginPath();
+            octx.arc(cx, cy, 46, 0, Math.PI * 2);
+            octx.moveTo(cx + 22, cy);
+            octx.arc(cx, cy, 22, 0, Math.PI * 2);
+            octx.moveTo(cx - 56, cy); octx.lineTo(cx + 56, cy);
+            octx.moveTo(cx, cy - 56); octx.lineTo(cx, cy + 56);
+            octx.stroke();
+
+            octx.strokeStyle = accent;
+            octx.globalAlpha = 0.11;
+            octx.beginPath();
+            for (let k = 0; k < 8; k++) {
+              const a = (k * Math.PI) / 4;
+              const r0 = k % 2 === 0 ? 14 : 8;
+              const r1 = k % 2 === 0 ? 34 : 20;
+              octx.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0);
+              octx.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
+            }
+            octx.stroke();
+          } else {
+            // Tectonic armor plates with corner bolts & expansion seams
+            octx.strokeStyle = primary;
+            octx.globalAlpha = 0.13;
+            octx.beginPath();
+            octx.moveTo(x + 18, y + 20);
+            octx.lineTo(x + cell - 24, y + 20);
+            octx.lineTo(x + cell - 16, y + cell - 20);
+            octx.lineTo(x + 26, y + cell - 20);
+            octx.closePath();
+            octx.moveTo(x + 12, cy);
+            octx.lineTo(x + 24, cy);
+            octx.moveTo(x + cell - 24, cy);
+            octx.lineTo(x + cell - 12, cy);
+            octx.stroke();
+
+            octx.fillStyle = accent;
+            octx.globalAlpha = 0.16;
+            const bolts = [[x + 26, y + 28], [x + cell - 30, y + 28], [x + cell - 24, y + cell - 28], [x + 32, y + cell - 28]];
+            for (let bi = 0; bi < bolts.length; bi++) {
+              octx.beginPath();
+              octx.arc(bolts[bi][0], bolts[bi][1], 2.2, 0, Math.PI * 2);
+              octx.fill();
+            }
+          }
+        }
+      }
+      octx.restore();
+
+      entry = { canvas: off, size: tileSize, patternCtx: null, pattern: null };
+      this._biomeTileCache.set(key, entry);
+    }
+
+    if (targetCtx && typeof targetCtx.createPattern === 'function' && entry.patternCtx !== targetCtx) {
+      try {
+        entry.pattern = targetCtx.createPattern(entry.canvas, 'repeat');
+        entry.patternCtx = targetCtx;
+      } catch (_) {
+        entry.pattern = null;
+      }
+    }
+    return entry;
+  }
+
+  _drawSubSurfaceParallax(ctx, cam, viewMinX, viewMaxX, viewMinY, viewMaxY, secId, theme, dimMult = 1.0) {
+    const factor = 0.84;
+    const cell = 1080;
+    const shiftX = cam.x * (1 - factor);
+    const shiftY = cam.y * (1 - factor);
+    const lx0 = Math.floor((viewMinX - shiftX - 360) / cell);
+    const lx1 = Math.ceil((viewMaxX - shiftX + 360) / cell);
+    const ly0 = Math.floor((viewMinY - shiftY - 360) / cell);
+    const ly1 = Math.ceil((viewMaxY - shiftY + 360) / cell);
+    const col = (theme && theme.primary) || '#00ffff';
+    const acc = (theme && theme.accent) || col;
+    const t = this.runTime || 0;
+
+    ctx.save();
+    ctx.lineWidth = 2.2;
+    for (let gx = lx0; gx <= lx1; gx++) {
+      for (let gy = ly0; gy <= ly1; gy++) {
+        const h1 = Math.sin(gx * 157.3 + gy * 283.9 + 11.7) * 43758.5453;
+        const fx = h1 - Math.floor(h1);
+        if (fx < 0.42) continue;
+        const h2 = Math.sin(gx * 211.1 + gy * 131.7 + 29.3) * 29173.4123;
+        const fy = h2 - Math.floor(h2);
+
+        const cx = shiftX + (gx + 0.22 + fx * 0.56) * cell;
+        const cy = shiftY + (gy + 0.22 + fy * 0.56) * cell;
+        if (cx + 380 < viewMinX || cx - 380 > viewMaxX || cy + 380 < viewMinY || cy - 380 > viewMaxY) continue;
+
+        const rad = 180 + Math.floor(fy * 120);
+        const rot = fx * Math.PI * 2 + (secId === 'holy' || secId === 'void' ? t * 0.04 : 0);
+
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(rot);
+        ctx.strokeStyle = col;
+        ctx.fillStyle = acc;
+        ctx.globalAlpha = 0.075 * dimMult;
+
+        if (secId === 'void') {
+          ctx.beginPath();
+          ctx.arc(0, 0, rad, 0, Math.PI * 2);
+          ctx.moveTo(rad * 0.62, 0);
+          ctx.arc(0, 0, rad * 0.62, 0, Math.PI * 2);
+          for (let k = 0; k < 8; k++) {
+            const a = (k * Math.PI) / 4;
+            ctx.moveTo(Math.cos(a) * rad * 0.68, Math.sin(a) * rad * 0.68);
+            ctx.lineTo(Math.cos(a) * rad * 0.94, Math.sin(a) * rad * 0.94);
+          }
+          ctx.stroke();
+        } else if (secId === 'fire') {
+          ctx.beginPath();
+          ctx.arc(0, 0, rad * 0.72, 0, Math.PI * 2);
+          for (let k = 0; k < 6; k++) {
+            const a = (k * Math.PI) / 3;
+            ctx.moveTo(Math.cos(a) * rad * 0.48, Math.sin(a) * rad * 0.48);
+            ctx.lineTo(Math.cos(a + 0.25) * rad, Math.sin(a + 0.25) * rad);
+          }
+          ctx.stroke();
+        } else if (secId === 'frost') {
+          ctx.beginPath();
+          for (let k = 0; k < 6; k++) {
+            const a = (k * Math.PI) / 3;
+            const r = k % 2 === 0 ? rad : rad * 0.55;
+            if (k === 0) ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+            else ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+          }
+          ctx.closePath();
+          ctx.stroke();
+        } else if (secId === 'storm') {
+          ctx.strokeRect(-rad * 0.72, -rad * 0.38, rad * 1.44, rad * 0.76);
+          ctx.beginPath();
+          ctx.arc(0, 0, rad * 0.52, 0, Math.PI * 2);
+          ctx.moveTo(-rad, 0); ctx.lineTo(-rad * 0.72, 0);
+          ctx.moveTo(rad * 0.72, 0); ctx.lineTo(rad, 0);
+          ctx.stroke();
+        } else if (secId === 'toxin') {
+          ctx.beginPath();
+          ctx.arc(0, 0, rad * 0.78, 0, Math.PI * 2);
+          ctx.moveTo(rad * 0.36 + 52, 24);
+          ctx.arc(rad * 0.36, 24, 52, 0, Math.PI * 2);
+          ctx.moveTo(-rad * 0.34 + 44, -28);
+          ctx.arc(-rad * 0.34, -28, 44, 0, Math.PI * 2);
+          ctx.stroke();
+        } else if (secId === 'blood') {
+          ctx.beginPath();
+          ctx.arc(0, 0, rad * 0.82, 0, Math.PI * 2);
+          for (let k = 0; k < 4; k++) {
+            const a = (k * Math.PI) / 2;
+            ctx.moveTo(Math.cos(a) * rad, Math.sin(a) * rad);
+            ctx.lineTo(Math.cos(a + 0.3) * rad * 0.36, Math.sin(a + 0.3) * rad * 0.36);
+          }
+          ctx.stroke();
+        } else if (secId === 'holy') {
+          ctx.beginPath();
+          ctx.arc(0, 0, rad, 0, Math.PI * 2);
+          ctx.moveTo(rad * 0.66, 0);
+          ctx.arc(0, 0, rad * 0.66, 0, Math.PI * 2);
+          ctx.moveTo(-rad, 0); ctx.lineTo(rad, 0);
+          ctx.moveTo(0, -rad); ctx.lineTo(0, rad);
+          ctx.stroke();
+        } else {
+          ctx.beginPath();
+          for (let k = 0; k < 12; k++) {
+            const a = (k * Math.PI * 2) / 12;
+            const r = k % 2 === 0 ? rad * 0.92 : rad * 0.72;
+            if (k === 0) ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+            else ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+          }
+          ctx.closePath();
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+    }
+    ctx.restore();
+  }
+
   _drawTexturedGround(ctx, cam, vw, vh, viewMinX, viewMaxX, viewMinY, viewMaxY, sec) {
     const secId = (sec && sec.id) ? sec.id : 'void';
     const theme = BIOME_VISUAL_THEMES[secId] || BIOME_VISUAL_THEMES.void;
     const secCol = theme.primary || (sec && sec.color) || '#00ffff';
+    const architectArenaClean = this._isArchitectFightActive();
+    const atmo = this._getWorldAtmosphereState();
+    const arenaDim = atmo.arenaDim;
 
     // Single cached radial biome floor glow under camera + optional atmosphere color wash
     ctx.save();
@@ -11332,7 +12239,7 @@ class Game {
       ]);
       if (grad) {
         ctx.translate(cam.x, cam.y);
-        ctx.globalAlpha = theme.glowAlpha || 0.06;
+        ctx.globalAlpha = (theme.glowAlpha || 0.06) * arenaDim;
         ctx.fillStyle = grad;
         ctx.fillRect(viewMinX - cam.x, viewMinY - cam.y, viewMaxX - viewMinX, viewMaxY - viewMinY);
       }
@@ -11341,11 +12248,14 @@ class Game {
 
     if (theme.washAlpha > 0) {
       ctx.save();
-      ctx.globalAlpha = theme.washAlpha;
+      ctx.globalAlpha = theme.washAlpha * arenaDim;
       ctx.fillStyle = theme.washColor;
       ctx.fillRect(viewMinX, viewMinY, viewMaxX - viewMinX, viewMaxY - viewMinY);
       ctx.restore();
     }
+
+    // Sub-Surface Parallax Mega-Silhouettes (0.84x factor, ultra-dimmed Tier-4 depth)
+    this._drawSubSurfaceParallax(ctx, cam, viewMinX, viewMaxX, viewMinY, viewMaxY, secId, theme, architectArenaClean && secId === 'void' ? 0.35 : arenaDim);
 
     // Parallax void dust / stars (biome-tinted for clear motion & sector mood)
     const parallaxLayers = [
@@ -11362,7 +12272,7 @@ class Game {
       const ly1 = Math.ceil((viewMaxY - shiftY) / layer.cell);
       ctx.save();
       ctx.fillStyle = li === 1 ? theme.accent : secCol;
-      ctx.globalAlpha = layer.alpha;
+      ctx.globalAlpha = layer.alpha * arenaDim;
       for (let gx = lx0; gx <= lx1; gx++) {
         for (let gy = ly0; gy <= ly1; gy++) {
           const h1 = Math.sin(gx * 127.1 + gy * 311.7 + li * 53.3) * 43758.5453;
@@ -11377,7 +12287,7 @@ class Game {
       ctx.restore();
     }
 
-    // Textured 180px floor tiles + biome-specific batched neon vector geometry
+    // Offscreen-baked 540x540 seamless biome floor tile (1 pattern fill or minimal drawImage blits; headless fallback preserved)
     const gridStep = 180;
     const startX = Math.max(0, Math.floor(viewMinX / gridStep) * gridStep);
     const endX = Math.min(this.world.size, Math.ceil(viewMaxX / gridStep) * gridStep);
@@ -11385,23 +12295,48 @@ class Game {
     const endY = Math.min(this.world.size, Math.ceil(viewMaxY / gridStep) * gridStep);
 
     ctx.save();
-    ctx.strokeStyle = secCol;
-    ctx.globalAlpha = secId === 'void' ? 0.12 : 0.11;
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    for (let gx = startX; gx <= endX; gx += gridStep) {
-      ctx.moveTo(gx, startY);
-      ctx.lineTo(gx, endY);
-    }
-    for (let gy = startY; gy <= endY; gy += gridStep) {
-      ctx.moveTo(startX, gy);
-      ctx.lineTo(endX, gy);
-    }
-    ctx.stroke();
-
-    const architectArenaClean = this._isArchitectFightActive();
+    let usedBakedFloor = false;
     if (!(architectArenaClean && secId === 'void')) {
-      this._drawBiomeFloorPattern(ctx, theme, startX, endX, startY, endY, gridStep, this.runTime || 0);
+      const tile = this._getBiomeFloorTile(secId, theme, ctx);
+      if (tile && tile.canvas) {
+        if (tile.pattern && typeof ctx.createPattern === 'function') {
+          ctx.globalAlpha = arenaDim;
+          ctx.fillStyle = tile.pattern;
+          ctx.fillRect(startX, startY, endX - startX, endY - startY);
+          usedBakedFloor = true;
+        } else if (typeof ctx.drawImage === 'function') {
+          const ts = tile.size || 540;
+          const tx0 = Math.max(0, Math.floor(startX / ts) * ts);
+          const ty0 = Math.max(0, Math.floor(startY / ts) * ts);
+          ctx.globalAlpha = arenaDim;
+          for (let tx = tx0; tx < endX; tx += ts) {
+            for (let ty = ty0; ty < endY; ty += ts) {
+              ctx.drawImage(tile.canvas, tx, ty);
+            }
+          }
+          usedBakedFloor = true;
+        }
+      }
+    }
+
+    if (!usedBakedFloor) {
+      ctx.strokeStyle = secCol;
+      ctx.globalAlpha = (secId === 'void' ? 0.12 : 0.11) * arenaDim;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (let gx = startX; gx <= endX; gx += gridStep) {
+        ctx.moveTo(gx, startY);
+        ctx.lineTo(gx, endY);
+      }
+      for (let gy = startY; gy <= endY; gy += gridStep) {
+        ctx.moveTo(startX, gy);
+        ctx.lineTo(endX, gy);
+      }
+      ctx.stroke();
+
+      if (!(architectArenaClean && secId === 'void')) {
+        this._drawBiomeFloorPattern(ctx, theme, startX, endX, startY, endY, gridStep, this.runTime || 0);
+      }
     }
 
     // World outer boundary
@@ -11419,11 +12354,21 @@ class Game {
       this.world.center - sRad - 50 <= viewMaxY
     ) {
       ctx.globalAlpha = 0.26;
-      ctx.strokeStyle = architectArenaClean ? '#ffd700' : '#00ffff';
+      ctx.strokeStyle = architectArenaClean ? '#ffd700' : (atmo.phase >= 2 ? atmo.phaseAccent : '#00ffff');
       ctx.lineWidth = 2.8;
       ctx.beginPath();
       ctx.arc(this.world.center, this.world.center, sRad, 0, Math.PI * 2);
       ctx.stroke();
+
+      if (atmo.phase >= 2 && !architectArenaClean) {
+        const resPulse = 0.10 + 0.06 * Math.sin((this.runTime || 0) * 2.2 * atmo.pulseSpeed);
+        ctx.globalAlpha = resPulse;
+        ctx.strokeStyle = atmo.phaseAccent;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(this.world.center, this.world.center, sRad - 22, 0, Math.PI * 2);
+        ctx.stroke();
+      }
 
       if (!architectArenaClean && this.world.sectorDefs) {
         for (const def of this.world.sectorDefs) {

@@ -4238,6 +4238,10 @@ class VoidWorld {
         this.crystalGeodes = [];
         this.abyssalAnomalies = [];
         this.rimPortals = [];
+        this.signalConduits = [];
+        this.thresholdGates = [];
+        this.tacticalPockets = [];
+        this.storyVignettes = [];
         this.descentPillars = [];
         this.descentPolygon = [];
 
@@ -4655,6 +4659,57 @@ class VoidWorld {
 
     _addSectorDecal(kind, x, y, color, scale = 1, rot = 0) {
         this.sectorDecals.push({ kind, x, y, color, scale, rot });
+    }
+
+    _addSignalConduit(x1, y1, x2, y2, color, element, kind = 'spine', width = 26) {
+        const pad = width + 16;
+        this.signalConduits.push({
+            x1, y1, x2, y2,
+            color,
+            element,
+            kind,
+            width,
+            minX: Math.min(x1, x2) - pad,
+            maxX: Math.max(x1, x2) + pad,
+            minY: Math.min(y1, y2) - pad,
+            maxY: Math.max(y1, y2) + pad
+        });
+    }
+
+    _addThresholdGate(radius, def, ringTier, ringColor, label, addButtressWalls = true) {
+        const ang = def.angle;
+        const bc = this._polar(radius, ang);
+        const tx = -Math.sin(ang);
+        const ty = Math.cos(ang);
+        const halfSpan = radius === 26500 ? 580 : 440;
+        const x1 = bc.x - tx * halfSpan;
+        const y1 = bc.y - ty * halfSpan;
+        const x2 = bc.x + tx * halfSpan;
+        const y2 = bc.y + ty * halfSpan;
+        const pad = 120;
+        this.thresholdGates.push({
+            id: `threshold_${def.id}_r${ringTier}`,
+            element: def.id,
+            radius,
+            ringTier,
+            ringColor,
+            color: def.color,
+            label,
+            cx: bc.x,
+            cy: bc.y,
+            x1, y1, x2, y2,
+            angle: ang,
+            minX: Math.min(x1, x2) - pad,
+            maxX: Math.max(x1, x2) + pad,
+            minY: Math.min(y1, y2) - pad,
+            maxY: Math.max(y1, y2) + pad
+        });
+        if (addButtressWalls) {
+            const innerOff = halfSpan + 35;
+            const outerOff = halfSpan + 195;
+            this._addWall(bc.x - tx * outerOff, bc.y - ty * outerOff, bc.x - tx * innerOff, bc.y - ty * innerOff, ringColor, 16);
+            this._addWall(bc.x + tx * innerOff, bc.y + ty * innerOff, bc.x + tx * outerOff, bc.y + ty * outerOff, ringColor, 16);
+        }
     }
 
     /** Push ward-respecting enemies cleanly outside the sacred Sanctum rim. */
@@ -5430,8 +5485,28 @@ class VoidWorld {
                 activatedThisRun: false
             });
 
+            // Leading Signal Conduits along radial biome spine & POI branches
+            const sp0 = this._polar(1420, ang);
+            const sp1 = this._polar(9200, ang);
+            const sp2 = this._polar(19700, ang);
+            const sp3 = this._polar(21300, ang);
+            const sp4 = this._polar(31500, ang);
+            const sp5 = this._polar(44200, ang);
+            this._addSignalConduit(sp0.x, sp0.y, sp1.x, sp1.y, def.color, def.id, 'spine', 26);
+            this._addSignalConduit(sp1.x, sp1.y, sp2.x, sp2.y, def.color, def.id, 'spine', 26);
+            this._addSignalConduit(sp3.x, sp3.y, sp4.x, sp4.y, def.color, def.id, 'spine', 26);
+            this._addSignalConduit(sp4.x, sp4.y, sp5.x, sp5.y, def.color, def.id, 'spine', 26);
+            this._addSignalConduit(sp1.x, sp1.y, outBeaconPos.x, outBeaconPos.y, def.color, def.id, 'branch', 18);
+
+            // Ring Threshold Gates (Megalattice Gates at r = 14500, 26500, 39000)
+            this._addThresholdGate(14500, def, 2, '#00ffff', `RING II // ${def.name} EXPANSE`, true);
+            this._addThresholdGate(26500, def, 3, '#ff00ff', `RING III // ${def.name} ABYSS`, false);
+            this._addThresholdGate(39000, def, 4, '#ffd700', `RING IV // ${def.name} RIM`, true);
+
             // Ring 1 Inner Shrine (r = 8200)
             const innerShrinePos = this._polar(8200, ang + 0.24);
+            const innerShrineHub = this._polar(8200, ang);
+            this._addSignalConduit(innerShrineHub.x, innerShrineHub.y, innerShrinePos.x, innerShrinePos.y, def.color, def.id, 'branch', 16);
             const innerKind = ((i + (this.rng() < 0.5 ? 0 : 1)) % 2 === 0) ? 'convergence' : 'volatile';
             this.shrines.push({
                 id: `shrine_inner_${def.id}`,
@@ -5449,6 +5524,8 @@ class VoidWorld {
 
             // Ring 3 Deep Abyss Mega-Shrine (r = 29500)
             const megaPos = this._polar(29500, ang - 0.22);
+            const megaHub = this._polar(29500, ang);
+            this._addSignalConduit(megaHub.x, megaHub.y, megaPos.x, megaPos.y, def.color, def.id, 'branch', 16);
             const megaKind = i % 2 === 0 ? 'volatile' : 'convergence';
             this.shrines.push({
                 id: `shrine_mega_${def.id}`,
@@ -6019,6 +6096,99 @@ class VoidWorld {
                     const rot = def.angle + ((ri * 0.55 + ai * 0.85) % (Math.PI * 2));
                     this._addSectorDecal(dKind, pt.x, pt.y, def.color, scale, rot);
                 }
+            }
+        }
+
+        // Tactical Biome Pockets (14 Synthetik/Hades-inspired asymmetrical cover arenas in Rings 2-3)
+        const pocketSpecs = [
+            { suffix: 'r2', r: 17800, da: -0.22 },
+            { suffix: 'r3', r: 32800, da: 0.20 }
+        ];
+        const pocketKinds = {
+            fire: 'caldera_v_pocket',
+            frost: 'prism_baffle_pocket',
+            storm: 'bus_bulkhead_pocket',
+            toxin: 'containment_triad_pocket',
+            blood: 'crimson_lance_pocket',
+            holy: 'astral_arcade_pocket',
+            earth: 'bunker_wedge_pocket'
+        };
+        for (let i = 0; i < count; i++) {
+            const def = this.sectorDefs[i];
+            const pKind = pocketKinds[def.id] || 'caldera_v_pocket';
+            for (const ps of pocketSpecs) {
+                let pocketPt = null;
+                for (const dr of [0, 420, -420, 840]) {
+                    for (const dda of [0, 0.04, -0.04]) {
+                        const cand = this._polar(ps.r + dr, def.angle + ps.da + dda);
+                        if (isSpotClearOfLandmarks(cand.x, cand.y, 440)) {
+                            pocketPt = cand;
+                            break;
+                        }
+                    }
+                    if (pocketPt) break;
+                }
+                if (!pocketPt) continue;
+                const pAng = def.angle + ps.da;
+                const fx = Math.cos(pAng);
+                const fy = Math.sin(pAng);
+                const rx = -fy;
+                const ry = fx;
+                const latDist = 235;
+                const span = 96;
+                for (const side of [-1, 1]) {
+                    const bx = pocketPt.x + rx * side * latDist;
+                    const by = pocketPt.y + ry * side * latDist;
+                    const tilt = def.id === 'storm' ? 0 : (def.id === 'frost' ? side * 0.52 : side * 0.34);
+                    const wa = pAng + tilt;
+                    const wx = Math.cos(wa) * span;
+                    const wy = Math.sin(wa) * span;
+                    this._addWall(bx - wx, by - wy, bx + wx, by + wy, def.color, def.id === 'earth' ? 16 : 13);
+                }
+                this.tacticalPockets.push({
+                    id: `pocket_${def.id}_${ps.suffix}`,
+                    element: def.id,
+                    kind: pKind,
+                    ring: ps.r < 26500 ? 2 : 3,
+                    x: pocketPt.x,
+                    y: pocketPt.y,
+                    radius: 310,
+                    angle: pAng,
+                    color: def.color
+                });
+            }
+        }
+
+        // Silent Storytelling Micro-Vignettes (non-colliding environmental scenes, 0 text clutter)
+        const vignetteKindsByBiome = {
+            fire: ['scorched_crater', 'wrecked_sentinel', 'severed_conduit', 'fallen_pylon', 'scorched_crater'],
+            frost: ['fallen_pylon', 'wrecked_sentinel', 'severed_conduit', 'fallen_pylon', 'wrecked_sentinel'],
+            storm: ['severed_conduit', 'wrecked_sentinel', 'fallen_pylon', 'severed_conduit', 'wrecked_sentinel'],
+            toxin: ['wrecked_sentinel', 'severed_conduit', 'scorched_crater', 'fallen_pylon', 'wrecked_sentinel'],
+            blood: ['ritual_scar', 'wrecked_sentinel', 'scorched_crater', 'ritual_scar', 'fallen_pylon'],
+            holy: ['fallen_pylon', 'ritual_scar', 'severed_conduit', 'wrecked_sentinel', 'ritual_scar'],
+            earth: ['scorched_crater', 'fallen_pylon', 'wrecked_sentinel', 'severed_conduit', 'scorched_crater']
+        };
+        const vigSpecs = [
+            [4600, -0.25], [10200, 0.25], [17200, -0.15], [24200, 0.16], [34200, -0.23]
+        ];
+        for (let i = 0; i < count; i++) {
+            const def = this.sectorDefs[i];
+            const kinds = vignetteKindsByBiome[def.id] || vignetteKindsByBiome.fire;
+            for (let vi = 0; vi < vigSpecs.length; vi++) {
+                const [vr, vda] = vigSpecs[vi];
+                const cand = this._polar(vr, def.angle + vda);
+                if (!isSpotClearOfLandmarks(cand.x, cand.y, 280)) continue;
+                this.storyVignettes.push({
+                    id: `vig_${def.id}_${vi}`,
+                    kind: kinds[vi % kinds.length],
+                    element: def.id,
+                    x: cand.x,
+                    y: cand.y,
+                    color: def.color,
+                    scale: 0.92 + ((i + vi) % 3) * 0.12,
+                    rot: def.angle + ((vi * 0.9 + i * 0.4) % (Math.PI * 2))
+                });
             }
         }
     }

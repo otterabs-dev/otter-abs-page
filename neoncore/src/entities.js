@@ -4678,10 +4678,11 @@ class VoidWorld {
 
     _addThresholdGate(radius, def, ringTier, ringColor, label, addButtressWalls = true) {
         const ang = def.angle;
-        const bc = this._polar(radius, ang);
+        const gateR = radius === 26500 ? 26115 : radius;
+        const bc = this._polar(gateR, ang);
         const tx = -Math.sin(ang);
         const ty = Math.cos(ang);
-        const halfSpan = radius === 26500 ? 580 : 440;
+        const halfSpan = radius === 26500 ? 175 : 440;
         const x1 = bc.x - tx * halfSpan;
         const y1 = bc.y - ty * halfSpan;
         const x2 = bc.x + tx * halfSpan;
@@ -6134,15 +6135,20 @@ class VoidWorld {
                 const fy = Math.sin(pAng);
                 const rx = -fy;
                 const ry = fx;
-                const latDist = 235;
-                const span = 96;
-                for (const side of [-1, 1]) {
-                    const bx = pocketPt.x + rx * side * latDist;
-                    const by = pocketPt.y + ry * side * latDist;
-                    const tilt = def.id === 'storm' ? 0 : (def.id === 'frost' ? side * 0.52 : side * 0.34);
-                    const wa = pAng + tilt;
-                    const wx = Math.cos(wa) * span;
-                    const wy = Math.sin(wa) * span;
+                const altSide = ((i + (ps.suffix === 'r3' ? 1 : 0)) % 2 === 0) ? 1 : -1;
+                const clusterSpecs = [
+                    { side: -1, fwd: -45, latDist: 225, span: 102, tiltScale: 1.0 },
+                    { side: 1, fwd: 75, latDist: 250, span: 82, tiltScale: -0.85 },
+                    { side: altSide, fwd: -185, latDist: 195, span: 44, tiltScale: 1.35 }
+                ];
+                for (const cs of clusterSpecs) {
+                    const bx = pocketPt.x + fx * cs.fwd + rx * cs.side * cs.latDist;
+                    const by = pocketPt.y + fy * cs.fwd + ry * cs.side * cs.latDist;
+                    if (!this.isPointClear(bx, by, 105)) continue;
+                    const baseTilt = def.id === 'storm' ? 0 : (def.id === 'frost' ? cs.side * 0.52 : cs.side * 0.34);
+                    const wa = pAng + baseTilt * cs.tiltScale;
+                    const wx = Math.cos(wa) * cs.span;
+                    const wy = Math.sin(wa) * cs.span;
                     this._addWall(bx - wx, by - wy, bx + wx, by + wy, def.color, def.id === 'earth' ? 16 : 13);
                 }
                 this.tacticalPockets.push({

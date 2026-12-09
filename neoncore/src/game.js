@@ -10234,9 +10234,9 @@ class Game {
     // Biome-specific procedural ambient wake streaks along boost edges (0 shadowBlur, zero GC)
     const wakeStep = 140;
     const wakeOff = ((t || 0) * 210) % wakeStep;
-    ctx.strokeStyle = elem === 'descent' ? '#ff99ff' : '#ffffff';
-    ctx.globalAlpha = 0.34;
-    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = elem === 'descent' ? '#ff99ff' : col;
+    ctx.globalAlpha = 0.42;
+    ctx.lineWidth = 1.8;
     ctx.beginPath();
     for (let x = wakeOff, idx = 0; x < len - 32; x += wakeStep, idx++) {
       const side = (idx & 1) === 0 ? 1 : -1;
@@ -10372,6 +10372,7 @@ class Game {
     if (!this.world || !this.world.thresholdGates) return;
     const gates = this.world.thresholdGates;
     const atmo = this._getWorldAtmosphereState();
+    const dim = atmo.arenaDim;
     const pulse = 0.72 + 0.22 * Math.sin((t || 0) * 2.8 * atmo.pulseSpeed);
 
     for (let i = 0; i < gates.length; i++) {
@@ -10384,7 +10385,7 @@ class Game {
       ctx.save();
       // Floor hazard threshold line across gateway
       ctx.strokeStyle = col;
-      ctx.globalAlpha = 0.28 * pulse;
+      ctx.globalAlpha = 0.28 * pulse * dim;
       ctx.lineWidth = 3.2;
       if (ctx.setLineDash) ctx.setLineDash([18, 12]);
       ctx.beginPath();
@@ -10394,7 +10395,7 @@ class Game {
       if (ctx.setLineDash) ctx.setLineDash([]);
 
       // Directional threshold chevrons pointing outward into deeper ring
-      ctx.globalAlpha = 0.26;
+      ctx.globalAlpha = 0.26 * dim;
       ctx.lineWidth = 2.2;
       ctx.beginPath();
       for (let c = -1; c <= 1; c++) {
@@ -10452,7 +10453,8 @@ class Game {
       }
 
       if (!this.activeBossArena && g.label) {
-        this._drawWorldLabel(ctx, g.label, g.cx + ux * 36, g.cy + uy * 36, col);
+        const labelOff = g.ringTier === 3 ? -38 : 36;
+        this._drawWorldLabel(ctx, g.label, g.cx + ux * labelOff, g.cy + uy * labelOff, col);
       }
       ctx.restore();
     }
@@ -10483,7 +10485,7 @@ class Game {
       ctx.stroke();
       if (ctx.setLineDash) ctx.setLineDash([]);
 
-      // Biome-specific pocket tactical corner brackets & sightline ticks
+      // Biome-specific pocket tactical corner brackets, floor markings & sightline ticks (keyed by pk.kind)
       ctx.globalAlpha = 0.18 * dim;
       ctx.lineWidth = 1.6;
       ctx.beginPath();
@@ -10495,10 +10497,30 @@ class Game {
         ctx.moveTo(Math.cos(a0) * rIn, Math.sin(a0) * rIn);
         ctx.lineTo(Math.cos(a0) * rOut, Math.sin(a0) * rOut);
       }
-      // Central flanking lane chevron tick
-      ctx.moveTo(-26, -18);
-      ctx.lineTo(20, 0);
-      ctx.lineTo(-26, 18);
+      if (pk.kind === 'caldera_v_pocket') {
+        ctx.moveTo(-62, -48); ctx.lineTo(36, 0); ctx.lineTo(-62, 48);
+        ctx.moveTo(-26, -24); ctx.lineTo(14, 0); ctx.lineTo(-26, 24);
+      } else if (pk.kind === 'prism_baffle_pocket') {
+        ctx.moveTo(0, -56); ctx.lineTo(44, 0); ctx.lineTo(0, 56); ctx.lineTo(-44, 0); ctx.closePath();
+      } else if (pk.kind === 'bus_bulkhead_pocket') {
+        ctx.moveTo(-64, -26); ctx.lineTo(-24, -26); ctx.lineTo(0, 0); ctx.lineTo(54, 0);
+        ctx.moveTo(-64, 26); ctx.lineTo(-24, 26); ctx.lineTo(0, 0);
+      } else if (pk.kind === 'containment_triad_pocket') {
+        ctx.arc(0, 0, 42, 0, Math.PI * 2);
+        ctx.moveTo(-58, 0); ctx.lineTo(-24, 0);
+        ctx.moveTo(24, 0); ctx.lineTo(58, 0);
+      } else if (pk.kind === 'crimson_lance_pocket') {
+        ctx.moveTo(-52, -32); ctx.lineTo(48, 0); ctx.lineTo(-52, 32);
+        ctx.moveTo(-14, -44); ctx.lineTo(0, 0); ctx.lineTo(-14, 44);
+      } else if (pk.kind === 'astral_arcade_pocket') {
+        ctx.arc(0, 0, 48, -Math.PI * 0.65, Math.PI * 0.65);
+        ctx.moveTo(0, -34); ctx.lineTo(0, 34);
+        ctx.moveTo(-34, 0); ctx.lineTo(34, 0);
+      } else {
+        // bunker_wedge_pocket
+        ctx.moveTo(-46, -34); ctx.lineTo(46, -34); ctx.lineTo(46, 34); ctx.lineTo(-46, 34); ctx.closePath();
+        ctx.moveTo(-26, -18); ctx.lineTo(20, 0); ctx.lineTo(-26, 18);
+      }
       ctx.stroke();
 
       ctx.restore();
@@ -11856,12 +11878,24 @@ class Game {
           const h = (ix * 7 + iy * 13) % 9;
 
           if (kind === 'sanctum') {
-            // Precision hexagon plates, calibrated rings & gold/cyan bus traces
+            // Precision hexagon plates, calibrated rings & gold/cyan bus traces (seamless wrap at 540px edge)
             octx.strokeStyle = primary;
             octx.globalAlpha = 0.14;
             octx.beginPath();
             octx.moveTo(x - 6, y); octx.lineTo(x + 6, y);
             octx.moveTo(x, y - 6); octx.lineTo(x, y + 6);
+            if (x === 0) {
+              octx.moveTo(tileSize - 6, y); octx.lineTo(tileSize + 6, y);
+              octx.moveTo(tileSize, y - 6); octx.lineTo(tileSize, y + 6);
+            }
+            if (y === 0) {
+              octx.moveTo(x - 6, tileSize); octx.lineTo(x + 6, tileSize);
+              octx.moveTo(x, tileSize - 6); octx.lineTo(x, tileSize + 6);
+            }
+            if (x === 0 && y === 0) {
+              octx.moveTo(tileSize - 6, tileSize); octx.lineTo(tileSize + 6, tileSize);
+              octx.moveTo(tileSize, tileSize - 6); octx.lineTo(tileSize, tileSize + 6);
+            }
             octx.stroke();
 
             if (h % 2 === 0) {
@@ -11955,32 +11989,46 @@ class Game {
             }
             octx.stroke();
           } else if (kind === 'circuit') {
-            // High-performance PCB trace layout: 45-degree bends, bus lanes, solder pads
+            // High-performance PCB trace layout: seamless 45-degree bends, bus lanes, solder pads & GND plane
+            if (h <= 2) {
+              octx.fillStyle = primary;
+              octx.globalAlpha = 0.055;
+              octx.fillRect(x + 14, y + 14, 44, 28);
+            }
             octx.strokeStyle = primary;
             octx.globalAlpha = 0.13;
             octx.beginPath();
+            // Seamless horizontal bus (enters and exits at y = cy - 22)
             octx.moveTo(x, cy - 22);
             octx.lineTo(cx - 28, cy - 22);
-            octx.lineTo(cx - 8, cy);
-            octx.lineTo(cx + 28, cy);
-            octx.lineTo(x + cell, cy);
+            octx.lineTo(cx - 6, cy);
+            octx.lineTo(cx + 18, cy);
+            octx.lineTo(cx + 40, cy - 22);
+            octx.lineTo(x + cell, cy - 22);
+            // Seamless vertical bus (enters and exits at x = cx)
             octx.moveTo(cx, y);
-            octx.lineTo(cx, cy - 26);
-            octx.lineTo(cx + 22, cy - 48);
-            octx.lineTo(cx + 22, y);
+            octx.lineTo(cx, cy - 24);
+            octx.lineTo(cx + 18, cy - 6);
+            octx.lineTo(cx + 18, cy + 16);
+            octx.lineTo(cx, cy + 34);
+            octx.lineTo(cx, y + cell);
             if (h <= 4) {
-              octx.moveTo(x + 20, y + cell - 20);
-              octx.lineTo(cx - 14, y + cell - 20);
-              octx.lineTo(cx, y + cell);
+              octx.moveTo(x + 22, y + cell - 24);
+              octx.lineTo(cx - 16, y + cell - 24);
+              octx.lineTo(cx, y + cell - 40);
             }
             octx.stroke();
 
             octx.strokeStyle = accent;
             octx.globalAlpha = 0.15;
             octx.beginPath();
-            octx.arc(cx - 8, cy, 5, 0, Math.PI * 2);
-            octx.moveTo(cx + 33, cy);
-            octx.arc(cx + 28, cy, 5, 0, Math.PI * 2);
+            octx.arc(cx - 6, cy, 4.5, 0, Math.PI * 2);
+            octx.moveTo(cx + 22.5, cy);
+            octx.arc(cx + 18, cy, 4.5, 0, Math.PI * 2);
+            if (h <= 4) {
+              octx.moveTo(x + 26.5, y + cell - 24);
+              octx.arc(x + 22, y + cell - 24, 4.5, 0, Math.PI * 2);
+            }
             octx.stroke();
           } else if (kind === 'hex') {
             // Corroded bio-honeycomb lattice & broken grate ribs

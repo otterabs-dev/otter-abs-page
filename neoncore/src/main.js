@@ -647,6 +647,7 @@ const NeonAudio = {
   currentBiome: 'void',
   _lastBiomeTransitionTime: -10000,
   _lastImpactTime: -10000,
+  _lastRegularImpactTime: -10000,
   _lastShatterImpactTime: -10000,
   _lastTelegraphTime: -10000,
   _lastShieldBreakTime: -10000,
@@ -680,9 +681,13 @@ const NeonAudio = {
     earth: { rootHz: 98.0, scale: [1, 1.1892, 1.3348, 1.4983, 1.6818], wave: 'sawtooth', filterType: 'lowpass', cutoffHz: 420 }
   },
 
-  _resolveBiomeId(id) {
+  _mapElementId(id) {
     const raw = typeof id === 'string' ? id.trim().toLowerCase() : '';
-    const mapped = raw === 'ice' ? 'frost' : (raw === 'lightning' ? 'storm' : (raw === 'poison' ? 'toxin' : raw));
+    return raw === 'ice' ? 'frost' : (raw === 'lightning' ? 'storm' : (raw === 'poison' ? 'toxin' : raw));
+  },
+
+  _resolveBiomeId(id) {
+    const mapped = this._mapElementId(id);
     if (mapped && this.BIOME_AUDIO_PROFILES[mapped]) return mapped;
     return (typeof this.currentBiome === 'string' && this.BIOME_AUDIO_PROFILES[this.currentBiome]) ? this.currentBiome : 'void';
   },
@@ -1049,30 +1054,27 @@ const NeonAudio = {
     this._tone(freq, freq * 1.03, 0.075, 'triangle', 0.16, 0, 'combat', 0);
   },
 
-  playCrit(element = null) {
+  playCrit(element = null, pan = 0) {
     if (this._isMuted()) return;
     const now = this._nowMs();
     if (now - this.lastCritTime < 75) return;
     this.lastCritTime = now;
-    if (!element || element === 'none') {
-      this._tone(1046.5, 1567.98, 0.055, 'triangle', 0.16, 0, 'priority', 0.025);
-      this._tone(1567.98, 2093.0, 0.065, 'sine', 0.13, 0.012, 'priority', 0.025);
-      return;
+    if (this._hasCombatHeadroom()) {
+      this._noiseBurst('highpass', 3200, 1800, 2.2, 0.026, 0.055, 'priority', 0, pan);
     }
-    const raw = typeof element === 'string' ? element.trim().toLowerCase() : '';
-    const mapped = raw === 'ice' ? 'frost' : (raw === 'lightning' ? 'storm' : (raw === 'poison' ? 'toxin' : raw));
-    const profile = this.BIOME_AUDIO_PROFILES[mapped];
+    const mapped = this._mapElementId(element);
+    const profile = (mapped && mapped !== 'none') ? this.BIOME_AUDIO_PROFILES[mapped] : null;
     if (!profile) {
-      this._tone(1046.5, 1567.98, 0.055, 'triangle', 0.16, 0, 'priority', 0.025);
-      this._tone(1567.98, 2093.0, 0.065, 'sine', 0.13, 0.012, 'priority', 0.025);
+      this._tone(1046.5, 1567.98, 0.055, 'triangle', 0.16, 0, 'priority', 0.025, pan);
+      this._tone(1567.98, 2093.0, 0.065, 'sine', 0.13, 0.012, 'priority', 0.025, pan);
       return;
     }
     const base = profile.rootHz < 220 ? profile.rootHz * 4 : (profile.rootHz < 380 ? profile.rootHz * 2 : profile.rootHz);
     const deg1 = (Array.isArray(profile.scale) && profile.scale[2]) ? profile.scale[2] : 1.3348;
     const deg2 = (Array.isArray(profile.scale) && profile.scale[3]) ? profile.scale[3] : 1.4983;
     const wave1 = profile.wave === 'square' ? 'triangle' : (profile.wave || 'triangle');
-    this._tone(base, base * deg1, 0.055, wave1, 0.16, 0, 'priority', 0.025);
-    this._tone(base * deg1, base * deg2 * 1.5, 0.065, 'sine', 0.13, 0.012, 'priority', 0.025);
+    this._tone(base, base * deg1, 0.055, wave1, 0.16, 0, 'priority', 0.025, pan);
+    this._tone(base * deg1, base * deg2 * 1.5, 0.065, 'sine', 0.13, 0.012, 'priority', 0.025, pan);
   },
 
   playStreakMilestone(streak = 15) {
@@ -1225,12 +1227,15 @@ const NeonAudio = {
     }
   },
 
-  playHitFeedback(kind = 'armor', pan = 0) {
+  playHitFeedback(kind = 'armor', pan = 0, element = null) {
     if (this._isMuted() || !this._hasCombatHeadroom()) return;
     const now = this._nowMs();
     if (kind === 'shatter') {
       if (now - this._lastShatterImpactTime < 65) return;
       this._lastShatterImpactTime = now;
+    } else if (kind === 'impact') {
+      if (now - this._lastRegularImpactTime < 75) return;
+      this._lastRegularImpactTime = now;
     } else {
       if (now - this._lastImpactTime < 65) return;
       this._lastImpactTime = now;
@@ -1245,6 +1250,21 @@ const NeonAudio = {
       this._noiseBurst('highpass', 2800, 1200, 4.5, 0.075, 0.10, 'combat', 0, pan);
       this._tone(1318.51, 880, 0.07, 'triangle', 0.11, 0, 'combat', 0.03, pan);
       this._tone(1760, 1046.5, 0.065, 'sine', 0.085, 0.014, 'combat', 0.03, pan);
+    } else if (kind === 'impact') {
+      const mappedEl = this._mapElementId(element);
+      const elProfile = (mappedEl && mappedEl !== 'none' && this.BIOME_AUDIO_PROFILES[mappedEl]) ? this.BIOME_AUDIO_PROFILES[mappedEl] : null;
+      if (elProfile) {
+        const deg = (Array.isArray(elProfile.scale) && elProfile.scale[1]) ? elProfile.scale[1] : 1.1225;
+        const wave = elProfile.wave === 'square' ? 'triangle' : (elProfile.wave || 'triangle');
+        const fStart = elProfile.rootHz;
+        const isBrightUp = elProfile.filterType === 'bandpass' || (elProfile.filterType === 'highpass' && wave === 'sine');
+        const fEnd = isBrightUp ? (fStart * deg) : (fStart * (elProfile.filterType === 'lowpass' ? 0.58 : 0.72));
+        const dur = elProfile.filterType === 'lowpass' ? 0.043 : 0.040;
+        const gain = elProfile.filterType === 'lowpass' ? 0.074 : 0.070;
+        this._tone(fStart, fEnd, dur, wave, gain, 0, 'combat', 0.025, pan);
+      } else {
+        this._tone(185, 96, 0.042, 'triangle', 0.072, 0, 'combat', 0.025, pan);
+      }
     } else {
       this._noiseBurst('lowpass', 520, 180, 2.2, 0.06, 0.11, 'combat', 0, pan);
       this._tone(135, 68, 0.07, 'sine', 0.13, 0, 'combat', 0.02, pan);
@@ -1305,7 +1325,7 @@ const NeonAudio = {
     }
   },
 
-  playAbilityProc(kind, element = null) {
+  playAbilityProc(kind, element = null, pan = 0) {
     if (this._isMuted() || !this._hasCombatHeadroom()) return;
     const k = typeof kind === 'string' && kind.trim() ? kind.trim().toLowerCase() : 'combustion';
     const spec = this._PROC_SPECS[k] || this._PROC_SPECS.combustion;
@@ -1316,8 +1336,7 @@ const NeonAudio = {
     this._procLastTimes[k] = now;
 
     const profile = this._getBiomeProfile();
-    const rawEl = typeof element === 'string' ? element.trim().toLowerCase() : '';
-    const mappedEl = rawEl === 'ice' ? 'frost' : (rawEl === 'lightning' ? 'storm' : (rawEl === 'poison' ? 'toxin' : rawEl));
+    const mappedEl = this._mapElementId(element);
     const elProfile = (mappedEl && this.BIOME_AUDIO_PROFILES[mappedEl]) ? this.BIOME_AUDIO_PROFILES[mappedEl] : null;
 
     const base = this._normalizeCueRoot(profile.rootHz);
@@ -1331,8 +1350,8 @@ const NeonAudio = {
     const c0 = Math.max(60, baseCut * spec.noiseScale0);
     const c1 = Math.max(60, baseCut * spec.noiseScale1);
 
-    this._noiseBurst(profile.filterType, c0, c1, spec.q, spec.noiseDur, spec.gainN, 'combat', 0);
-    this._tone(fStart, fEnd, spec.dur, bodyWave, spec.gainT, 0, 'combat', 0.01);
+    this._noiseBurst(profile.filterType, c0, c1, spec.q, spec.noiseDur, spec.gainN, 'combat', 0, pan);
+    this._tone(fStart, fEnd, spec.dur, bodyWave, spec.gainT, 0, 'combat', 0.01, pan);
   },
 
   playCounterplayCue(kind) {

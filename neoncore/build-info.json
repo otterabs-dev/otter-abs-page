@@ -1,12 +1,12 @@
 {
     "app":  "NeonCore (Void Core)",
     "channel":  "LIVE WEB • TÄGLICHE UPDATES",
-    "updatedAtIso":  "2026-12-08T01:31:16+01:00",
-    "updatedDate":  "08.12.2026",
-    "updatedTime":  "01:31",
-    "branch":  "nightly/2026-12-08",
-    "commit":  "e5f58f4",
-    "headline":  "Boss-Duel Buildcraft Parity: On-Kill-Affix-, Relic- \u0026 Execute-Brücke für Phase II–IV \u0026 Crucible Bosses",
+    "updatedAtIso":  "2026-12-09T01:30:07+01:00",
+    "updatedDate":  "09.12.2026",
+    "updatedTime":  "01:30",
+    "branch":  "nightly/2026-12-09",
+    "commit":  "9145273",
+    "headline":  "Elementares Treffer-Layering, Crit-Transienten \u0026 Einheitliche 2D-Stereo-Spatialisierung",
     "adsenseClient":  "ca-pub-3667259962655426",
     "adBreakTestMode":  false
 }

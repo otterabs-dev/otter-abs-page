@@ -2092,7 +2092,10 @@ class Game {
                   this.player._shieldHitAngle = this._damageSourceAngle;
               }
               if (typeof NeonAudio !== 'undefined' && NeonAudio && typeof NeonAudio.playHitFeedback === 'function') {
-                  NeonAudio.playHitFeedback('shield');
+                  const shieldSrcX = (meta && meta.sourceEnemy && Number.isFinite(meta.sourceEnemy.x))
+                      ? meta.sourceEnemy.x
+                      : ((meta && Number.isFinite(meta.sourceX)) ? meta.sourceX : (this.player ? this.player.x : 0));
+                  NeonAudio.playHitFeedback('shield', this._getAudioPan(shieldSrcX));
               }
               if (mitigated >= 4 && !isHazard && !isContinuous) {
                   this.triggerShake(2.2, 0.06);
@@ -2209,7 +2212,7 @@ class Game {
           for (let i = 0; i < 4; i++) this._pushParticle(e.x, e.y, '#ff5522', false);
       }
       if (typeof NeonAudio !== 'undefined' && NeonAudio && typeof NeonAudio.playHitFeedback === 'function') {
-          NeonAudio.playHitFeedback('shatter');
+          NeonAudio.playHitFeedback('shatter', this._getAudioPan(e.x));
       }
       return true;
   }
@@ -2332,7 +2335,7 @@ class Game {
   }
 
   fireBloodNova(stats) {
-      this._playAudio('playAbilityProc', 'blood_nova', 'blood');
+      this._playAudio('playAbilityProc', 'blood_nova', 'blood', this.player ? this._getAudioPan(this.player.x) : 0);
       const radius = 200 * this.getPulseRadiusMult(stats);
       const novaEl = this._resolveProcElement(stats, 'blood');
       const dmg = stats.damage * this.getElemDamageMult(stats, novaEl);
@@ -2371,7 +2374,7 @@ class Game {
   }
 
   fireFrostNova(stats) {
-      this._playAudio('playAbilityProc', 'frost_nova', 'frost');
+      this._playAudio('playAbilityProc', 'frost_nova', 'frost', this.player ? this._getAudioPan(this.player.x) : 0);
       const radius = 150 * this.getPulseRadiusMult(stats);
       const novaEl = this._resolveProcElement(stats, 'frost');
       const dmg = stats.damage * this.getElemDamageMult(stats, novaEl);
@@ -2442,9 +2445,9 @@ class Game {
   }
 
   firePoisonNova(stats, levelMult = 1, sx = null, sy = null) {
-      this._playAudio('playAbilityProc', 'poison_nova', 'toxin');
       const originX = Number.isFinite(sx) ? sx : (this.player ? this.player.x : 0);
       const originY = Number.isFinite(sy) ? sy : (this.player ? this.player.y : 0);
+      this._playAudio('playAbilityProc', 'poison_nova', 'toxin', this._getAudioPan(originX));
       const level = (stats.specialEffects.poisonNova?.level || 1) * levelMult;
       const toxMult = this.getElemDamageMult(stats, 'toxin');
       const room = Math.max(0, 24 - this.getActiveCombatProjectileCount());
@@ -6742,7 +6745,7 @@ class Game {
           this.floatingTexts.push(new FloatingText(e.x, e.y - 48, 'WALL SLAM! -8% HP • EXPOSED!', '#00ffaa', 1.3, 1.9));
         }
         this._emitCounterplayShockwave(e, 210, 0.44);
-        if (typeof NeonAudio !== 'undefined' && NeonAudio.playBossTelegraph) NeonAudio.playBossTelegraph('slam');
+        if (typeof NeonAudio !== 'undefined' && NeonAudio.playBossTelegraph) NeonAudio.playBossTelegraph('slam', this._getAudioPan(e.x));
         this.triggerShake(8, 0.25);
         if (this.particles) {
           for (let k = 0; k < 14; k++) this._pushParticle(e.x, e.y, '#00ffaa', false);
@@ -7469,6 +7472,7 @@ class Game {
             let hitDeflected = false;
             let hitDeflectColor = '#66ccff';
             let hitWeakspot = false;
+            const hitPan = this._getAudioPan(e.x);
 
             // Check if shielded
             if (e.type === 'shieldbearer' && e.shieldCapacity > 0) {
@@ -7504,7 +7508,7 @@ class Game {
                         hitDeflected = true;
                         hitDeflectColor = '#66ccff';
                         if (typeof NeonAudio !== 'undefined' && NeonAudio && typeof NeonAudio.playHitFeedback === 'function') {
-                            NeonAudio.playHitFeedback('shield');
+                            NeonAudio.playHitFeedback('shield', hitPan);
                         }
                     }
                 }
@@ -7527,7 +7531,7 @@ class Game {
                     hitDeflectColor = '#ffd700';
                     for (let i = 0; i < 3; i++) this._pushParticle(p.x, p.y, '#ffd700', false);
                     if (typeof NeonAudio !== 'undefined' && NeonAudio && typeof NeonAudio.playHitFeedback === 'function') {
-                        NeonAudio.playHitFeedback('armor');
+                        NeonAudio.playHitFeedback('armor', hitPan);
                     }
                 } else if (dot <= -0.35) {
                     dmg *= 1.60;
@@ -7538,18 +7542,18 @@ class Game {
                         this.floatingTexts.push(new FloatingText(e.x, e.y - 38, 'WEAKSPOT x1.60!', '#00ffaa', 0.95, 0.8));
                     }
                     if (typeof NeonAudio !== 'undefined' && NeonAudio && typeof NeonAudio.playHitFeedback === 'function') {
-                        NeonAudio.playHitFeedback('weakspot');
+                        NeonAudio.playHitFeedback('weakspot', hitPan);
                     }
                 } else if ((e.exposedTimer || 0) > 0) {
                     hitWeakspot = true;
                     if (typeof NeonAudio !== 'undefined' && NeonAudio && typeof NeonAudio.playHitFeedback === 'function') {
-                        NeonAudio.playHitFeedback('weakspot');
+                        NeonAudio.playHitFeedback('weakspot', hitPan);
                     }
                 }
             } else if (e.isBoss && !e.markedForDeletion && (e.exposedTimer || 0) > 0) {
                 hitWeakspot = true;
                 if (typeof NeonAudio !== 'undefined' && NeonAudio && typeof NeonAudio.playHitFeedback === 'function') {
-                    NeonAudio.playHitFeedback('weakspot');
+                    NeonAudio.playHitFeedback('weakspot', hitPan);
                 }
             }
 
@@ -7559,7 +7563,7 @@ class Game {
             if (Math.random() < stats.critChance) {
               isCrit = true;
               if (typeof NeonAudio !== 'undefined' && NeonAudio && typeof NeonAudio.playCrit === 'function') {
-                NeonAudio.playCrit((p && p.element && p.element !== 'none') ? p.element : (this.currentSectorId || null));
+                NeonAudio.playCrit((p && p.element && p.element !== 'none') ? p.element : (this.currentSectorId || null), hitPan);
               }
               if (stats.attributeMilestones && stats.attributeMilestones.sr30 && Math.random() < 0.18) {
                   this.currencyCollected += Math.round(2 * (stats.matterMult || 1));
@@ -7618,7 +7622,7 @@ class Game {
                   const tsEl = this._resolveProcElement(stats, 'storm');
                   const tsElemMult = this.getElemDamageMult(stats, tsEl);
                   const tsColor = isFireConv ? '#ff6622' : '#00ffff';
-                  this._playAudio('playAbilityProc', 'thunderstrike', tsEl);
+                  this._playAudio('playAbilityProc', 'thunderstrike', tsEl, hitPan);
                   this.lightnings.push(new Lightning(e.x, e.y - 500, e.x, e.y, tsColor));
                   dmg += stats.damage * 1.15 * tsElemMult;
                   for (let i = 0; i < 8; i++) this._pushParticle(e.x, e.y, tsColor, false);
@@ -7719,12 +7723,21 @@ class Game {
                 this.lightnings.push(new Lightning(e.x, e.y - 500, e.x, e.y, '#ffffaa', true));
                 e.holyMarkedTimer = Math.max(e.holyMarkedTimer || 0, 4.0 * statusDurMult);
                 e.takeDamage(stats.damage * 3 * this.getElemDamageMult(stats, 'holy'), hitOpts);
-                this._playAudio('playAbilityProc', 'smite', 'holy');
+                this._playAudio('playAbilityProc', 'smite', 'holy', hitPan);
             }
             
             if (stats.specialEffects.cullingStrike && !e.isBoss && e.hp > 0 && (e.hp / e.maxHp) <= 0.1) {
                 e.takeDamage(e.hp, hitOpts); // Execute
-                this._playAudio('playAbilityProc', 'culling_execute', (p && p.element && p.element !== 'none') ? p.element : 'none');
+                this._playAudio('playAbilityProc', 'culling_execute', (p && p.element && p.element !== 'none') ? p.element : 'none', hitPan);
+            }
+
+            const matrixShattered = preHitMatrix > 0 && (e.matrixShield || 0) <= 0;
+            if (
+                !hitDeflected && !pureMatrixAbsorb && !hitWeakspot && !isCrit &&
+                !aegisShattered && !matrixShattered && e.hp > 0 && !e.markedForDeletion &&
+                typeof NeonAudio !== 'undefined' && NeonAudio && typeof NeonAudio.playHitFeedback === 'function'
+            ) {
+                NeonAudio.playHitFeedback('impact', hitPan, effectiveEl);
             }
             
             p.piercedEnemies.add(e);
@@ -15315,7 +15328,7 @@ class Game {
                   if (typeof FloatingText !== 'undefined' && this.floatingTexts) {
                       this.floatingTexts.push(new FloatingText(pb.x, pb.y - 54, 'AEGIS SHATTER! -12% HP • EXPOSED!', '#00ffaa', 1.35, 2.0));
                   }
-                  if (typeof NeonAudio !== 'undefined' && NeonAudio.playBossTelegraph) NeonAudio.playBossTelegraph('shatter');
+                  if (typeof NeonAudio !== 'undefined' && NeonAudio.playBossTelegraph) NeonAudio.playBossTelegraph('shatter', this._getAudioPan(pb.x));
                   this.triggerShake(7, 0.25);
                   if (this.particles) {
                       for (let k = 0; k < 14; k++) this._pushParticle(pb.x, pb.y, '#00ffaa', false);
@@ -15650,11 +15663,11 @@ class Game {
           const bhEl = this._resolveProcElement(stats, 'none');
           const bhElemMult = bhEl !== 'none' ? this.getElemDamageMult(stats, bhEl) : 1.0;
           this.blackHoles.push(new BlackHole(e.x, e.y, bhLevel, stats.damage * 1.15 * bhLevel * bhElemMult));
-          this._playAudio('playAbilityProc', 'black_hole', bhEl);
+          this._playAudio('playAbilityProc', 'black_hole', bhEl, this._getAudioPan(e.x));
       }
       const statusDurMult = (stats.attributeMilestones && stats.attributeMilestones.sr15) ? 1.30 : 1.0;
       if (stats.specialEffects.combustion && e.dots.some(d => d.type === "burn")) {
-          this._playAudio('playAbilityProc', 'combustion', 'fire');
+          this._playAudio('playAbilityProc', 'combustion', 'fire', this._getAudioPan(e.x));
           const radius = 100 * (1 + (stats.fireMastery || 0) * 0.1) * this.getPulseRadiusMult(stats);
           const dmg = stats.damage * 0.36 * (1 + (stats.fireMastery || 0) * 0.1) * (stats.burnDamageMult || 1.0) * this.getElemDamageMult(stats, 'fire');
           for (let i = 0; i < 20; i++) this._pushParticle(e.x, e.y, '#ff6600', false);
@@ -15679,7 +15692,7 @@ class Game {
           this.shattersThisFrame++;
           const isFrozen = e.status.frozen > 0;
           if (isFrozen && typeof NeonAudio !== 'undefined' && NeonAudio && typeof NeonAudio.playHitFeedback === 'function') {
-              NeonAudio.playHitFeedback('shatter');
+              NeonAudio.playHitFeedback('shatter', this._getAudioPan(e.x));
           }
           const shatterEl = this._resolveProcElement(stats, 'frost');
           const isFireConv = shatterEl === 'fire';

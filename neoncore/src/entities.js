@@ -2857,7 +2857,12 @@ class Enemy extends Entity {
     }
 
     if (typeof NeonAudio !== 'undefined' && NeonAudio && typeof NeonAudio.playHitFeedback === 'function') {
-      NeonAudio.playHitFeedback('shatter');
+      const shatterPan = (activeGame && typeof activeGame._getAudioPan === 'function')
+        ? activeGame._getAudioPan(this.x)
+        : ((typeof NeonAudio.computeStereoPan === 'function' && activeGame && activeGame.player)
+          ? NeonAudio.computeStereoPan(this.x, activeGame.player.x, 600)
+          : 0);
+      NeonAudio.playHitFeedback('shatter', shatterPan);
     }
     return true;
   }

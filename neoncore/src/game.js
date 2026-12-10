@@ -2,6 +2,14 @@
 
 const _isMarkedForDeletion = (item) => !item || item.markedForDeletion;
 const _isConsumedPortal = (portal) => !portal || portal.consumed;
+const BOSS_TELEGRAPH_CUE_MAP = Object.freeze({
+  line_beam: 'beam_charge',
+  ring_donut: 'donut_charge',
+  line_dash: 'dash_charge',
+  cone_fan: 'fan_charge',
+  circle: 'circle_charge',
+  teleport_rift: 'teleport'
+});
 
 const BIOME_VISUAL_THEMES = Object.freeze({
   void: Object.freeze({
@@ -263,6 +271,8 @@ class Game {
     this._broadphasePulseScratch = [];
     this._broadphaseAuraScratch = [];
     this._broadphaseEntityScratch = [];
+    this._clipWallScratch = [];
+    this._clipResultScratch = { x: 0, y: 0, clipped: false, t: 1, wall: null };
 
     
     this.statManager = new StatManager();
@@ -454,6 +464,8 @@ class Game {
 
     // Clockwork Boss Arena, Overdrive Jump, Sector Bounties & Nemesis Vendetta State (v3.0)
     this.activeBossArena = null;
+    this.architectArena = null;
+    this._closeArchitectArena();
     this.overdriveChain = 0;
     this.activeSectorBounty = null;
     this._bountyCooldown = 0;
@@ -1684,6 +1696,298 @@ class Game {
     return false;
   }
 
+  _shouldHideSanctumGroundObjects() {
+    return this._isArchitectFightActive() || Boolean(this.architectArena && this.architectArena.awaitingReturnPortal);
+  }
+
+  _createArchitectArena(cx, cy, boss) {
+    const rawWalls = [
+      [cx - 360, cy - 165, cx - 210, cy - 165],
+      [cx + 210, cy - 165, cx + 360, cy - 165],
+      [cx - 360, cy + 165, cx - 210, cy + 165],
+      [cx + 210, cy + 165, cx + 360, cy + 165]
+    ];
+    const thickness = 16;
+    const walls = [];
+    for (let i = 0; i < rawWalls.length; i++) {
+      const [x1, y1, x2, y2] = rawWalls[i];
+      walls.push({
+        id: `arch_wall_${i}`,
+        x1,
+        y1,
+        x2,
+        y2,
+        color: '#ffd700',
+        thickness,
+        minX: Math.min(x1, x2) - thickness,
+        maxX: Math.max(x1, x2) + thickness,
+        minY: Math.min(y1, y2) - thickness,
+        maxY: Math.max(y1, y2) + thickness,
+        isSectorDivider: false,
+        _stamp: 0
+      });
+    }
+    const bossMaxHp = (boss && Number.isFinite(boss.maxHp)) ? boss.maxHp : 4000;
+    const turretHp = Math.max(120, Math.round(bossMaxHp * 0.012));
+    const turretCoords = [
+      [cx - 520, cy - 380],
+      [cx + 520, cy - 380],
+      [cx - 520, cy + 380],
+      [cx + 520, cy + 380]
+    ];
+    const turrets = [];
+    for (let i = 0; i < turretCoords.length; i++) {
+      const [tx, ty] = turretCoords[i];
+      turrets.push({
+        id: `arch_turret_${i}`,
+        index: i,
+        isArenaTurret: true,
+        x: tx,
+        y: ty,
+        radius: 24,
+        hp: turretHp,
+        maxHp: turretHp,
+        state: 'active',
+        cooldown: 2.2 + i * 0.7,
+        telegraphTimer: 0,
+        telegraphDuration: 0.85,
+        aimAngle: Math.atan2((cy + 560) - ty, cx - tx),
+        overloadTimer: 0,
+        hitFlashTimer: 0,
+        markedForDeletion: false
+      });
+    }
+    return {
+      kind: 'architect',
+      cx,
+      cy,
+      radius: 1050,
+      walls,
+      turrets,
+      bossRef: boss || null,
+      awaitingReturnPortal: false
+    };
+  }
+
+  _closeArchitectArena() {
+    if (this.world && Array.isArray(this.world._transientWalls)) {
+      this.world._transientWalls.length = 0;
+    }
+    if (this.activeBossArena && this.activeBossArena.kind === 'architect') {
+      this.activeBossArena = null;
+    }
+    if (Array.isArray(this.returnPortals)) {
+      for (let i = 0; i < this.returnPortals.length; i++) {
+        const p = this.returnPortals[i];
+        if (p && p.portalKind === 'architect_return') {
+          p.consumed = true;
+        }
+      }
+      if (typeof NeonSystems !== 'undefined' && NeonSystems && typeof NeonSystems.compactInPlace === 'function') {
+        NeonSystems.compactInPlace(this.returnPortals, _isConsumedPortal);
+      }
+    }
+    if (this.architectArena) {
+      if (Array.isArray(this.architectArena.turrets)) {
+        for (let i = 0; i < this.architectArena.turrets.length; i++) {
+          const t = this.architectArena.turrets[i];
+          if (t) {
+            t.state = 'disabled';
+            t.telegraphTimer = 0;
+            t.markedForDeletion = true;
+          }
+        }
+      }
+      this.architectArena = null;
+    }
+    if (this._aimTarget && this._aimTarget.isArenaTurret) {
+      this._aimTarget = null;
+    }
+  }
+
+  _overloadArchitectTurret(t) {
+    if (!t || t.state !== 'active') return false;
+    t.hp = 0;
+    t.state = 'overloaded';
+    t.overloadTimer = 16.0;
+    t.telegraphTimer = 0;
+    t.cooldown = 0;
+    if (this._aimTarget === t) {
+      this._aimTarget = null;
+    }
+
+    const shockR = 230;
+    this._emitCounterplayShockwave(t, shockR, 0.48);
+    this._pushShockwave({
+      x: t.x,
+      y: t.y,
+      r: Math.max(14, t.radius || 24),
+      maxR: shockR,
+      color: '#ffd700',
+      life: 0.36,
+      maxLife: 0.36
+    }, true);
+    this._playAudio('playBossTelegraph', 'shatter', this._getAudioPan(t.x));
+    this.triggerShake(6.5, 0.22);
+    if (this.particles) {
+      for (let k = 0; k < 12; k++) {
+        this._pushParticle(t.x, t.y, k % 2 === 0 ? '#00ffaa' : '#ffd700', false);
+      }
+    }
+
+    let boss = this.architectArena && this.architectArena.bossRef;
+    if ((!boss || boss.markedForDeletion || boss.hp <= 0) && Array.isArray(this.enemies)) {
+      for (let i = 0; i < this.enemies.length; i++) {
+        const e = this.enemies[i];
+        if (e && e.isArchitectBoss && !e.markedForDeletion && e.hp > 0) {
+          boss = e;
+          break;
+        }
+      }
+    }
+    let exposedBoss = false;
+    if (boss && !boss.markedForDeletion && boss.hp > 0) {
+      const distToBoss = Math.hypot(boss.x - t.x, boss.y - t.y);
+      if (distToBoss <= shockR + (boss.radius || 0)) {
+        exposedBoss = true;
+        if ((boss.matrixShield || 0) > 0) {
+          boss.matrixShield = 0;
+          if (typeof boss._onShieldShatter === 'function') {
+            boss._onShieldShatter('matrix', {
+              canStagger: boss.hp > 0,
+              hitAngle: Math.atan2(boss.y - t.y, boss.x - t.x)
+            });
+          }
+        }
+        boss.exposedTimer = Math.max(boss.exposedTimer || 0, 3.2);
+      }
+    }
+    if (exposedBoss) {
+      this._playAudio('playCounterplayCue', 'expose_dodge');
+    }
+
+    if (typeof FloatingText !== 'undefined' && this.floatingTexts) {
+      this.floatingTexts.push(
+        new FloatingText(
+          t.x,
+          t.y - 40,
+          exposedBoss ? 'TURRET OVERLOADED! ARCHITECT EXPOSED!' : 'TURRET OVERLOADED!',
+          '#00ffaa',
+          1.2,
+          1.7
+        )
+      );
+    }
+    return true;
+  }
+
+  _updateArchitectArena(dt, stats) {
+    const arena = this.architectArena;
+    if (!arena || arena.awaitingReturnPortal || !Array.isArray(arena.turrets)) return;
+    let boss = arena.bossRef;
+    if ((!boss || boss.markedForDeletion || boss.hp <= 0) && Array.isArray(this.enemies)) {
+      for (let i = 0; i < this.enemies.length; i++) {
+        const e = this.enemies[i];
+        if (e && e.isArchitectBoss && !e.markedForDeletion && e.hp > 0) {
+          boss = e;
+          arena.bossRef = e;
+          break;
+        }
+      }
+    }
+    if (!boss || boss.markedForDeletion || boss.hp <= 0) return;
+
+    const archPhase = Math.max(
+      1,
+      Math.min(
+        5,
+        boss._archPhase ||
+          (boss._bossEnraged ? 5 : (boss._enteredPhase4 ? 4 : (boss._enteredPhase3 ? 3 : (boss._enteredPhase2 ? 2 : 1))))
+      )
+    );
+    const projDmg = Math.max(10, Math.round((boss.damage || 35) * 0.22));
+    const projSpeed = 345;
+    const spreadOffsets = [-0.14, 0, 0.14];
+
+    for (let i = 0; i < arena.turrets.length; i++) {
+      const t = arena.turrets[i];
+      if (!t || t.state === 'disabled') continue;
+      if ((t.hitFlashTimer || 0) > 0) {
+        t.hitFlashTimer = Math.max(0, t.hitFlashTimer - dt);
+      }
+      if (t.state === 'overloaded') {
+        t.overloadTimer = Math.max(0, (t.overloadTimer || 0) - dt);
+        if (t.overloadTimer <= 0 && archPhase >= 4) {
+          t.state = 'active';
+          t.hp = t.maxHp;
+          t.markedForDeletion = false;
+          t.telegraphTimer = 0;
+          t.cooldown = 1.6;
+          this._pushShockwave({
+            x: t.x,
+            y: t.y,
+            r: Math.max(12, t.radius || 24),
+            maxR: 110,
+            color: '#ffaa22',
+            life: 0.34,
+            maxLife: 0.34
+          }, false);
+          this._playAudio('playArenaTurretCue', 'reboot', this._getAudioPan(t.x));
+          if (typeof FloatingText !== 'undefined' && this.floatingTexts) {
+            this.floatingTexts.push(new FloatingText(t.x, t.y - 36, 'TURRET REBOOTED!', '#ffaa22', 1.05, 1.4));
+          }
+        }
+        continue;
+      }
+
+      if (t.hp <= 0) {
+        this._overloadArchitectTurret(t);
+        continue;
+      }
+
+      if ((t.telegraphTimer || 0) > 0) {
+        if (t.telegraphTimer > 0.25 && this.player && Number.isFinite(this.player.x) && Number.isFinite(this.player.y)) {
+          t.aimAngle = Math.atan2(this.player.y - t.y, this.player.x - t.x);
+        }
+        t.telegraphTimer = Math.max(0, t.telegraphTimer - dt);
+        if (t.telegraphTimer <= 0) {
+          t.cooldown = 3.2;
+          if (typeof EnemyProjectile !== 'undefined' && Array.isArray(this.enemyProjectiles)) {
+            this._playAudio('playArenaTurretCue', 'fire', this._getAudioPan(t.x));
+            for (let k = 0; k < spreadOffsets.length; k++) {
+              const a = t.aimAngle + spreadOffsets[k];
+              const ep = new EnemyProjectile(
+                t.x + Math.cos(a) * ((t.radius || 24) + 4),
+                t.y + Math.sin(a) * ((t.radius || 24) + 4),
+                Math.cos(a) * projSpeed,
+                Math.sin(a) * projSpeed,
+                projDmg,
+                false,
+                0,
+                0,
+                6,
+                '#ffaa22',
+                980
+              );
+              ep.sourceSectorId = null;
+              this.enemyProjectiles.push(ep);
+            }
+          }
+        }
+      } else {
+        t.cooldown = Math.max(0, (t.cooldown || 0) - dt);
+        if (t.cooldown <= 0 && this.player && Number.isFinite(this.player.x) && Number.isFinite(this.player.y)) {
+          t.telegraphDuration = 0.85;
+          t.telegraphTimer = 0.85;
+          t.aimAngle = Math.atan2(this.player.y - t.y, this.player.x - t.x);
+          if (typeof NeonAudio !== 'undefined' && NeonAudio && typeof NeonAudio.playEnemyTelegraph === 'function') {
+            NeonAudio.playEnemyTelegraph('aim_lock', this._getAudioPan(t.x));
+          }
+        }
+      }
+    }
+  }
+
   _isEchoPadUnlocked(pad) {
     if (!pad) return false;
     if (pad.kind === 'outpost') {
@@ -2198,6 +2502,55 @@ class Game {
       return (stats && stats.attributeMilestones && stats.attributeMilestones.dp30) ? 1.25 : 1.0;
   }
 
+  /**
+   * Evaluates conditional target damage multipliers (direct hits or 0.50x capped procs).
+   * @param {object} e - Target enemy entity.
+   * @param {object} stats - Player stat snapshot.
+   * @param {object} [opts] - Evaluation options ({ isProc }).
+   * @returns {number} Damage multiplier >= 1.0.
+   */
+  getTargetSynergyMult(e, stats, opts = {}) {
+      if (!e || !stats) return 1.0;
+      const isProc = Boolean(opts && opts.isProc);
+      const syn = stats.synergyBonuses || {};
+      const vsBurning = Number(syn.vsBurning) || 0;
+      const vsChilled = Number(syn.vsChilled) || 0;
+      const vsToxShock = Number(syn.vsToxShock) || 0;
+      const vsBleedHoly = Number(syn.vsBleedHoly) || 0;
+      const vsPetrifiedExposed = Number(syn.vsPetrifiedExposed) || 0;
+      const eliteSlayer = Number(syn.eliteSlayer) || 0;
+
+      const status = e.status || null;
+      const dots = Array.isArray(e.dots) ? e.dots : null;
+      let hasBurn = false;
+      let hasPoison = false;
+      let hasBleed = false;
+      if (dots && dots.length > 0 && (vsBurning > 0 || vsToxShock > 0 || vsBleedHoly > 0)) {
+          for (let i = 0; i < dots.length; i++) {
+              const d = dots[i];
+              if (!d) continue;
+              if (d.type === 'burn') hasBurn = true;
+              else if (d.type === 'poison') hasPoison = true;
+              else if (d.type === 'bleed') hasBleed = true;
+          }
+      }
+
+      let condMult = 1.0;
+      if (vsBurning > 0 && hasBurn) condMult += vsBurning;
+      if (vsChilled > 0 && status && (status.chilled > 0 || status.frozen > 0)) condMult += vsChilled;
+      if (vsToxShock > 0 && ((status && status.shocked > 0) || hasPoison)) condMult += vsToxShock;
+      if (vsBleedHoly > 0 && (hasBleed || (e.holyMarkedTimer || 0) > 0)) condMult += vsBleedHoly;
+      if (vsPetrifiedExposed > 0 && ((status && status.petrified > 0) || (e.exposedTimer || 0) > 0 || (e._staggerTimer || 0) > 0)) {
+          condMult += vsPetrifiedExposed;
+      }
+      const eliteBoost = eliteSlayer + ((stats.attributeMilestones && stats.attributeMilestones.dp15) ? 0.15 : 0);
+      if ((e.isElite || e.isBoss) && eliteBoost > 0) condMult += eliteBoost;
+      if (!isProc && stats.specialEffects && stats.specialEffects.cullingStrike && e.isBoss && !e.isBossPylon && e.hp > 0 && e.maxHp > 0 && (e.hp / e.maxHp) <= 0.25) {
+          condMult += 0.25;
+      }
+      return isProc ? Math.min(1.35, 1 + (condMult - 1) * 0.50) : condMult;
+  }
+
   _resolveProcElement(stats, baseEl = 'none') {
       if (stats && stats.specialEffects && stats.specialEffects.avatarOfFire) return 'fire';
       return baseEl;
@@ -2357,12 +2710,13 @@ class Game {
           if (!e || e.markedForDeletion) continue;
           if (Math.hypot(this.player.x - e.x, this.player.y - e.y) < radius) {
               const wasBurning = Boolean(e.dots && e.dots.some(d => d.type === 'burn'));
-              e.takeDamage(dmg, dmgOpts);
+              const novaHitDmg = dmg * this.getTargetSynergyMult(e, stats, { isProc: true });
+              e.takeDamage(novaHitDmg, dmgOpts);
               if (novaEl === 'fire') {
-                  this._applyScaledDot(e, Math.max(2, dmg * 0.40 * (stats.burnDamageMult || 1.0)), 3.5 * statusDurMult, 'burn');
+                  this._applyScaledDot(e, Math.max(2, novaHitDmg * 0.40 * (stats.burnDamageMult || 1.0)), 3.5 * statusDurMult, 'burn');
                   this._triggerThermalFlare(e, stats, wasBurning, dmgOpts);
               } else {
-                  this._applyScaledDot(e, Math.max(2, dmg * 0.40), 3.5 * statusDurMult, 'bleed');
+                  this._applyScaledDot(e, Math.max(2, novaHitDmg * 0.40), 3.5 * statusDurMult, 'bleed');
               }
               hitCount++;
           }
@@ -2395,16 +2749,17 @@ class Game {
           if (!e || e.markedForDeletion) continue;
           if (Math.hypot(this.player.x - e.x, this.player.y - e.y) < radius) {
               const wasBurning = Boolean(e.dots && e.dots.some(d => d.type === 'burn'));
+              const novaHitDmg = dmg * this.getTargetSynergyMult(e, stats, { isProc: true });
               if (novaEl === 'fire') {
-                  e.takeDamage(dmg, dmgOpts);
-                  this._applyScaledDot(e, Math.max(2, dmg * 0.45 * (stats.burnDamageMult || 1.0)), 3.0 * statusMult, 'burn');
+                  e.takeDamage(novaHitDmg, dmgOpts);
+                  this._applyScaledDot(e, Math.max(2, novaHitDmg * 0.45 * (stats.burnDamageMult || 1.0)), 3.0 * statusMult, 'burn');
                   this._triggerThermalFlare(e, stats, wasBurning, dmgOpts);
               } else {
                   if (!e.isBossPylon && (!e.isBoss || (e._ccImmuneTimer || 0) <= 0)) {
                       e.status.frozen = Math.max(e.status.frozen || 0, e.isBoss ? 0.55 : (2.0 * statusMult));
                       if (e.isBoss) e._ccImmuneTimer = 3.6;
                   }
-                  e.takeDamage(dmg, dmgOpts);
+                  e.takeDamage(novaHitDmg, dmgOpts);
               }
           }
       }
@@ -2437,7 +2792,10 @@ class Game {
       const e = candidates[i];
       if (!e || e.markedForDeletion || e.hp <= 0) continue;
       if (Math.hypot(e.x - px, e.y - py) <= effectiveRadius + (e.radius || 14)) {
-        e.takeDamage(cleanDmg, dmgOpts);
+        const synMult = (activeStats && !(opts && opts.skipSynergy))
+          ? this.getTargetSynergyMult(e, activeStats, { isProc: true })
+          : 1.0;
+        e.takeDamage(cleanDmg * synMult, dmgOpts);
       }
     }
     if (this.particles) {
@@ -2820,6 +3178,11 @@ class Game {
     if (this.activeBossArena) {
       this._resolveActiveBossArenaBoundary(this.player, false);
     }
+    if (this.architectArena && this.architectArena.awaitingReturnPortal && this.player) {
+      if (Math.hypot(this.player.x - this.architectArena.cx, this.player.y - this.architectArena.cy) > 1250) {
+        this._closeArchitectArena();
+      }
+    }
 
     // Smooth camera follow + boss prelude focus pan + shake decay
     if (this.camera) {
@@ -2945,14 +3308,15 @@ class Game {
                 const scDmg = stats.damage * (1.5 + (stats.stormMastery || 0) * 0.5) * this.getElemDamageMult(stats, scEl);
                 for (const item of targets) {
                     const e = item.e;
+                    const scHitDmg = scDmg * this.getTargetSynergyMult(e, stats, { isProc: true });
                     this.lightnings.push(new Lightning(this.player.x, this.player.y, e.x, e.y, beamColor, true));
                     if (isFireConv) {
                         const wasBurn = Boolean(e.dots && e.dots.some(d => d.type === 'burn'));
-                        e.takeDamage(scDmg, dmgOpts);
-                        e.applyDot(Math.max(2, scDmg * 0.6 * (stats.burnDamageMult || 1.0)), 3.0 * statusDurMult, "burn");
+                        e.takeDamage(scHitDmg, dmgOpts);
+                        e.applyDot(Math.max(2, scHitDmg * 0.6 * (stats.burnDamageMult || 1.0)), 3.0 * statusDurMult, "burn");
                         this._triggerThermalFlare(e, stats, wasBurn, dmgOpts);
                     } else {
-                        e.takeDamage(scDmg, dmgOpts);
+                        e.takeDamage(scHitDmg, dmgOpts);
                         e.status.shocked = Math.max(e.status.shocked || 0, 2.0 * statusDurMult);
                     }
                 }
@@ -2979,17 +3343,18 @@ class Game {
                 const e = eqCandidates[ei];
                 if (!e || e.markedForDeletion || e.isBossPylon) continue;
                 if (Math.hypot(this.player.x - e.x, this.player.y - e.y) < eqRadius) {
+                    const eqHitDmg = eqDmg * this.getTargetSynergyMult(e, stats, { isProc: true });
                     if (isFireConv) {
                         const wasBurn = Boolean(e.dots && e.dots.some(d => d.type === 'burn'));
-                        e.takeDamage(eqDmg, dmgOpts);
-                        e.applyDot(Math.max(2, eqDmg * 0.6 * (stats.burnDamageMult || 1.0)), 3.0 * statusDurMult, "burn");
+                        e.takeDamage(eqHitDmg, dmgOpts);
+                        e.applyDot(Math.max(2, eqHitDmg * 0.6 * (stats.burnDamageMult || 1.0)), 3.0 * statusDurMult, "burn");
                         this._triggerThermalFlare(e, stats, wasBurn, dmgOpts);
                     } else {
                         if (!e.isBoss || (e._ccImmuneTimer || 0) <= 0) {
                             e.status.petrified = Math.max(e.status.petrified || 0, e.isBoss ? 0.65 : (1.2 * statusDurMult));
                             if (e.isBoss) e._ccImmuneTimer = 3.6;
                         }
-                        e.takeDamage(eqDmg, dmgOpts);
+                        e.takeDamage(eqHitDmg, dmgOpts);
                     }
                 }
             }
@@ -3076,7 +3441,8 @@ class Game {
                 const e = faCandidates[fi];
                 if (!e || e.markedForDeletion) continue;
                 if (Math.hypot(this.player.x - e.x, this.player.y - e.y) < auraRadius) {
-                    e.applyDot(fireAuraDmg, 1.0 * statusDurMult, "burn");
+                    const auraSynMult = this.getTargetSynergyMult(e, stats, { isProc: true });
+                    e.applyDot(fireAuraDmg * auraSynMult, 1.0 * statusDurMult, "burn");
                 }
             }
         }
@@ -3098,7 +3464,8 @@ class Game {
                 const e = coCandidates[ci];
                 if (!e || e.markedForDeletion) continue;
                 if (Math.hypot(this.player.x - e.x, this.player.y - e.y) < auraRadius) {
-                    e.applyDot(consecDmg, 1.0 * statusDurMult, "burn");
+                    const consecSynMult = this.getTargetSynergyMult(e, stats, { isProc: true });
+                    e.applyDot(consecDmg * consecSynMult, 1.0 * statusDurMult, "burn");
                 }
             }
         }
@@ -3399,6 +3766,7 @@ class Game {
         }
     }
     this.updateBossTelegraphs(dt, stats);
+    this._updateArchitectArena(dt, stats);
     for (let i = 0; i < this.xpOrbs.length; i++) this.xpOrbs[i].update(dt, this.canvas);
     for (let i = 0; i < this.bossOrbs.length; i++) this.bossOrbs[i].update(dt, this.canvas);
     for (let i = 0; i < this.particles.length; i++) this.particles[i].update(dt);
@@ -3494,7 +3862,20 @@ class Game {
         compact(this.enemyExplosions, _isMarkedForDeletion);
         compact(this.enemyAcidPools, _isMarkedForDeletion);
     }
-    if (this._aimTarget && (!this._isValidAimTarget(this._aimTarget) || (this.enemies && this.enemies.indexOf(this._aimTarget) === -1))) {
+    if (!this.bossPrelude && this.architectArena && !this.architectArena.awaitingReturnPortal) {
+        const abRef = this.architectArena.bossRef;
+        if (!abRef || abRef.markedForDeletion || abRef.hp <= 0 || (this.enemies && this.enemies.indexOf(abRef) === -1)) {
+            this._closeArchitectArena();
+        }
+    }
+    if (
+        this._aimTarget && (
+            !this._isValidAimTarget(this._aimTarget) ||
+            (this._aimTarget.isArenaTurret
+                ? (!this.architectArena || !Array.isArray(this.architectArena.turrets) || this.architectArena.turrets.indexOf(this._aimTarget) === -1)
+                : (this.enemies && this.enemies.indexOf(this._aimTarget) === -1))
+        )
+    ) {
         this._aimTarget = null;
     }
 
@@ -3602,6 +3983,7 @@ class Game {
       }
 
       const architectArenaClean = this._isArchitectFightActive();
+      const hideSanctumGround = this._shouldHideSanctumGroundObjects();
 
       // 1a. Outer-Rim & Boss Return Portals -> Teleport to Void Sanctum center
       if (!architectArenaClean) {
@@ -3611,7 +3993,7 @@ class Game {
       }
 
       // 1b. Sanctum Echo Entities & Architect Conduit
-      if (!architectArenaClean && this.world.sanctumEntities) {
+      if (!hideSanctumGround && this.world.sanctumEntities) {
         for (const ent of this.world.sanctumEntities) {
           if (ent.cooldown > 0) ent.cooldown = Math.max(0, ent.cooldown - dt);
           if (ent.hintCooldown > 0) ent.hintCooldown = Math.max(0, ent.hintCooldown - dt);
@@ -3683,7 +4065,7 @@ class Game {
 
       // 2. Sanctum Echo Warp Pads (Outpost + Citadel + Deep Abyss Warps, bidirectional repeatable)
       for (const pad of this.world.echoPads) {
-        if (architectArenaClean) continue;
+        if (hideSanctumGround) continue;
         if (!this._isEchoPadUnlocked(pad)) continue;
         const dist = Math.hypot(this.player.x - pad.x, this.player.y - pad.y);
         if (pad._cooldown > 0) {
@@ -3835,7 +4217,7 @@ class Game {
 
       // 3. Daily Seeded Rift Pad in Void Sanctum (first 30s)
       const dp = this.world.dailyPad;
-      if (!architectArenaClean && dp && !this.isDailyRun && !dp.active && this.runTime < 30) {
+      if (!hideSanctumGround && dp && !this.isDailyRun && !dp.active && this.runTime < 30) {
         const dist = Math.hypot(this.player.x - dp.x, this.player.y - dp.y);
         if (dist <= dp.radius + this.player.radius) {
           dp.progress += dt;
@@ -4629,8 +5011,16 @@ class Game {
       return;
     }
     const allPortals = [];
-    if (Array.isArray(this.world.rimPortals)) allPortals.push(...this.world.rimPortals);
-    if (Array.isArray(this.returnPortals)) allPortals.push(...this.returnPortals);
+    const archPortalFilter = Boolean(this.architectArena);
+    if (Array.isArray(this.world.rimPortals) && !archPortalFilter) allPortals.push(...this.world.rimPortals);
+    if (Array.isArray(this.returnPortals)) {
+      for (let i = 0; i < this.returnPortals.length; i++) {
+        const p = this.returnPortals[i];
+        if (!p) continue;
+        if (archPortalFilter && p.portalKind !== 'architect_return') continue;
+        allPortals.push(p);
+      }
+    }
 
     let bestPortal = null;
     let bestDist = Infinity;
@@ -4694,14 +5084,30 @@ class Game {
             this.setBanner(`OVERDRIVE JUMP x${this.overdriveChain}!`, `${nextSec.name} • +${this.overdriveChain * 50}% MATTER & LOOT`, '#ff44ff', 4.2, 3, true);
             break;
           }
+          const wasArchitectReturn = portal.portalKind === 'architect_return';
+          if (wasArchitectReturn) {
+            this._closeArchitectArena();
+          }
           const maxHull = stats.maxHp || this.player.maxHp || 100;
           this.player.hp = Math.min(maxHull, this.player.hp + Math.round(maxHull * 0.20));
           if (this.player.maxEnergyShield > 0) {
             this.player.energyShield = this.player.maxEnergyShield;
           }
           this.lastSanctumReturnAt = this.runTime || 0;
-          this.teleportPlayerTo(this.world.center, this.world.center, 'SANCTUM RETURN PORTAL (+20% HULL)', '#00ffff');
-          this.setBanner('RETURNED TO SANCTUM', 'OPEN PAUSE MENU TO EXTRACT (+20% BONUS) OR WARP OUT', '#00ffff', 4.0, 2, false);
+          this.teleportPlayerTo(
+            this.world.center,
+            this.world.center,
+            wasArchitectReturn ? 'SANCTUM RESTORED (+20% HULL)' : 'SANCTUM RETURN PORTAL (+20% HULL)',
+            wasArchitectReturn ? '#ffd700' : '#00ffff'
+          );
+          this.setBanner(
+            wasArchitectReturn ? 'ARCHITECT REALM CLEARED' : 'RETURNED TO SANCTUM',
+            'OPEN PAUSE MENU TO EXTRACT (+20% BONUS) OR WARP OUT',
+            wasArchitectReturn ? '#ffd700' : '#00ffff',
+            4.0,
+            2,
+            false
+          );
           break;
         } else if (portal.progress > 0) {
           this.warpChannel = {
@@ -5041,6 +5447,21 @@ class Game {
         this.floatingTexts.push(new FloatingText(m.x, m.y - 45, `${m.name} CITADEL ARENA SEALED!`, m.color, 1.25, 1.8));
       }
     } else if (bp.kind === 'architect') {
+      const cx = this.world ? this.world.center : 48000;
+      const cy = this.world ? this.world.center : 48000;
+      bx = cx;
+      by = cy - 340;
+      if (this.enemyAcidPools) this.enemyAcidPools.length = 0;
+      if (this.enemyProjectiles) this.enemyProjectiles.length = 0;
+      if (this.enemyExplosions) this.enemyExplosions.length = 0;
+      if (Array.isArray(this.enemies)) {
+        for (let oi = 0; oi < this.enemies.length; oi++) {
+          const oe = this.enemies[oi];
+          if (oe && !oe.isBoss && !oe.isBossRetinue && Math.hypot(oe.x - cx, oe.y - cy) <= 1600) {
+            oe.markedForDeletion = true;
+          }
+        }
+      }
       const phaseCfg = this.getActivePhaseConfig();
       const pNum = Math.max(1, phaseCfg.phase || 1);
       const sLvl = pNum >= 4 ? Math.max(1, phaseCfg.singularityLevel || 1) : 1;
@@ -5062,6 +5483,20 @@ class Game {
       boss.color = '#ffffff';
       this.applyPhaseAndModifiersToEnemy(boss);
       this.enemies.push(boss);
+      if (!this.isDescentMode) {
+        this.architectArena = this._createArchitectArena(cx, cy, boss);
+        if (this.world) this.world._transientWalls = this.architectArena.walls;
+        this.activeBossArena = {
+          kind: 'architect',
+          element: 'architect',
+          color: '#ffd700',
+          cx,
+          cy,
+          radius: 1050,
+          bossRef: boss
+        };
+        this.teleportPlayerTo(cx, cy + 560, 'ARCHITECT SUB-SPACE ARENA', '#ffd700');
+      }
       retinuePool = ['sentinel', 'rogue', 'shieldbearer', 'commander'];
       retinueCount = 4;
       retinueScale = { hpScaling: Math.max(45, baseHp * 0.03), dmgMult: 1.15, speedScaling: 118 };
@@ -5194,7 +5629,7 @@ class Game {
     const checkLos = this.world && typeof this.world.hitWall === 'function' && !this.isDescentMode;
     const hasLineOfSight = (ex, ey, dist) => {
       if (!checkLos) return true;
-      const steps = Math.max(2, Math.ceil(dist / 45));
+      const steps = Math.max(2, Math.ceil(dist / 24));
       const dx = ex - this.player.x;
       const dy = ey - this.player.y;
       for (let s = 1; s < steps; s++) {
@@ -5230,6 +5665,24 @@ class Game {
           if (dist < minLosDist && hasLineOfSight(e.x, e.y, dist)) {
             minLosDist = dist;
             nearestLosEnemy = e;
+          }
+        }
+      }
+    }
+    if (this.architectArena && !this.architectArena.awaitingReturnPortal && Array.isArray(this.architectArena.turrets)) {
+      const archTurrets = this.architectArena.turrets;
+      for (let ti = 0; ti < archTurrets.length; ti++) {
+        const t = archTurrets[ti];
+        if (!t || t.state !== 'active' || (t.hp || 0) <= 0 || t.x < 0 || t.x > boundW || t.y < 0 || t.y > boundH) continue;
+        const dist = Math.hypot(t.x - this.player.x, t.y - this.player.y);
+        if (dist <= sightRange) {
+          if (dist < minDist) {
+            minDist = dist;
+            nearestEnemy = t;
+          }
+          if (dist < minLosDist && hasLineOfSight(t.x, t.y, dist)) {
+            minLosDist = dist;
+            nearestLosEnemy = t;
           }
         }
       }
@@ -6315,6 +6768,141 @@ class Game {
     return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
   }
 
+  _clipSegmentToWalls(x1, y1, x2, y2, pad = 0, out = null) {
+    const res = out || { x: x2, y: y2, clipped: false, t: 1, wall: null };
+    res.x = x2;
+    res.y = y2;
+    res.clipped = false;
+    res.t = 1;
+    res.wall = null;
+    if (
+      !Number.isFinite(x1) || !Number.isFinite(y1) ||
+      !Number.isFinite(x2) || !Number.isFinite(y2)
+    ) {
+      return res;
+    }
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const segLenSq = dx * dx + dy * dy;
+    if (segLenSq <= 1e-9 || !this.world || typeof this.world._getCandidateWalls !== 'function') {
+      return res;
+    }
+    const safePad = Number.isFinite(pad) ? Math.max(0, pad) : 0;
+    const segMinX = x1 < x2 ? x1 : x2;
+    const segMaxX = x1 > x2 ? x1 : x2;
+    const segMinY = y1 < y2 ? y1 : y2;
+    const segMaxY = y1 > y2 ? y1 : y2;
+    const queryPad = safePad + 28;
+    const scratch = this._clipWallScratch || (this._clipWallScratch = []);
+    const walls = this.world._getCandidateWalls(
+      segMinX - queryPad,
+      segMinY - queryPad,
+      segMaxX + queryPad,
+      segMaxY + queryPad,
+      scratch
+    );
+
+    let bestT = 1;
+    let hitWall = null;
+    const minT = 0.02;
+
+    for (let i = 0; i < walls.length; i++) {
+      const w = walls[i];
+      if (!w) continue;
+      const r = (Number.isFinite(w.thickness) ? w.thickness : 12) + safePad;
+      if (
+        segMaxX + r < w.minX || segMinX - r > w.maxX ||
+        segMaxY + r < w.minY || segMinY - r > w.maxY
+      ) {
+        continue;
+      }
+      const wx1 = w.x1;
+      const wy1 = w.y1;
+      const wx2 = w.x2;
+      const wy2 = w.y2;
+      const vx = wx2 - wx1;
+      const vy = wy2 - wy1;
+      const vLenSq = vx * vx + vy * vy;
+      const rSq = r * r;
+
+      const uOrigin = vLenSq > 1e-9
+        ? Math.max(0, Math.min(1, ((x1 - wx1) * vx + (y1 - wy1) * vy) / vLenSq))
+        : 0;
+      const cpx = wx1 + uOrigin * vx;
+      const cpy = wy1 + uOrigin * vy;
+      const odx = x1 - cpx;
+      const ody = y1 - cpy;
+      if (odx * odx + ody * ody < rSq) {
+        continue;
+      }
+
+      let wallBestT = bestT;
+
+      if (vLenSq > 1e-9) {
+        const vLen = Math.sqrt(vLenSq);
+        const nx = -vy / vLen;
+        const ny = vx / vLen;
+        const px0 = x1 - wx1;
+        const py0 = y1 - wy1;
+        const n0 = px0 * nx + py0 * ny;
+        const dn = dx * nx + dy * ny;
+        const u0 = (px0 * vx + py0 * vy) / vLenSq;
+        const du = (dx * vx + dy * vy) / vLenSq;
+
+        if (n0 >= r && dn < -1e-9) {
+          const tHit = (r - n0) / dn;
+          if (tHit > minT && tHit < wallBestT) {
+            const uHit = u0 + tHit * du;
+            if (uHit >= 0 && uHit <= 1) {
+              wallBestT = tHit;
+            }
+          }
+        }
+        if (n0 <= -r && dn > 1e-9) {
+          const tHit = (-r - n0) / dn;
+          if (tHit > minT && tHit < wallBestT) {
+            const uHit = u0 + tHit * du;
+            if (uHit >= 0 && uHit <= 1) {
+              wallBestT = tHit;
+            }
+          }
+        }
+      }
+
+      for (let endIdx = 0; endIdx < 2; endIdx++) {
+        if (endIdx === 1 && vLenSq <= 1e-9) break;
+        const cx = endIdx === 0 ? wx1 : wx2;
+        const cy = endIdx === 0 ? wy1 : wy2;
+        const ox = x1 - cx;
+        const oy = y1 - cy;
+        const c = ox * ox + oy * oy - rSq;
+        if (c < 0) continue;
+        const b = ox * dx + oy * dy;
+        if (b >= 0) continue;
+        const disc = b * b - segLenSq * c;
+        if (disc < 0) continue;
+        const tEnter = (-b - Math.sqrt(disc)) / segLenSq;
+        if (tEnter > minT && tEnter < wallBestT) {
+          wallBestT = tEnter;
+        }
+      }
+
+      if (wallBestT < bestT) {
+        bestT = wallBestT;
+        hitWall = w;
+      }
+    }
+
+    if (hitWall !== null) {
+      res.x = x1 + dx * bestT;
+      res.y = y1 + dy * bestT;
+      res.clipped = true;
+      res.t = bestT;
+      res.wall = hitWall;
+    }
+    return res;
+  }
+
   spawnBossTelegraph(spec) {
     if (!spec || !spec.boss || spec.boss.markedForDeletion || spec.boss.hp <= 0) return null;
     this.bossTelegraphs = this.bossTelegraphs || [];
@@ -6351,10 +6939,9 @@ class Game {
       spec.boss.facingAngle = tg.angle;
     }
     this.bossTelegraphs.push(tg);
-    if (typeof NeonAudio !== 'undefined' && NeonAudio.playBossTelegraph) {
-      const tgX = tg.kind === 'teleport_rift' ? tg.tx : tg.x;
-      NeonAudio.playBossTelegraph(tg.kind === 'teleport_rift' ? 'teleport' : 'attack', this._getAudioPan(tgX));
-    }
+    const cueKind = BOSS_TELEGRAPH_CUE_MAP[tg.kind] || 'attack';
+    const tgX = tg.kind === 'teleport_rift' ? tg.tx : tg.x;
+    this._playAudio('playBossTelegraph', cueKind, this._getAudioPan(tgX));
     return tg;
   }
 
@@ -6378,6 +6965,10 @@ class Game {
       if (tg.elapsed < tg.duration) continue;
 
       const boss = tg.boss;
+      const execX = tg.kind === 'teleport_rift'
+        ? tg.tx
+        : ((tg.kind === 'line_dash' || tg.kind === 'cone_fan') ? boss.x : (Number.isFinite(tg.x) ? tg.x : boss.x));
+      this._playAudio('playBossExecution', tg.kind, this._getAudioPan(execX));
       if (tg.kind === 'teleport_rift') {
         boss.x = tg.tx;
         boss.y = tg.ty;
@@ -6455,8 +7046,11 @@ class Game {
         }
         this.triggerShake(5, 0.16);
       } else if (tg.kind === 'line_beam') {
-        const ex = tg.x + Math.cos(tg.angle) * tg.length;
-        const ey = tg.y + Math.sin(tg.angle) * tg.length;
+        const rawEx = tg.x + Math.cos(tg.angle) * tg.length;
+        const rawEy = tg.y + Math.sin(tg.angle) * tg.length;
+        const clip = this._clipSegmentToWalls(tg.x, tg.y, rawEx, rawEy, 0, this._clipResultScratch);
+        const ex = clip.x;
+        const ey = clip.y;
         const pDist = this._pointToSegDist(this.player.x, this.player.y, tg.x, tg.y, ex, ey);
         if (pDist <= (tg.width * 0.5) + pRadius * 0.45) {
           this.handleDamageTaken(tg.damage, stats, { sourceEnemy: boss });
@@ -6755,6 +7349,7 @@ class Game {
         }
         if (e.hp <= 0 && !e.markedForDeletion) {
           e.markedForDeletion = true;
+          e.deathProcessed = true;
           this.processEnemyDeath(e, stats);
         }
         return;
@@ -7373,29 +7968,25 @@ class Game {
                 }
               }
             }
-            if (effectiveEl === 'holy') {
-              e.holyMarkedTimer = Math.max(e.holyMarkedTimer || 0, 4.0 * statusDurMult);
-            }
             const preBurning = Boolean(e.dots && e.dots.some(d => d.type === 'burn'));
             const preChilled = Boolean(e.status && e.status.chilled > 0);
             const preChillFreeze = Boolean(preChilled || (e.status && e.status.frozen > 0));
             const preToxShock = Boolean((e.status && e.status.shocked > 0) || (e.dots && e.dots.some(d => d.type === 'poison')));
 
             const syn = stats.synergyBonuses || {};
-            let condMult = 1.0;
-            if (preBurning && syn.vsBurning > 0) condMult += syn.vsBurning;
-            if (preChillFreeze && syn.vsChilled > 0) condMult += syn.vsChilled;
-            if (preToxShock && syn.vsToxShock > 0) condMult += syn.vsToxShock;
-            const eliteBoost = (syn.eliteSlayer || 0) + ((stats.attributeMilestones && stats.attributeMilestones.dp15) ? 0.15 : 0);
-            if ((e.isElite || e.isBoss) && eliteBoost > 0) condMult += eliteBoost;
-            if (stats.specialEffects && stats.specialEffects.cullingStrike && e.isBoss && !e.isBossPylon && e.hp > 0 && e.maxHp > 0 && (e.hp / e.maxHp) <= 0.25) {
-                condMult += 0.25;
-            }
+            const condMult = this.getTargetSynergyMult(e, stats, { isProc: false });
+            const preProcSynMult = this.getTargetSynergyMult(e, stats, { isProc: true });
             dmg *= condMult;
+            if (effectiveEl === 'holy') {
+              e.holyMarkedTimer = Math.max(e.holyMarkedTimer || 0, 4.0 * statusDurMult);
+            }
 
             this.hitsLanded = (this.hitsLanded || 0) + 1;
             if (syn.kineticNovaEvery > 0 && this.hitsLanded % syn.kineticNovaEvery === 0) {
-                this.triggerLocalKineticPulse(e.x, e.y, 95, stats.damage * 0.85, '#00eeff', stats);
+                const knDef = (typeof NeonSystems !== 'undefined' && NeonSystems?.SYNERGY_AFFIX_DEFS?.kinetic_nova) || null;
+                const knRadius = knDef?.pulseRadius || 95;
+                const knDmgMult = knDef?.pulseDamageMult || 0.85;
+                this.triggerLocalKineticPulse(e.x, e.y, knRadius, stats.damage * knDmgMult, '#00eeff', stats);
             }
             if ((ht.plasmaSurge || 0) > 0) {
                 if (this.hitsLanded % 5 === 0) {
@@ -7627,7 +8218,7 @@ class Game {
                   const tsColor = isFireConv ? '#ff6622' : '#00ffff';
                   this._playAudio('playAbilityProc', 'thunderstrike', tsEl, hitPan);
                   this.lightnings.push(new Lightning(e.x, e.y - 500, e.x, e.y, tsColor));
-                  dmg += stats.damage * 1.15 * tsElemMult;
+                  dmg += stats.damage * 1.15 * tsElemMult * preProcSynMult;
                   for (let i = 0; i < 8; i++) this._pushParticle(e.x, e.y, tsColor, false);
                   const tsRange = 150 * this.getPulseRadiusMult(stats);
                   const tsList = bp
@@ -7638,14 +8229,15 @@ class Game {
                   for (let ti = 0; ti < tsList.length; ti++) {
                       const other = tsList[ti];
                       if (other !== e && !other.markedForDeletion && Math.hypot(other.x - e.x, other.y - e.y) < tsRange) {
+                          const tsArcHitDmg = tsArcDmg * this.getTargetSynergyMult(other, stats, { isProc: true });
                           this.lightnings.push(new Lightning(e.x, e.y, other.x, other.y, tsColor));
                           if (isFireConv) {
                               const otherWasBurn = Boolean(other.dots && other.dots.some(d => d.type === 'burn'));
-                              other.takeDamage(tsArcDmg, dmgOpts);
-                              other.applyDot(Math.max(2, tsArcDmg * 0.6 * (stats.burnDamageMult || 1.0)), 3.0 * statusDurMult, "burn");
+                              other.takeDamage(tsArcHitDmg, dmgOpts);
+                              other.applyDot(Math.max(2, tsArcHitDmg * 0.6 * (stats.burnDamageMult || 1.0)), 3.0 * statusDurMult, "burn");
                               this._triggerThermalFlare(other, stats, otherWasBurn, dmgOpts);
                           } else {
-                              other.takeDamage(tsArcDmg, dmgOpts);
+                              other.takeDamage(tsArcHitDmg, dmgOpts);
                               other.status.shocked = Math.max(other.status.shocked || 0, 2.0 * statusDurMult);
                           }
                           tsHits++;
@@ -7725,7 +8317,7 @@ class Game {
             if (!stats.specialEffects.avatarOfFire && p.specialEffects.smite && Math.random() < 0.2 * p.specialEffects.smite.level) {
                 this.lightnings.push(new Lightning(e.x, e.y - 500, e.x, e.y, '#ffffaa', true));
                 e.holyMarkedTimer = Math.max(e.holyMarkedTimer || 0, 4.0 * statusDurMult);
-                e.takeDamage(stats.damage * 3 * this.getElemDamageMult(stats, 'holy'), hitOpts);
+                e.takeDamage(stats.damage * 3 * this.getElemDamageMult(stats, 'holy') * preProcSynMult, hitOpts);
                 this._playAudio('playAbilityProc', 'smite', 'holy', hitPan);
             }
             
@@ -7765,42 +8357,42 @@ class Game {
                       }
                   }
                   if (stats.fireMastery > 0) {
-                      this._applyScaledDot(e, stats.fireMastery * (2 + stats.damage * 0.08) * burnMult * fireElemMult, 3.0 * statusDurMult, "burn");
+                      this._applyScaledDot(e, stats.fireMastery * (2 + stats.damage * 0.08) * burnMult * fireElemMult * preProcSynMult, 3.0 * statusDurMult, "burn");
                   }
-              } else if (e.type !== 'golem') {
-                  // Element Mastery Hit Effects
+              } else {
+                  // Element Mastery Hit Effects (Golems remain poison-immune; other affinities & statuses apply)
                   switch (p.element) {
                       case 'fire':
-                          if (stats.fireMastery > 0) this._applyScaledDot(e, stats.fireMastery * (2 + stats.damage * 0.08) * burnMult * this.getElemDamageMult(stats, 'fire'), 3.0 * statusDurMult, "burn");
+                          if (stats.fireMastery > 0) this._applyScaledDot(e, stats.fireMastery * (2 + stats.damage * 0.08) * burnMult * this.getElemDamageMult(stats, 'fire') * preProcSynMult, 3.0 * statusDurMult, "burn");
                           break;
                       case 'toxin':
-                          if (stats.toxinMastery > 0) this._applyScaledDot(e, stats.toxinMastery * (2 + stats.damage * 0.08) * this.getElemDamageMult(stats, 'toxin'), 4.0 * statusDurMult, "poison");
+                          if (stats.toxinMastery > 0 && e.type !== 'golem') this._applyScaledDot(e, stats.toxinMastery * (2 + stats.damage * 0.08) * this.getElemDamageMult(stats, 'toxin') * preProcSynMult, 4.0 * statusDurMult, "poison");
                           break;
                       case 'frost':
                           if (stats.frostMastery > 0) {
-                              e.takeDamage(stats.frostMastery * (2 + stats.damage * 0.06) * this.getElemDamageMult(stats, 'frost'), hitOpts);
+                              e.takeDamage(stats.frostMastery * (2 + stats.damage * 0.06) * this.getElemDamageMult(stats, 'frost') * preProcSynMult, hitOpts);
                               e.status.chilled = Math.max(e.status.chilled || 0, 1.0 * statusDurMult);
                           }
                           break;
                       case 'storm':
                           if (stats.stormMastery > 0) {
-                              e.takeDamage(stats.stormMastery * (2.5 + stats.damage * 0.08) * this.getElemDamageMult(stats, 'storm'), hitOpts);
+                              e.takeDamage(stats.stormMastery * (2.5 + stats.damage * 0.08) * this.getElemDamageMult(stats, 'storm') * preProcSynMult, hitOpts);
                               e.status.shocked = Math.max(e.status.shocked || 0, 1.0 * statusDurMult);
                           }
                           break;
                       case 'blood':
-                          if (stats.bloodMastery > 0) this._applyScaledDot(e, stats.bloodMastery * (2 + stats.damage * 0.08) * this.getElemDamageMult(stats, 'blood'), 3.0 * statusDurMult, "bleed");
+                          if (stats.bloodMastery > 0) this._applyScaledDot(e, stats.bloodMastery * (2 + stats.damage * 0.08) * this.getElemDamageMult(stats, 'blood') * preProcSynMult, 3.0 * statusDurMult, "bleed");
                           break;
                       case 'holy':
-                          if (stats.holyMastery > 0) e.takeDamage(stats.holyMastery * (3 + stats.damage * 0.1) * this.getElemDamageMult(stats, 'holy'), hitOpts);
+                          if (stats.holyMastery > 0) e.takeDamage(stats.holyMastery * (3 + stats.damage * 0.1) * this.getElemDamageMult(stats, 'holy') * preProcSynMult, hitOpts);
                           break;
                       case 'earth':
-                          if (stats.earthMastery > 0) e.takeDamage(stats.earthMastery * (3 + stats.damage * 0.1) * this.getElemDamageMult(stats, 'earth'), hitOpts);
+                          if (stats.earthMastery > 0) e.takeDamage(stats.earthMastery * (3 + stats.damage * 0.1) * this.getElemDamageMult(stats, 'earth') * preProcSynMult, hitOpts);
                           break;
                   }
 
                   // Perk Effects
-                  if (p.specialEffects.applyPoison) this._applyScaledDot(e, dmg * 0.2 * (1 + (stats.toxinMastery || 0) * 0.2) * this.getElemDamageMult(stats, 'toxin'), 5.0 * statusDurMult, "poison");
+                  if (p.specialEffects.applyPoison && e.type !== 'golem') this._applyScaledDot(e, dmg * 0.2 * (1 + (stats.toxinMastery || 0) * 0.2) * this.getElemDamageMult(stats, 'toxin'), 5.0 * statusDurMult, "poison");
                   if (p.specialEffects.ignite) {
                       this.igniteHitCounter = (this.igniteHitCounter || 0) + 1;
                       const ignChance = Math.min(0.60, 0.28 + ((p.specialEffects.ignite.level || 1) - 1) * 0.10);
@@ -7905,13 +8497,13 @@ class Game {
                       e._lastReactionAt = this.runTime;
                       e.resistShredTimer = Math.max(e.resistShredTimer || 0, 5.0);
                       e.resistShredAmount = Math.max(e.resistShredAmount || 0, 0.35);
-                      this.triggerLocalKineticPulse(e.x, e.y, 120, dmg * 0.65 * dualReactionMult, '#66eeff', stats);
+                      this.triggerLocalKineticPulse(e.x, e.y, 120, dmg * 0.65 * dualReactionMult, '#66eeff', stats, { skipSynergy: true });
                       if (typeof FloatingText !== 'undefined' && this.floatingTexts) {
                           this.floatingTexts.push(new FloatingText(e.x, e.y - 24, 'SUPERCONDUCT! -35% RES', '#66eeff', 1.02, 1.0));
                       }
                   } else if ((effectiveEl === 'fire' && e.dots && e.dots.some(d => d.type === 'poison')) || (effectiveEl === 'toxin' && preBurning)) {
                       e._lastReactionAt = this.runTime;
-                      this.triggerLocalKineticPulse(e.x, e.y, 130, dmg * 0.85 * dualReactionMult, '#ff8822', stats);
+                      this.triggerLocalKineticPulse(e.x, e.y, 130, dmg * 0.85 * dualReactionMult, '#ff8822', stats, { skipSynergy: true });
                       if (typeof FloatingText !== 'undefined' && this.floatingTexts) {
                           this.floatingTexts.push(new FloatingText(e.x, e.y - 24, 'VOLATILE DETONATE!', '#ff8822', 1.02, 0.95));
                       }
@@ -7927,7 +8519,7 @@ class Game {
                       }
                   } else if ((effectiveEl === 'fire' && preChillFreeze) || (effectiveEl === 'frost' && preBurning)) {
                       e._lastReactionAt = this.runTime;
-                      this.triggerLocalKineticPulse(e.x, e.y, 110, dmg * 0.75 * dualReactionMult, '#ffaa44', stats);
+                      this.triggerLocalKineticPulse(e.x, e.y, 110, dmg * 0.75 * dualReactionMult, '#ffaa44', stats, { skipSynergy: true });
                       if (typeof FloatingText !== 'undefined' && this.floatingTexts) {
                           this.floatingTexts.push(new FloatingText(e.x, e.y - 24, 'THERMAL DETONATION!', '#ffaa44', 1.0, 0.9));
                       }
@@ -7954,7 +8546,7 @@ class Game {
                   } else if (effectiveEl === 'earth' && e.status && (e.status.frozen > 0 || e.status.petrified > 0)) {
                       e._lastReactionAt = this.runTime;
                       e.takeDamage(dmg * 0.65 * dualReactionMult, hitOpts);
-                      this.triggerLocalKineticPulse(e.x, e.y, 95, dmg * 0.50 * dualReactionMult, '#d4a259', stats);
+                      this.triggerLocalKineticPulse(e.x, e.y, 95, dmg * 0.50 * dualReactionMult, '#d4a259', stats, { skipSynergy: true });
                       if (typeof FloatingText !== 'undefined' && this.floatingTexts) {
                           this.floatingTexts.push(new FloatingText(e.x, e.y - 24, 'TECTONIC RUPTURE!', '#d4a259', 1.0, 0.9));
                       }
@@ -7962,13 +8554,13 @@ class Game {
                       e._lastReactionAt = this.runTime;
                       const overloadCoef = Math.min(0.55, 0.45 * Math.min(1.22, ht.plasmaSurge * harmonicPowerMult * dualReactionMult));
                       const overloadColor = (stats.specialEffects && stats.specialEffects.avatarOfFire) ? '#ff6622' : '#ffaa33';
-                      this.triggerLocalKineticPulse(e.x, e.y, 105, dmg * overloadCoef, overloadColor, stats);
+                      this.triggerLocalKineticPulse(e.x, e.y, 105, dmg * overloadCoef, overloadColor, stats, { skipSynergy: true });
                       if (typeof FloatingText !== 'undefined' && this.floatingTexts) {
                           this.floatingTexts.push(new FloatingText(e.x, e.y - 24, 'PLASMA OVERLOAD!', overloadColor, 1.0, 0.9));
                       }
                   } else if (bastionScale > 0 && effectiveEl === 'earth' && preChilled) {
                       e._lastReactionAt = this.runTime;
-                      this.triggerLocalKineticPulse(e.x, e.y, 95, dmg * 0.45 * dualReactionMult, '#d4a259', stats);
+                      this.triggerLocalKineticPulse(e.x, e.y, 95, dmg * 0.45 * dualReactionMult, '#d4a259', stats, { skipSynergy: true });
                       if (typeof FloatingText !== 'undefined' && this.floatingTexts) {
                           this.floatingTexts.push(new FloatingText(e.x, e.y - 24, 'TECTONIC RUPTURE!', '#d4a259', 1.0, 0.9));
                       }
@@ -8019,7 +8611,7 @@ class Game {
                       const flareEl = this._resolveProcElement(stats, 'holy');
                       const flareColor = flareEl === 'fire' ? '#ff7733' : '#ffdd66';
                       const flareCoef = Math.min(0.85, 0.70 * ht.solarEquilibrium * harmonicPowerMult * dualReactionMult);
-                      this.triggerLocalKineticPulse(e.x, e.y, 95, dmg * flareCoef, flareColor, stats);
+                      this.triggerLocalKineticPulse(e.x, e.y, 95, dmg * flareCoef, flareColor, stats, { skipSynergy: true });
                       e.resistShredTimer = Math.max(e.resistShredTimer || 0, 3.5);
                       e.resistShredAmount = Math.max(e.resistShredAmount || 0, 0.20);
                       if (typeof FloatingText !== 'undefined' && this.floatingTexts) {
@@ -8156,7 +8748,67 @@ class Game {
         }
       }
     }
-    
+
+    // Projectiles hit active Architect Arena floor turrets (isolated outside this.enemies)
+    if (this.architectArena && !this.architectArena.awaitingReturnPortal && Array.isArray(this.architectArena.turrets)) {
+      const archTurrets = this.architectArena.turrets;
+      for (let pi = 0; pi < this.projectiles.length; pi++) {
+        const p = this.projectiles[pi];
+        if (!p || p.markedForDeletion) continue;
+        for (let ti = 0; ti < archTurrets.length; ti++) {
+          const t = archTurrets[ti];
+          if (!t || t.state !== 'active' || (t.hp || 0) <= 0) continue;
+          if (p.piercedEnemies && p.piercedEnemies.has(t)) continue;
+          const hitCountOnT = p.enemyHitCounts ? (p.enemyHitCounts.get(t) || 0) : 0;
+          if (!p.isOrbiting && hitCountOnT >= 2) continue;
+          const dist = Math.hypot(p.x - t.x, p.y - t.y);
+          if (dist >= (p.radius || 4) + (t.radius || 24)) continue;
+
+          if (p.enemyHitCounts && !p.isOrbiting) p.enemyHitCounts.set(t, hitCountOnT + 1);
+          const effectiveEl = (stats.specialEffects && stats.specialEffects.avatarOfFire) ? 'fire' : p.element;
+          let dmg = (p.damage || 0) * (effectiveEl && effectiveEl !== 'none' ? this.getElemDamageMult(stats, effectiveEl) : 1.0);
+          const isCrit = Math.random() < (stats.critChance || 0);
+          if (isCrit) {
+            dmg *= (stats.specialEffects && stats.specialEffects.crimsonDance) ? 1.35 : (stats.critMultiplier || 1.5);
+          }
+          t.hp = Math.max(0, (t.hp || 0) - dmg);
+          t.hitFlashTimer = 0.08;
+          this.hitsLanded = (this.hitsLanded || 0) + 1;
+
+          const hasProjVel = Math.hypot(p.vx || 0, p.vy || 0) >= 1;
+          const hitAngle = hasProjVel
+            ? Math.atan2(p.vy, p.vx)
+            : Math.atan2(t.y - (this.player ? this.player.y : t.y), t.x - (this.player ? this.player.x : t.x));
+          const hitPan = this._getAudioPan(t.x);
+          this._pushImpactSpark(p.x, p.y, hitAngle, isCrit ? '#ffee66' : '#ffd700', isCrit ? 'crit' : 'hit');
+          if (isCrit && typeof NeonAudio !== 'undefined' && NeonAudio && typeof NeonAudio.playCrit === 'function') {
+            NeonAudio.playCrit((p && p.element && p.element !== 'none') ? p.element : 'none', hitPan);
+          } else if (typeof NeonAudio !== 'undefined' && NeonAudio && typeof NeonAudio.playHitFeedback === 'function') {
+            NeonAudio.playHitFeedback('impact', hitPan, effectiveEl);
+          }
+
+          if (t.hp <= 0) {
+            this._overloadArchitectTurret(t);
+          }
+
+          if (p.piercedEnemies) p.piercedEnemies.add(t);
+          if (!p.isOrbiting) {
+            if (p.specialEffects && p.specialEffects.sniper) {
+              p.pierceDamageMult = (p.pierceDamageMult || 1) * 0.7;
+              p.damage *= 0.7;
+            } else if ((p.pierce || 0) > 0) {
+              p.pierceDamageMult = (p.pierceDamageMult || 1) * 0.80;
+              p.damage *= 0.80;
+            }
+          }
+          if (!p.isOrbiting && p.piercedEnemies && p.piercedEnemies.size > (p.pierce || 0)) {
+            p.markedForDeletion = true;
+            break;
+          }
+        }
+      }
+    }
+
     this.projectiles.push(...newProjectiles);
 
     // Enemies hit Player (frame-rate independent contact DPS)
@@ -8561,8 +9213,19 @@ class Game {
   }
 
   _isValidAimTarget(tgt) {
+    if (!tgt) return false;
+    if (tgt.isArenaTurret) {
+      return Boolean(
+        this.architectArena &&
+        !this.architectArena.awaitingReturnPortal &&
+        tgt.state === 'active' &&
+        (tgt.hp || 0) > 0 &&
+        !tgt.markedForDeletion &&
+        Number.isFinite(tgt.x) &&
+        Number.isFinite(tgt.y)
+      );
+    }
     return Boolean(
-      tgt &&
       !tgt.markedForDeletion &&
       (tgt.hp || 0) > 0 &&
       !tgt.retreatingForBoss &&
@@ -8758,8 +9421,11 @@ class Game {
             this._drawSectorDecal(ctx, dec, this.runTime);
           }
         }
-        this._drawSanctumCenterSignposts(ctx, viewMinX, viewMaxX, viewMinY, viewMaxY);
-        if (this.world.signalConduits && !this._isArchitectFightActive()) {
+        const hideSanctumGroundInit = this._shouldHideSanctumGroundObjects();
+        if (!hideSanctumGroundInit) {
+          this._drawSanctumCenterSignposts(ctx, viewMinX, viewMaxX, viewMinY, viewMaxY);
+        }
+        if (this.world.signalConduits && !hideSanctumGroundInit) {
           this._drawSignalConduits(ctx, viewMinX, viewMaxX, viewMinY, viewMaxY, this.runTime || 0);
         }
         if (this.world.tacticalPockets && !this.activeBossArena) {
@@ -8840,9 +9506,10 @@ class Game {
       }
 
       const architectArenaClean = this._isArchitectFightActive();
+      const hideSanctumGround = this._shouldHideSanctumGroundObjects();
 
       // 7 Grand Biome Gateways along Sanctum Rim (cleared during Architect Sanctum fight)
-      if (!this.isDescentMode && !architectArenaClean && this.world.biomeGateways) {
+      if (!this.isDescentMode && !hideSanctumGround && this.world.biomeGateways) {
         this._drawBiomeGateways(ctx, viewMinX, viewMaxX, viewMinY, viewMaxY, this.runTime);
       }
 
@@ -8893,12 +9560,12 @@ class Game {
       }
 
       // Ring Threshold Gates (Megalattice Gates at r = 14500, 26500, 39000)
-      if (!this.isDescentMode && !architectArenaClean && this.world.thresholdGates) {
+      if (!this.isDescentMode && !hideSanctumGround && this.world.thresholdGates) {
         this._drawThresholdGates(ctx, viewMinX, viewMaxX, viewMinY, viewMaxY, this.runTime || 0);
       }
 
       // Sanctum Echo Warp Pads (Outpost, Citadel & Deep Abyss — Bidirectional Repeatable)
-      if (!this.isDescentMode && !architectArenaClean && this.world.echoPads) {
+      if (!this.isDescentMode && !hideSanctumGround && this.world.echoPads) {
         for (const pad of this.world.echoPads) {
           if (pad.x + 80 < viewMinX || pad.x - 80 > viewMaxX || pad.y + 80 < viewMinY || pad.y - 80 > viewMaxY) continue;
           const unlocked = this._isEchoPadUnlocked(pad);
@@ -8977,7 +9644,7 @@ class Game {
 
       // Daily Seeded Rift Pad
       const dp = this.world.dailyPad;
-      if (!this.isDescentMode && !architectArenaClean && dp && dp.x >= viewMinX && dp.x <= viewMaxX && dp.y >= viewMinY && dp.y <= viewMaxY && (this.isDailyRun || this.runTime < 30)) {
+      if (!this.isDescentMode && !hideSanctumGround && dp && dp.x >= viewMinX && dp.x <= viewMaxX && dp.y >= viewMinY && dp.y <= viewMaxY && (this.isDailyRun || this.runTime < 30)) {
         ctx.save();
         ctx.globalAlpha = dp.active ? 0.9 : 0.75;
         ctx.strokeStyle = dp.color;
@@ -9196,7 +9863,7 @@ class Game {
       }
 
       // Sanctum Echo Entity Pads & Architect Conduit (cleared during Architect fight)
-      if (!this.isDescentMode && !architectArenaClean && this.world.sanctumEntities) {
+      if (!this.isDescentMode && !hideSanctumGround && this.world.sanctumEntities) {
         for (const ent of this.world.sanctumEntities) {
           if (ent.x + 120 < viewMinX || ent.x - 120 > viewMaxX || ent.y + 120 < viewMinY || ent.y - 120 > viewMaxY) continue;
           const isConduit = ent.id === 'architectConduit';
@@ -9547,8 +10214,16 @@ class Game {
 
       // Outer-Rim & Boss Return Portals (Distinct Silhouettes & Exclusive Charge Focus)
       const portalList = [];
-      if (this.world.rimPortals) portalList.push(...this.world.rimPortals);
-      if (this.returnPortals) portalList.push(...this.returnPortals);
+      const archPortalFilter = Boolean(this.architectArena);
+      if (this.world.rimPortals && !archPortalFilter) portalList.push(...this.world.rimPortals);
+      if (this.returnPortals) {
+        for (let pi = 0; pi < this.returnPortals.length; pi++) {
+          const p = this.returnPortals[pi];
+          if (!p) continue;
+          if (archPortalFilter && p.portalKind !== 'architect_return') continue;
+          portalList.push(p);
+        }
+      }
       if (!this.isDescentMode && !architectArenaClean && portalList.length > 0) {
         const spin = this.runTime * 2.2;
         const hasAnyFocused = Boolean(this._activePortalId);
@@ -9557,11 +10232,12 @@ class Game {
           if (portal.x + portal.radius + 90 < viewMinX || portal.x - portal.radius - 90 > viewMaxX || portal.y + portal.radius + 90 < viewMinY || portal.y - portal.radius - 90 > viewMaxY) continue;
           ctx.save();
           const isOverdrive = portal.portalKind === 'overdrive';
+          const isArchReturn = portal.portalKind === 'architect_return';
           const isFocused = Boolean(portal._isFocused);
           const isDimmed = hasAnyFocused && !isFocused;
           const isCalibrating = (portal.spawnGrace || 0) > 0;
-          const pCol = isOverdrive ? '#ff44ff' : '#00ffff';
-          const pFill = isOverdrive ? 'rgba(255, 68, 255, 0.20)' : 'rgba(0, 238, 255, 0.16)';
+          const pCol = isOverdrive ? '#ff44ff' : (isArchReturn ? (portal.color || '#ffd700') : '#00ffff');
+          const pFill = isOverdrive ? 'rgba(255, 68, 255, 0.20)' : (isArchReturn ? 'rgba(255, 215, 0, 0.18)' : 'rgba(0, 238, 255, 0.16)');
           const baseAlpha = isDimmed ? 0.52 : 1.0;
 
           if (isFocused) {
@@ -9700,7 +10376,10 @@ class Game {
         ctx.arc(arena.cx, arena.cy, arena.radius - 14, 0, Math.PI * 2);
         ctx.stroke();
         if (ctx.setLineDash) ctx.setLineDash([]);
-        this._drawWorldLabel(ctx, 'CITADEL BOSS ARENA // GROUND HAZARDS SUSPENDED', arena.cx, arena.cy - arena.radius + 24, arena.color || '#00ffff');
+        const arenaWorldLabel = arena.kind === 'architect'
+          ? 'ARCHITECT SUB-SPACE ARENA // COVER & TURRETS ACTIVE'
+          : 'CITADEL BOSS ARENA // GROUND HAZARDS SUSPENDED';
+        this._drawWorldLabel(ctx, arenaWorldLabel, arena.cx, arena.cy - arena.radius + 24, arena.color || '#00ffff');
         ctx.restore();
       }
 
@@ -10007,6 +10686,7 @@ class Game {
       }
     }
     if (this.moduleDrops) this.moduleDrops.forEach(md => md.draw(ctx));
+    this._drawArchitectArenaTurrets(ctx, viewMinX, viewMaxX, viewMinY, viewMaxY);
     this._drawBossTelegraphs(ctx);
     for (let i = 0; i < this.projectiles.length; i++) {
       this._drawProjectileFast(ctx, this.projectiles[i], viewMinX, viewMaxX, viewMinY, viewMaxY);
@@ -11515,6 +12195,21 @@ class Game {
     if (!this.world || !this.player || this.isDescentMode) return null;
     const px = this.player.x;
     const py = this.player.y;
+    if (this._shouldHideSanctumGroundObjects()) {
+      if (this.architectArena && this.architectArena.awaitingReturnPortal && this.returnPortals) {
+        for (let i = 0; i < this.returnPortals.length; i++) {
+          const rp = this.returnPortals[i];
+          if (rp && !rp.consumed && rp.portalKind === 'architect_return') {
+            return { label: 'APEX RETURN PORTAL', dist: Math.hypot(rp.x - px, rp.y - py), color: '#00ffff', x: rp.x, y: rp.y };
+          }
+        }
+      }
+      const bossRef = this.architectArena ? this.architectArena.bossRef : null;
+      if (bossRef && !bossRef.markedForDeletion && bossRef.hp > 0) {
+        return { label: 'APEX ARCHITECT', dist: Math.hypot(bossRef.x - px, bossRef.y - py), color: '#ffd700', x: bossRef.x, y: bossRef.y };
+      }
+      return null;
+    }
     const distFromSanctum = Math.hypot(px - this.world.center, py - this.world.center);
     const inSanctum = distFromSanctum <= (this.world.sanctumRadius || 1300) + 60;
 
@@ -12271,7 +12966,7 @@ class Game {
     const secId = (sec && sec.id) ? sec.id : 'void';
     const theme = BIOME_VISUAL_THEMES[secId] || BIOME_VISUAL_THEMES.void;
     const secCol = theme.primary || (sec && sec.color) || '#00ffff';
-    const architectArenaClean = this._isArchitectFightActive();
+    const architectArenaClean = this._shouldHideSanctumGroundObjects();
     const atmo = this._getWorldAtmosphereState();
     const arenaDim = atmo.arenaDim;
 
@@ -13328,10 +14023,17 @@ class Game {
           ctx.fillText('SAFE INSIDE', tg.x, tg.y + tg.innerRadius * 0.55);
         }
       } else if (tg.kind === 'line_beam' || tg.kind === 'line_dash') {
+        const isLineBeam = tg.kind === 'line_beam';
         const cos = Math.cos(tg.angle);
         const sin = Math.sin(tg.angle);
-        const ex = tg.x + cos * tg.length;
-        const ey = tg.y + sin * tg.length;
+        const rawEx = tg.x + cos * tg.length;
+        const rawEy = tg.y + sin * tg.length;
+        const clip = isLineBeam
+          ? this._clipSegmentToWalls(tg.x, tg.y, rawEx, rawEy, 0, this._clipResultScratch)
+          : null;
+        const ex = (clip && clip.clipped) ? clip.x : rawEx;
+        const ey = (clip && clip.clipped) ? clip.y : rawEy;
+        const drawLen = isLineBeam ? Math.hypot(ex - tg.x, ey - tg.y) : tg.length;
         const halfW = tg.width * 0.5;
         const nx = -sin * halfW;
         const ny = cos * halfW;
@@ -13349,10 +14051,10 @@ class Game {
         if (ctx.setLineDash) ctx.setLineDash([]);
 
         ctx.lineWidth = Math.max(3, tg.width * prog);
-        ctx.globalAlpha = tg.kind === 'line_beam' ? (0.35 + 0.35 * prog) : (0.28 + 0.25 * prog);
+        ctx.globalAlpha = isLineBeam ? (0.35 + 0.35 * prog) : (0.28 + 0.25 * prog);
         ctx.beginPath();
         ctx.moveTo(tg.x, tg.y);
-        ctx.lineTo(tg.x + cos * tg.length * (tg.kind === 'line_dash' ? prog : 1), tg.y + sin * tg.length * (tg.kind === 'line_dash' ? prog : 1));
+        ctx.lineTo(tg.x + cos * drawLen * (tg.kind === 'line_dash' ? prog : 1), tg.y + sin * drawLen * (tg.kind === 'line_dash' ? prog : 1));
         ctx.stroke();
 
         // Crisp outer collision corridor rails + Lock-In white border flash
@@ -13367,23 +14069,38 @@ class Game {
         ctx.stroke();
 
         // 3 directional chevrons along the vector corridor
-        const chevHalf = Math.max(6, Math.min(18, tg.width * 0.34));
-        const tipReach = chevHalf * 0.85;
-        const ux = -sin;
-        const uy = cos;
-        ctx.strokeStyle = locked ? '#ffffff' : tg.color;
-        ctx.lineWidth = 2.0;
-        ctx.globalAlpha = 0.55 + 0.40 * prog;
-        ctx.beginPath();
-        for (let c = 0; c < 3; c++) {
-          const frac = 0.22 + c * 0.26 + prog * 0.08;
-          const cx = tg.x + cos * (tg.length * frac);
-          const cy = tg.y + sin * (tg.length * frac);
-          ctx.moveTo(cx - cos * tipReach + ux * chevHalf, cy - sin * tipReach + uy * chevHalf);
-          ctx.lineTo(cx + cos * tipReach, cy + sin * tipReach);
-          ctx.lineTo(cx - cos * tipReach - ux * chevHalf, cy - sin * tipReach - uy * chevHalf);
+        if (drawLen >= 24) {
+          const chevHalf = Math.max(4, Math.min(18, tg.width * 0.34, drawLen * 0.24));
+          const tipReach = chevHalf * 0.85;
+          const ux = -sin;
+          const uy = cos;
+          ctx.strokeStyle = locked ? '#ffffff' : tg.color;
+          ctx.lineWidth = 2.0;
+          ctx.globalAlpha = 0.55 + 0.40 * prog;
+          ctx.beginPath();
+          for (let c = 0; c < 3; c++) {
+            const frac = 0.22 + c * 0.26 + prog * 0.08;
+            const cx = tg.x + cos * (drawLen * frac);
+            const cy = tg.y + sin * (drawLen * frac);
+            ctx.moveTo(cx - cos * tipReach + ux * chevHalf, cy - sin * tipReach + uy * chevHalf);
+            ctx.lineTo(cx + cos * tipReach, cy + sin * tipReach);
+            ctx.lineTo(cx - cos * tipReach - ux * chevHalf, cy - sin * tipReach - uy * chevHalf);
+          }
+          ctx.stroke();
         }
-        ctx.stroke();
+
+        if (isLineBeam && clip && clip.clipped) {
+          const markR = Math.max(6, halfW * 0.6);
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 2.2;
+          ctx.globalAlpha = 0.75 + 0.25 * prog;
+          ctx.beginPath();
+          ctx.moveTo(ex - sin * markR, ey + cos * markR);
+          ctx.lineTo(ex + sin * markR, ey - cos * markR);
+          ctx.moveTo(ex - cos * (markR * 0.55), ey - sin * (markR * 0.55));
+          ctx.lineTo(ex + cos * (markR * 0.35), ey + sin * (markR * 0.35));
+          ctx.stroke();
+        }
       } else if (tg.kind === 'teleport_rift') {
         const ox = Number.isFinite(tg.x) ? tg.x : tg.boss.x;
         const oy = Number.isFinite(tg.y) ? tg.y : tg.boss.y;
@@ -13456,6 +14173,155 @@ class Game {
         }
         ctx.stroke();
         if (ctx.setLineDash) ctx.setLineDash([]);
+      }
+      ctx.restore();
+    }
+  }
+
+  _drawArchitectArenaTurrets(ctx, viewMinX = -Infinity, viewMaxX = Infinity, viewMinY = -Infinity, viewMaxY = Infinity) {
+    if (!ctx || !this.architectArena || !Array.isArray(this.architectArena.turrets)) return;
+    const turrets = this.architectArena.turrets;
+    for (let i = 0; i < turrets.length; i++) {
+      const t = turrets[i];
+      if (!t || !Number.isFinite(t.x) || !Number.isFinite(t.y)) continue;
+      const hasTelegraph = t.state === 'active' && (t.telegraphTimer || 0) > 0;
+      const cullPad = hasTelegraph ? 1020 : 90;
+      if (t.x + cullPad < viewMinX || t.x - cullPad > viewMaxX || t.y + cullPad < viewMinY || t.y - cullPad > viewMaxY) {
+        continue;
+      }
+      const r = t.radius || 24;
+      ctx.save();
+      if (t.state === 'active') {
+        const ang = Number.isFinite(t.aimAngle) ? t.aimAngle : 0;
+        if (hasTelegraph) {
+          const dur = Math.max(0.05, t.telegraphDuration || 0.85);
+          const prog = Math.max(0, Math.min(1, 1 - (t.telegraphTimer / dur)));
+          const isLocked = t.telegraphTimer <= 0.25;
+          const cos = Math.cos(ang);
+          const sin = Math.sin(ang);
+          const startX = t.x + cos * (r + 4);
+          const startY = t.y + sin * (r + 4);
+          const rawEx = t.x + cos * 980;
+          const rawEy = t.y + sin * 980;
+          const clip = this._clipSegmentToWalls(t.x, t.y, rawEx, rawEy, 0, this._clipResultScratch);
+
+          if (!isLocked) {
+            ctx.strokeStyle = '#ffaa22';
+            ctx.lineWidth = 1.6 + 0.8 * prog;
+            ctx.globalAlpha = 0.45 + 0.35 * prog;
+            if (ctx.setLineDash) ctx.setLineDash([10, 6]);
+            ctx.beginPath();
+            ctx.moveTo(startX, startY);
+            ctx.lineTo(clip.x, clip.y);
+            ctx.stroke();
+            if (ctx.setLineDash) ctx.setLineDash([]);
+          } else {
+            if (ctx.setLineDash) ctx.setLineDash([]);
+            ctx.strokeStyle = '#ff4422';
+            ctx.lineWidth = 2.8;
+            ctx.globalAlpha = 0.88;
+            ctx.beginPath();
+            ctx.moveTo(startX, startY);
+            ctx.lineTo(clip.x, clip.y);
+            ctx.stroke();
+
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 1.1;
+            ctx.globalAlpha = 0.94;
+            ctx.beginPath();
+            ctx.moveTo(startX, startY);
+            ctx.lineTo(clip.x, clip.y);
+            ctx.stroke();
+          }
+
+          if (clip.clipped) {
+            const pipR = 7;
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 1.8;
+            ctx.globalAlpha = 0.85;
+            ctx.beginPath();
+            ctx.moveTo(clip.x - sin * pipR, clip.y + cos * pipR);
+            ctx.lineTo(clip.x + sin * pipR, clip.y - cos * pipR);
+            ctx.stroke();
+          }
+
+          const chargeR = Math.max(3, (1 - prog) * 10 + 3);
+          ctx.strokeStyle = isLocked ? '#ffffff' : '#ffaa22';
+          ctx.lineWidth = isLocked ? 2.0 : 1.5;
+          ctx.globalAlpha = 0.65 + 0.30 * prog;
+          ctx.beginPath();
+          ctx.arc(startX, startY, chargeR, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+
+        const chassisCol = (t.hitFlashTimer || 0) > 0 ? '#ffffff' : '#ffaa22';
+        ctx.fillStyle = 'rgba(14, 10, 4, 0.9)';
+        ctx.strokeStyle = chassisCol;
+        ctx.globalAlpha = 0.92;
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        for (let k = 0; k < 8; k++) {
+          const a = (Math.PI * 2 * k) / 8 + Math.PI / 8;
+          const px = t.x + Math.cos(a) * r;
+          const py = t.y + Math.sin(a) * r;
+          if (k === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.strokeStyle = '#ffd700';
+        ctx.lineWidth = 3.0;
+        ctx.beginPath();
+        ctx.moveTo(t.x, t.y);
+        ctx.lineTo(t.x + Math.cos(ang) * (r + 7), t.y + Math.sin(ang) * (r + 7));
+        ctx.stroke();
+
+        ctx.fillStyle = (t.hitFlashTimer || 0) > 0 ? '#ffffff' : '#ffd700';
+        ctx.beginPath();
+        ctx.arc(t.x, t.y, 7, 0, Math.PI * 2);
+        ctx.fill();
+
+        if (t.maxHp > 0 && t.hp < t.maxHp) {
+          const hpFrac = Math.max(0, Math.min(1, t.hp / t.maxHp));
+          const barW = 42;
+          const barH = 5;
+          const bx = t.x - barW * 0.5;
+          const by = t.y - r - 12;
+          ctx.fillStyle = 'rgba(4, 10, 22, 0.88)';
+          ctx.fillRect(bx - 1, by - 1, barW + 2, barH + 2);
+          ctx.fillStyle = '#ffaa22';
+          ctx.fillRect(bx, by, barW * hpFrac, barH);
+        }
+      } else if (t.state === 'overloaded') {
+        const remFrac = Math.max(0, Math.min(1, 1 - ((t.overloadTimer || 0) / 16.0)));
+        ctx.strokeStyle = '#00ffaa';
+        ctx.globalAlpha = 0.45;
+        ctx.lineWidth = 2.0;
+        if (ctx.setLineDash) ctx.setLineDash([6, 6]);
+        ctx.beginPath();
+        ctx.arc(t.x, t.y, r, 0, Math.PI * 2);
+        ctx.stroke();
+        if (ctx.setLineDash) ctx.setLineDash([]);
+
+        ctx.globalAlpha = 0.85;
+        ctx.lineWidth = 3.2;
+        ctx.beginPath();
+        ctx.arc(t.x, t.y, r + 5, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * remFrac);
+        ctx.stroke();
+
+        ctx.fillStyle = '#00ffaa';
+        ctx.font = 'bold 12px system-ui, -apple-system, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('OVERLOADED', t.x, t.y - r - 10);
+      } else {
+        ctx.strokeStyle = '#445566';
+        ctx.globalAlpha = 0.30;
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.arc(t.x, t.y, r, 0, Math.PI * 2);
+        ctx.stroke();
       }
       ctx.restore();
     }
@@ -13618,7 +14484,10 @@ class Game {
       }
     }
     if (this.activeBossArena) {
-      badges.push({ label: `CITADEL ARENA // HAZARDS SUSPENDED`, color: this.activeBossArena.color || '#00ffff' });
+      const arenaBadge = this.activeBossArena.kind === 'architect'
+        ? 'ARCHITECT SUB-SPACE ARENA'
+        : 'CITADEL ARENA // HAZARDS SUSPENDED';
+      badges.push({ label: arenaBadge, color: this.activeBossArena.color || '#00ffff' });
     }
     if (this.killStreak >= 8) {
       const tier = this.killStreak >= 50 ? 'OVERDRIVE' : (this.killStreak >= 25 ? 'SURGE' : 'MOMENTUM');
@@ -16096,6 +16965,9 @@ class Game {
   }
 
   processEnemyDeath(e, stats) {
+      if (!e || e._deathProcessedInternal) return;
+      e._deathProcessedInternal = true;
+      e.deathProcessed = true;
       let shouldEvalAchievements = false;
       let bossDefeatedThisDeath = false;
       let pactFulfilledThisDeath = false;
@@ -16328,6 +17200,7 @@ class Game {
                   }
                   if (pb.hp <= 0 && !pb.markedForDeletion) {
                       pb.markedForDeletion = true;
+                      pb.deathProcessed = true;
                       this.processEnemyDeath(pb, stats);
                   }
               }
@@ -16551,6 +17424,34 @@ class Game {
       // The Architect World Boss defeat
       if (e.isArchitectBoss) {
           this._architectDefeatedThisRun = true;
+          if (this.activeBossArena && this.activeBossArena.kind === 'architect') {
+              this.activeBossArena = null;
+          }
+          if (this.architectArena) {
+              this.architectArena.awaitingReturnPortal = true;
+              if (Array.isArray(this.architectArena.turrets)) {
+                  for (let ti = 0; ti < this.architectArena.turrets.length; ti++) {
+                      const t = this.architectArena.turrets[ti];
+                      if (t) {
+                          t.state = 'disabled';
+                          t.telegraphTimer = 0;
+                          t.cooldown = 0;
+                      }
+                  }
+              }
+              if (this._aimTarget && this._aimTarget.isArenaTurret) {
+                  this._aimTarget = null;
+              }
+              if (!this.isDescentMode && !e.isCrucibleWarden) {
+                  const portalX = Number.isFinite(this.architectArena.cx) ? this.architectArena.cx : (this.world ? this.world.center : 48000);
+                  const portalY = Number.isFinite(this.architectArena.cy) ? this.architectArena.cy : (this.world ? this.world.center : 48000);
+                  this.spawnReturnPortal(portalX, portalY, 'APEX RETURN PORTAL', '#ffd700', '#00ffff', {
+                      portalKind: 'architect_return',
+                      spawnGrace: 1.5,
+                      holdRequired: 1.5
+                  });
+              }
+          }
           this.triggerSignalCut('architect_clear', '#ffd700', 0.45, 'ARCHITECT SHATTERED');
           architectLoreQueued = this.queueTransmission('architect_shattered');
           if (typeof Meta !== 'undefined' && typeof Meta.markArchitectDefeated === 'function') {

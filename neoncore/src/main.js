@@ -657,6 +657,52 @@ const NeonAudio = {
   _lastDescentCueTime: -10000,
   _procLastTimes: null,
   _cueLastTimes: null,
+  _bossTelegraphLastTimes: null,
+  _bossExecLastTimes: null,
+  _turretCueLastTimes: null,
+
+  _BOSS_TELEGRAPH_SPECS: {
+    teleport:      { duck: 0.32, haptic: 'light',  tones: [[520, 190, 0.22, 'sine', 0.18, 0, 0.025], [920, 340, 0.2, 'triangle', 0.14, 0.05, 0.025]] },
+    shatter:       { duck: 0.26, haptic: 'heavy',  tones: [[780, 160, 0.28, 'sawtooth', 0.24, 0, 0.025], [220, 620, 0.24, 'triangle', 0.2, 0.04, 0.025]] },
+    expose:        { duck: 0.26, haptic: 'heavy',  tones: [[160, 52, 0.26, 'sawtooth', 0.26, 0, 0.025], [660, 990, 0.2, 'triangle', 0.2, 0.05, 0.025]] },
+    slam:          { duck: 0.26, haptic: 'heavy',  tones: [[160, 52, 0.26, 'sawtooth', 0.26, 0, 0.025], [660, 990, 0.2, 'triangle', 0.2, 0.05, 0.025]] },
+    attack:        { duck: 0.32, haptic: 'medium', tones: [[240, 560, 0.22, 'sawtooth', 0.18, 0, 0.025], [140, 110, 0.25, 'triangle', 0.14, 0.04, 0.025]] },
+    beam_charge:   { duck: 0.32, haptic: 'medium', gateExtraTone: true, noise: ['highpass', 2200, 4400, 3.2, 0.22, 0.085], tones: [[680, 1760, 0.26, 'sawtooth', 0.15, 0, 0.02], [1020, 2640, 0.24, 'sine', 0.11, 0.035, 0.02]] },
+    donut_charge:  { duck: 0.32, haptic: 'medium', gateExtraTone: true, noise: ['bandpass', 900, 2400, 4.8, 0.24, 0.085],  tones: [[330, 660, 0.26, 'triangle', 0.16, 0, 0.02],  [495, 990, 0.24, 'sine', 0.12, 0.04, 0.02]] },
+    dash_charge:   { duck: 0.32, haptic: 'medium', gateExtraTone: true, noise: ['bandpass', 1400, 3200, 2.8, 0.18, 0.08],  tones: [[195, 520, 0.22, 'sawtooth', 0.19, 0, 0.02],  [390, 780, 0.18, 'triangle', 0.13, 0.045, 0.02]] },
+    fan_charge:    { duck: 0.32, haptic: 'light',  gateExtraTone: true, noise: ['highpass', 2600, 3800, 4.0, 0.14, 0.075], tones: [[840, 1260, 0.12, 'triangle', 0.14, 0, 0.015], [1120, 1680, 0.12, 'sine', 0.12, 0.055, 0.015]] },
+    circle_charge: { duck: 0.32, haptic: 'medium', gateExtraTone: true, noise: ['lowpass', 1800, 650, 2.4, 0.24, 0.095],   tones: [[135, 310, 0.25, 'triangle', 0.20, 0, 0.02],  [270, 540, 0.22, 'sawtooth', 0.13, 0.045, 0.02]] }
+  },
+
+  _BOSS_EXEC_SPECS: {
+    line_beam:     { bus: 'priority', duck: 0.38, duckDur: 0.26, haptic: 'medium', gateExtraTone: true, noise: ['highpass', 3400, 950, 2.6, 0.14, 0.12], tones: [[1480, 210, 0.22, 'sawtooth', 0.19, 0, 0.02], [440, 110, 0.18, 'triangle', 0.13, 0.015, 0.015]] },
+    ring_donut:    { bus: 'priority', duck: 0.38, duckDur: 0.26, haptic: 'medium', gateExtraTone: true, noise: ['bandpass', 2200, 520, 4.2, 0.18, 0.11], tones: [[185, 58, 0.26, 'sine', 0.24, 0, 0.015],      [620, 260, 0.18, 'triangle', 0.13, 0.02, 0.02]] },
+    circle:        { bus: 'priority', duck: 0.35, duckDur: 0.28, haptic: 'heavy',  gateExtraTone: true, noise: ['lowpass', 1400, 240, 1.8, 0.20, 0.14], tones: [[110, 36, 0.28, 'sine', 0.26, 0, 0.015],      [260, 72, 0.20, 'sawtooth', 0.15, 0.01, 0.02]] },
+    cone_fan:      { bus: 'combat',   noise: ['highpass', 2400, 1100, 3.0, 0.075, 0.095], tones: [[740, 320, 0.085, 'triangle', 0.12, 0, 0.02],   [1110, 480, 0.075, 'sine', 0.09, 0.012, 0.02]] },
+    line_dash:     { bus: 'combat',   noise: ['bandpass', 1650, 380, 2.2, 0.16, 0.115],   tones: [[155, 68, 0.15, 'sawtooth', 0.14, 0, 0.02],     [310, 136, 0.12, 'triangle', 0.09, 0.015, 0.02]] },
+    teleport_rift: { bus: 'combat',   noise: ['bandpass', 2800, 920, 4.5, 0.14, 0.085],   tones: [[1046.5, 392.0, 0.16, 'sine', 0.12, 0, 0.02],   [1567.98, 523.25, 0.15, 'triangle', 0.09, 0.025, 0.02]] }
+  },
+
+  _TURRET_CUE_SPECS: {
+    fire: {
+      bus: 'combat',
+      cd: 75,
+      noise: ['bandpass', 2100, 900, 3.2, 0.045, 0.075],
+      tones: [
+        [560, 290, 0.035, 'square', 0.085, 0, 0.015],
+        [620, 320, 0.035, 'triangle', 0.08, 0.024, 0.015],
+        [680, 350, 0.035, 'triangle', 0.075, 0.048, 0.015]
+      ]
+    },
+    reboot: {
+      bus: 'combat',
+      cd: 120,
+      tones: [
+        [440, 659.25, 0.11, 'triangle', 0.11, 0, 0.01],
+        [659.25, 987.77, 0.14, 'sine', 0.10, 0.055, 0.01]
+      ]
+    }
+  },
 
   _PROC_SPECS: {
     thunderstrike:   { cd: 110, degA: 4, multA: 2.0, degB: 0, multB: 1.0, dur: 0.14, wave: 'sawtooth', noiseDur: 0.045, noiseScale0: 1.55, noiseScale1: 0.55, q: 2.6, gainT: 0.12, gainN: 0.09 },
@@ -1204,27 +1250,62 @@ const NeonAudio = {
     this.haptic('heavy');
   },
 
+  _checkBurstCooldown(mapKey, kind, cooldownMs) {
+    const now = this._nowMs();
+    if (!this[mapKey]) this[mapKey] = Object.create(null);
+    const last = Number.isFinite(this[mapKey][kind]) ? this[mapKey][kind] : -10000;
+    if (now - last < cooldownMs) return false;
+    this[mapKey][kind] = now;
+    return true;
+  },
+
+  _playLayeredSpec(spec, pan = 0) {
+    if (!spec) return;
+    const bus = spec.bus || 'priority';
+    const hasHeadroom = this._hasCombatHeadroom();
+    if (spec.duck) {
+      this.duckCombat(spec.duck, spec.duckDur || 0.40);
+    }
+    if (spec.noise) {
+      const [fType, f0, f1, q, dur, gain] = spec.noise;
+      this._noiseBurst(fType, f0, f1, q, dur, gain, bus, 0, pan);
+    }
+    if (Array.isArray(spec.tones)) {
+      for (let i = 0; i < spec.tones.length; i++) {
+        if (i > 0 && spec.gateExtraTone && !hasHeadroom) continue;
+        const [f0, f1, dur, wave, gain, delay, jitter] = spec.tones[i];
+        this._tone(f0, f1, dur, wave, gain, delay, bus, jitter, pan);
+      }
+    }
+    if (spec.haptic) {
+      this.haptic(spec.haptic);
+    }
+  },
+
   playBossTelegraph(kind = 'attack', pan = 0) {
     if (this._isMuted()) return;
-    const heavyDuck = kind === 'shatter' || kind === 'expose' || kind === 'slam';
-    this.duckCombat(heavyDuck ? 0.26 : 0.32, 0.40);
-    if (kind === 'teleport') {
-      this._tone(520, 190, 0.22, 'sine', 0.18, 0, 'priority', 0.025, pan);
-      this._tone(920, 340, 0.2, 'triangle', 0.14, 0.05, 'priority', 0.025, pan);
-      this.haptic('light');
-    } else if (kind === 'shatter') {
-      this._tone(780, 160, 0.28, 'sawtooth', 0.24, 0, 'priority', 0.025, pan);
-      this._tone(220, 620, 0.24, 'triangle', 0.2, 0.04, 'priority', 0.025, pan);
-      this.haptic('heavy');
-    } else if (kind === 'expose' || kind === 'slam') {
-      this._tone(160, 52, 0.26, 'sawtooth', 0.26, 0, 'priority', 0.025, pan);
-      this._tone(660, 990, 0.2, 'triangle', 0.2, 0.05, 'priority', 0.025, pan);
-      this.haptic('heavy');
-    } else {
-      this._tone(240, 560, 0.22, 'sawtooth', 0.18, 0, 'priority', 0.025, pan);
-      this._tone(140, 110, 0.25, 'triangle', 0.14, 0.04, 'priority', 0.025, pan);
-      this.haptic('medium');
-    }
+    const raw = (typeof kind === 'string' && kind.trim()) ? kind.trim().toLowerCase() : 'attack';
+    const k = Object.prototype.hasOwnProperty.call(this._BOSS_TELEGRAPH_SPECS, raw) ? raw : 'attack';
+    if (!this._checkBurstCooldown('_bossTelegraphLastTimes', k, 85)) return;
+    this._playLayeredSpec(this._BOSS_TELEGRAPH_SPECS[k], pan);
+  },
+
+  playBossExecution(kind = 'circle', pan = 0) {
+    if (this._isMuted()) return;
+    const raw = (typeof kind === 'string' && kind.trim()) ? kind.trim().toLowerCase() : 'circle';
+    const k = Object.prototype.hasOwnProperty.call(this._BOSS_EXEC_SPECS, raw) ? raw : 'circle';
+    const spec = this._BOSS_EXEC_SPECS[k];
+    if (spec.bus === 'combat' && !this._hasCombatHeadroom()) return;
+    if (!this._checkBurstCooldown('_bossExecLastTimes', k, 85)) return;
+    this._playLayeredSpec(spec, pan);
+  },
+
+  playArenaTurretCue(kind = 'fire', pan = 0) {
+    if (this._isMuted() || !this._hasCombatHeadroom()) return;
+    const k = (typeof kind === 'string' && kind.trim().toLowerCase() === 'reboot') ? 'reboot' : 'fire';
+    const spec = this._TURRET_CUE_SPECS[k];
+    if (!this._checkBurstCooldown('_turretCueLastTimes', k, spec.cd)) return;
+    this._playLayeredSpec(spec, pan);
   },
 
   playHitFeedback(kind = 'armor', pan = 0, element = null) {

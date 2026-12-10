@@ -210,9 +210,11 @@ const NeonSystems = (() => {
     vs_burning: { id: 'vs_burning', min: 0.25, max: 0.48, decimals: 2, format: v => `+${Math.round(v * 100)}% Dmg vs Burning Targets` },
     vs_chilled: { id: 'vs_chilled', min: 0.25, max: 0.48, decimals: 2, format: v => `+${Math.round(v * 100)}% Dmg vs Chilled or Frozen Targets` },
     vs_tox_shock: { id: 'vs_tox_shock', min: 0.25, max: 0.48, decimals: 2, format: v => `+${Math.round(v * 100)}% Dmg vs Poisoned or Shocked Targets` },
+    vs_bleed_holy: { id: 'vs_bleed_holy', min: 0.25, max: 0.48, decimals: 2, format: v => `+${Math.round(v * 100)}% Dmg vs Bleeding or Holy-Marked Targets` },
+    vs_petrified_exposed: { id: 'vs_petrified_exposed', min: 0.25, max: 0.48, decimals: 2, format: v => `+${Math.round(v * 100)}% Dmg vs Petrified or Exposed Targets` },
     elite_slayer: { id: 'elite_slayer', min: 0.22, max: 0.42, decimals: 2, format: v => `+${Math.round(v * 100)}% Dmg vs Elites & Bosses` },
     kill_haste: { id: 'kill_haste', min: 0.18, max: 0.28, decimals: 2, format: v => `Kills or Boss Break/8th Hit grant +${Math.round(v * 100)}% Fire Cadence (2.5s)` },
-    kinetic_nova: { id: 'kinetic_nova', min: 8, max: 8, decimals: 0, format: () => 'Every 8th Hit releases an 85px Pulse (55% Dmg)' }
+    kinetic_nova: { id: 'kinetic_nova', min: 8, max: 8, decimals: 0, pulseRadius: 95, pulseDamageMult: 0.85, format: () => 'Every 8th Hit releases a 95px Pulse (85% Dmg)' }
   };
 
   const SYNERGY_AFFIX_KEYS = Object.keys(SYNERGY_AFFIX_DEFS);
@@ -2181,6 +2183,8 @@ const NeonSystems = (() => {
       case 'vs_burning': current.synergyBonuses.vsBurning += v; break;
       case 'vs_chilled': current.synergyBonuses.vsChilled += v; break;
       case 'vs_tox_shock': current.synergyBonuses.vsToxShock += v; break;
+      case 'vs_bleed_holy': current.synergyBonuses.vsBleedHoly += v; break;
+      case 'vs_petrified_exposed': current.synergyBonuses.vsPetrifiedExposed += v; break;
       case 'elite_slayer': current.synergyBonuses.eliteSlayer += v; break;
       case 'kill_haste': current.synergyBonuses.killHaste += v; break;
       case 'kinetic_nova':
@@ -2281,6 +2285,8 @@ const NeonSystems = (() => {
       vsBurning: 0,
       vsChilled: 0,
       vsToxShock: 0,
+      vsBleedHoly: 0,
+      vsPetrifiedExposed: 0,
       eliteSlayer: 0,
       killHaste: 0,
       kineticNovaEvery: 0

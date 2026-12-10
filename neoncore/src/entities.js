@@ -3851,6 +3851,21 @@ class Turret extends Entity {
                     }
                 }
             }
+            if (game && game.architectArena && !game.architectArena.awaitingReturnPortal && Array.isArray(game.architectArena.turrets)) {
+                const aTurrets = game.architectArena.turrets;
+                const checkDivider = Boolean(game && !game.isDescentMode && game.world && typeof game.world.crossesSectorDivider === 'function');
+                for (let ti = 0; ti < aTurrets.length; ti++) {
+                    const at = aTurrets[ti];
+                    if (!at || at.state !== 'active' || (at.hp || 0) <= 0) continue;
+                    if (at.x < 0 || at.x > worldW || at.y < 0 || at.y > worldH) continue;
+                    if (checkDivider && game.world.crossesSectorDivider(this.x, this.y, at.x, at.y)) continue;
+                    const dist = Math.hypot(at.x - this.x, at.y - this.y);
+                    if (dist <= 780 && dist < minDist) {
+                        minDist = dist;
+                        nearest = at;
+                    }
+                }
+            }
             if (!nearest) nearest = nearestWarmup;
             if (nearest) {
                 const rate = (typeof game.getEffectiveFireRate === 'function') ? game.getEffectiveFireRate(stats) : stats.fireRate;
@@ -4212,6 +4227,7 @@ class VoidWorld {
         this.wallGrid = Array.from({ length: this.gridCols * this.gridCols }, () => []);
         this._queryStamp = 1;
         this._wallScratch = [];
+        this._transientWalls = [];
         this.chasms = [];
         this.chasmGrid = Array.from({ length: this.gridCols * this.gridCols }, () => []);
         this._chasmStamp = 1;
@@ -4360,6 +4376,18 @@ class VoidWorld {
                         w._stamp = stamp;
                         out.push(w);
                     }
+                }
+            }
+        }
+        const transient = this._transientWalls;
+        if (transient && transient.length > 0) {
+            for (let i = 0; i < transient.length; i++) {
+                const w = transient[i];
+                if (!w) continue;
+                if (maxX < w.minX || minX > w.maxX || maxY < w.minY || minY > w.maxY) continue;
+                if (w._stamp !== stamp) {
+                    w._stamp = stamp;
+                    out.push(w);
                 }
             }
         }
@@ -4835,7 +4863,7 @@ class VoidWorld {
             return !this.isCircleBlocked(x, y, clearance, true);
         }
         if (x < 120 || x > this.size - 120 || y < 120 || y > this.size - 120) return false;
-        const walls = this._getCandidateWalls(x - clearance - 25, y - clearance - 25, x + clearance + 25, y + clearance + 25);
+        const walls = this._getCandidateWalls(x - clearance - 25, y - clearance - 25, x + clearance + 25, y + clearance + 25, this._wallScratch);
         for (const w of walls) {
             if (x + clearance < w.minX || x - clearance > w.maxX || y + clearance < w.minY || y - clearance > w.maxY) continue;
             const cp = closestPointOnWallSegment(x, y, w.x1, w.y1, w.x2, w.y2);
@@ -6275,7 +6303,7 @@ class VoidWorld {
 
     resolveCircleWalls(entity) {
         const r = entity.radius || 10;
-        const candidates = this._getCandidateWalls(entity.x - r - 20, entity.y - r - 20, entity.x + r + 20, entity.y + r + 20);
+        const candidates = this._getCandidateWalls(entity.x - r - 20, entity.y - r - 20, entity.x + r + 20, entity.y + r + 20, this._wallScratch);
         let totalPush = 0;
         for (const w of candidates) {
             if (
@@ -6311,7 +6339,7 @@ class VoidWorld {
     }
 
     hitWall(x, y, radius = 4) {
-        const candidates = this._getCandidateWalls(x - radius - 20, y - radius - 20, x + radius + 20, y + radius + 20);
+        const candidates = this._getCandidateWalls(x - radius - 20, y - radius - 20, x + radius + 20, y + radius + 20, this._wallScratch);
         for (const w of candidates) {
             if (
                 x + radius < w.minX ||
@@ -6366,7 +6394,7 @@ class VoidWorld {
 
     reflectOrCollideProjectile(proj) {
         const r = proj.radius || 4;
-        const candidates = this._getCandidateWalls(proj.x - r - 20, proj.y - r - 20, proj.x + r + 20, proj.y + r + 20);
+        const candidates = this._getCandidateWalls(proj.x - r - 20, proj.y - r - 20, proj.x + r + 20, proj.y + r + 20, this._wallScratch);
         for (const w of candidates) {
             if (
                 proj.x + r < w.minX ||

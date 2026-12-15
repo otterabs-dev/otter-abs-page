@@ -1,10 +1,10 @@
 {
   "app": "KlarStand",
-  "version": "v1.0.0-prototype",
-  "channel": "UNLISTED PROTOTYPE • TIME-TRAVEL V1",
-  "updatedAtIso": "2026-12-15T19:40:00+01:00",
+  "version": "v1.1.0-prototype",
+  "channel": "UNLISTED PROTOTYPE • TIME-TRAVEL V1.1",
+  "updatedAtIso": "2026-12-15T19:45:00+01:00",
   "updatedDate": "15.12.2026",
-  "updatedTime": "19:40",
+  "updatedTime": "19:45",
   "branch": "main",
-  "headline": "Triple-A Prototyp v1.0 mit Time-Travel, Betrags-Delta & WCAG 2.2 AA Polish"
+  "headline": "Universelle Live-ETF-Suche (ISIN/WKN/Name) & 1:1 Broker-Kaufkurs-Modus"
 }

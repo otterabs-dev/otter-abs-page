@@ -660,6 +660,7 @@ const NeonAudio = {
   _bossTelegraphLastTimes: null,
   _bossExecLastTimes: null,
   _turretCueLastTimes: null,
+  _eventCueLastTimes: null,
 
   _BOSS_TELEGRAPH_SPECS: {
     teleport:      { duck: 0.32, haptic: 'light',  tones: [[520, 190, 0.22, 'sine', 0.18, 0, 0.025], [920, 340, 0.2, 'triangle', 0.14, 0.05, 0.025]] },
@@ -712,7 +713,24 @@ const NeonAudio = {
     poison_nova:     { cd: 110, degA: 1, multA: 1.0, degB: 3, multB: 1.25,dur: 0.13, wave: 'triangle', noiseDur: 0.08,  noiseScale0: 0.80, noiseScale1: 1.55, q: 4.8, gainT: 0.11, gainN: 0.075 },
     combustion:      { cd: 100, degA: 2, multA: 1.0, degB: 0, multB: 0.75,dur: 0.13, wave: 'sawtooth', noiseDur: 0.075, noiseScale0: 1.15, noiseScale1: 0.42, q: 1.8, gainT: 0.11, gainN: 0.085 },
     black_hole:      { cd: 140, degA: 4, multA: 0.75,degB: 0, multB: 0.5, dur: 0.22, wave: 'sine',     noiseDur: 0.18,  noiseScale0: 0.90, noiseScale1: 0.32, q: 3.4, gainT: 0.15, gainN: 0.09 },
-    culling_execute: { cd: 95,  degA: 4, multA: 2.0, degB: 0, multB: 0.5, dur: 0.11, wave: 'sawtooth', noiseDur: 0.045, noiseScale0: 1.65, noiseScale1: 0.50, q: 3.0, gainT: 0.13, gainN: 0.09 }
+    culling_execute: { cd: 95,  degA: 4, multA: 2.0, degB: 0, multB: 0.5, dur: 0.11, wave: 'sawtooth', noiseDur: 0.045, noiseScale0: 1.65, noiseScale1: 0.50, q: 3.0, gainT: 0.13, gainN: 0.09 },
+    pure_resonance:  { cd: 125, degA: 0, multA: 1.0, degB: 2, multB: 1.0, dur: 0.19, wave: 'triangle', noiseDur: 0.07,  noiseScale0: 1.25, noiseScale1: 1.65, q: 3.6, gainT: 0.115, gainN: 0.075, harmonic: true }
+  },
+
+  _EVENT_CUE_SPECS: {
+    courier_spawn:        { bus: 'priority', cd: 250, duck: 0.42, duckDur: 0.30, haptic: 'light',  noise: ['highpass', 2400, 4200, 4.0, 0.08, 0.06], tones: [[784.0, 1174.66, 0.14, 'triangle', 0.14, 0, 0.01], [1174.66, 1567.98, 0.18, 'sine', 0.12, 0.055, 0.01]] },
+    courier_intercept:    { bus: 'priority', cd: 220, duck: 0.36, duckDur: 0.36, haptic: 'medium', tones: [[659.25, 659.25, 0.10, 'triangle', 0.14, 0, 0.008], [987.77, 987.77, 0.12, 'triangle', 0.15, 0.055, 0.008], [1318.51, 1567.98, 0.24, 'sine', 0.17, 0.11, 0.008]] },
+    courier_escape:       { bus: 'combat',   cd: 250, noise: ['lowpass', 1200, 320, 2.2, 0.14, 0.075], tones: [[493.88, 293.66, 0.18, 'triangle', 0.11, 0, 0.01], [349.23, 196.0, 0.22, 'sine', 0.09, 0.065, 0.01]] },
+    nemesis_inbound:      { bus: 'priority', cd: 400, duck: 0.28, duckDur: 0.48, haptic: 'heavy',  noise: ['bandpass', 620, 280, 2.6, 0.18, 0.13], tones: [[123.47, 92.5, 0.32, 'sawtooth', 0.20, 0, 0.01], [185.0, 130.81, 0.28, 'triangle', 0.16, 0.075, 0.01]] },
+    nemesis_slain:        { bus: 'priority', cd: 300, duck: 0.26, duckDur: 0.50, haptic: 'heavy',  noise: ['highpass', 1900, 650, 2.4, 0.16, 0.11], tones: [[293.66, 587.33, 0.26, 'sawtooth', 0.16, 0, 0.01], [880.0, 1174.66, 0.34, 'sine', 0.18, 0.07, 0.01]] },
+    bounty_start:         { bus: 'priority', cd: 250, duck: 0.44, duckDur: 0.28, haptic: 'light',  tones: [[587.33, 587.33, 0.08, 'sine', 0.13, 0, 0.006], [880.0, 1108.73, 0.16, 'triangle', 0.14, 0.055, 0.006]] },
+    bounty_clear:         { bus: 'priority', cd: 250, duck: 0.34, duckDur: 0.38, haptic: 'medium', tones: [[523.25, 523.25, 0.12, 'triangle', 0.14, 0, 0.006], [659.25, 659.25, 0.14, 'triangle', 0.15, 0.055, 0.006], [1046.5, 1318.51, 0.26, 'sine', 0.17, 0.115, 0.006]] },
+    bounty_expire:        { bus: 'combat',   cd: 250, noise: ['bandpass', 950, 420, 3.0, 0.12, 0.06], tones: [[392.0, 311.13, 0.15, 'triangle', 0.10, 0, 0.01], [293.66, 220.0, 0.18, 'sine', 0.085, 0.07, 0.01]] },
+    arena_field_activate: { bus: 'combat',   cd: 180, noise: ['bandpass', 1550, 2900, 4.4, 0.14, 0.085], tones: [[220.0, 440.0, 0.18, 'sawtooth', 0.10, 0, 0.01], [330.0, 659.25, 0.16, 'triangle', 0.09, 0.035, 0.01]] },
+    arena_layout_lock:    { bus: 'priority', cd: 250, duck: 0.32, duckDur: 0.34, haptic: 'heavy',  noise: ['lowpass', 780, 160, 1.9, 0.18, 0.15], tones: [[110.0, 48.0, 0.26, 'sawtooth', 0.22, 0, 0.01], [246.94, 110.0, 0.20, 'triangle', 0.15, 0.025, 0.01]] },
+    extract_safe:         { bus: 'priority', cd: 350, duck: 0.26, duckDur: 0.55, haptic: 'medium', tones: [[440.0, 440.0, 0.18, 'sine', 0.16, 0, 0.006], [659.25, 659.25, 0.22, 'triangle', 0.16, 0.085, 0.006], [880.0, 1318.51, 0.38, 'sine', 0.19, 0.17, 0.006]] },
+    extract_complete:     { bus: 'priority', cd: 350, duck: 0.30, duckDur: 0.45, haptic: 'medium', tones: [[349.23, 523.25, 0.20, 'triangle', 0.15, 0, 0.006], [523.25, 783.99, 0.30, 'sine', 0.16, 0.09, 0.006]] },
+    system_failure:       { bus: 'priority', cd: 350, duck: 0.24, duckDur: 0.55, haptic: 'heavy',  noise: ['lowpass', 1600, 180, 1.6, 0.22, 0.14], tones: [[261.63, 130.81, 0.34, 'sawtooth', 0.19, 0, 0.01], [196.0, 73.42, 0.42, 'triangle', 0.17, 0.11, 0.01]] }
   },
 
   BIOME_AUDIO_PROFILES: {
@@ -1308,6 +1326,16 @@ const NeonAudio = {
     this._playLayeredSpec(spec, pan);
   },
 
+  playEventCue(kind, pan = 0) {
+    if (this._isMuted()) return;
+    const k = typeof kind === 'string' ? kind.trim().toLowerCase() : '';
+    if (!k || !Object.prototype.hasOwnProperty.call(this._EVENT_CUE_SPECS, k)) return;
+    const spec = this._EVENT_CUE_SPECS[k];
+    if (spec.bus === 'combat' && !this._hasCombatHeadroom()) return;
+    if (!this._checkBurstCooldown('_eventCueLastTimes', k, spec.cd || 220)) return;
+    this._playLayeredSpec(spec, pan);
+  },
+
   playHitFeedback(kind = 'armor', pan = 0, element = null) {
     if (this._isMuted() || !this._hasCombatHeadroom()) return;
     const now = this._nowMs();
@@ -1419,6 +1447,21 @@ const NeonAudio = {
     const profile = this._getBiomeProfile();
     const mappedEl = this._mapElementId(element);
     const elProfile = (mappedEl && this.BIOME_AUDIO_PROFILES[mappedEl]) ? this.BIOME_AUDIO_PROFILES[mappedEl] : null;
+
+    if (spec.harmonic) {
+      const resProfile = elProfile || profile;
+      const resBase = this._normalizeCueRoot(resProfile.rootHz);
+      const resScale = Array.isArray(resProfile.scale) && resProfile.scale.length >= 4 ? resProfile.scale : this.BIOME_AUDIO_PROFILES.void.scale;
+      const fA = Math.max(40, resBase * (resScale[spec.degA % resScale.length] || 1) * spec.multA);
+      const fB = Math.max(40, resBase * (resScale[spec.degB % resScale.length] || 1.4983) * spec.multB);
+      const resWave = (resProfile.wave && resProfile.wave !== 'square') ? resProfile.wave : (spec.wave || 'triangle');
+      const r0 = Math.max(60, resProfile.cutoffHz * spec.noiseScale0);
+      const r1 = Math.max(60, resProfile.cutoffHz * (resProfile.filterType === 'highpass' ? 0.72 : spec.noiseScale1));
+      this._noiseBurst(resProfile.filterType, r0, r1, spec.q, spec.noiseDur, spec.gainN, 'combat', 0, pan);
+      this._tone(fA, fA * 1.01, spec.dur, resWave, spec.gainT, 0, 'combat', 0.008, pan);
+      this._tone(fB, fB * 1.02, spec.dur * 1.08, 'sine', spec.gainT * 0.85, 0.032, 'combat', 0.008, pan);
+      return;
+    }
 
     const base = this._normalizeCueRoot(profile.rootHz);
     const scale = Array.isArray(profile.scale) && profile.scale.length >= 4 ? profile.scale : this.BIOME_AUDIO_PROFILES.void.scale;
@@ -3166,7 +3209,9 @@ function init() {
   const handleReroll = async (isPremium) => {
     const playerLevel = (game && game.player) ? game.player.level : 1;
     const isBonusLvl = Boolean(currentLevelUpIgnoreMinLevel || (game && game.lastLevelWasBonusPerk));
-    const isMilestoneLvl = playerLevel >= 5 && playerLevel % 5 === 0;
+    const isMilestoneLvl = (typeof isSpecialMilestoneLevel === 'function')
+      ? isSpecialMilestoneLevel(playerLevel)
+      : (playerLevel >= 5 && playerLevel % 5 === 0);
     if (!isBonusLvl && !isMilestoneLvl) return;
     const eligiblePerks = PerkPool.filter(p => {
       if (!Meta.isPerkUnlocked(p.id)) return false;
@@ -4190,7 +4235,9 @@ function renderShop() {
   shopUpgrades.forEach(upg => {
     const level = Meta.getUpgradeLevel(upg.id);
     const isMaxed = upg.maxLevel && level >= upg.maxLevel;
-    const cost = Math.floor(upg.costBase * Math.pow(upg.costMult, level));
+    const cost = (typeof Meta.getShopUpgradeCost === 'function')
+      ? Meta.getShopUpgradeCost(upg, level)
+      : Math.floor(upg.costBase * Math.pow(upg.costMult, level));
     const isPerkPoint = upg.currencyType === 'perkPoints';
     const playerAmount = isPerkPoint ? Meta.getPerkPoints() : Meta.getCurrency();
     const canAfford = playerAmount >= cost;
@@ -4239,7 +4286,9 @@ function renderShop() {
     shopUpgrades.forEach((upg) => {
       const level = Meta.getUpgradeLevel(upg.id);
       const isMaxed = upg.maxLevel && level >= upg.maxLevel;
-      const cost = Math.floor(upg.costBase * Math.pow(upg.costMult, level));
+      const cost = (typeof Meta.getShopUpgradeCost === 'function')
+        ? Meta.getShopUpgradeCost(upg, level)
+        : Math.floor(upg.costBase * Math.pow(upg.costMult, level));
       const reqLevel = upg.reqGlobalLevel || 1;
       const meetsReq = gLvl >= reqLevel;
       const canBuy = !isMaxed && meetsReq && matter >= cost;
@@ -4438,15 +4487,22 @@ function showLevelUp(choices = 3, rerolls = 0, ignoreMinLevel = false) {
   uiLevelUp.classList.remove('hidden');
 
   const pLvl = (game && game.player) ? (game.player.level || 1) : 1;
-  const isSpecialChoiceLevel = Boolean(ignoreMinLevel || (game && game.lastLevelWasBonusPerk) || (pLvl >= 5 && pLvl % 5 === 0));
+  const isMilestoneLvl = (typeof isSpecialMilestoneLevel === 'function')
+    ? isSpecialMilestoneLevel(pLvl)
+    : (pLvl >= 5 && pLvl % 5 === 0);
+  const isSpecialChoiceLevel = Boolean(ignoreMinLevel || (game && game.lastLevelWasBonusPerk) || isMilestoneLvl);
+  const nextMs = (typeof getNextSpecialMilestoneLevel === 'function')
+    ? getNextSpecialMilestoneLevel(pLvl)
+    : (Math.ceil(Math.max(1, pLvl) / 5) * 5);
   const lvlSub = uiLevelUp ? uiLevelUp.querySelector('.subtitle') : null;
   if (lvlSub && game && game.player) {
     if (ignoreMinLevel || game.lastLevelWasBonusPerk) {
       lvlSub.textContent = 'Bonus Synergy Signal — Choose Special Perk';
-    } else if (pLvl >= 5 && pLvl % 5 === 0) {
-      lvlSub.textContent = `Milestone Level ${pLvl}! Choose Special Perk`;
+    } else if (isMilestoneLvl) {
+      const tierLabel = pLvl >= 20 ? 'Apex Milestone' : (pLvl >= 10 ? 'Synergy Milestone' : 'Foundation Milestone');
+      lvlSub.textContent = `${tierLabel} Level ${pLvl}! Choose Special Perk`;
     } else {
-      lvlSub.textContent = `Level ${pLvl} Calibration — Core Attributes (Next Special: Lv ${Math.ceil(Math.max(1, pLvl) / 5) * 5})`;
+      lvlSub.textContent = `Level ${pLvl} Calibration — Core Attributes (Next Special: Lv ${nextMs})`;
     }
   }
   
@@ -4547,6 +4603,14 @@ function showGameOver(extracted = false) {
     }
   }
   if (game) game.safeExtractBonus = safeExtractBonus;
+  if (
+    typeof NeonAudio !== 'undefined' &&
+    NeonAudio &&
+    typeof NeonAudio.playEventCue === 'function' &&
+    !(typeof NeonAudio._isMuted === 'function' && NeonAudio._isMuted())
+  ) {
+    NeonAudio.playEventCue(extracted ? (safeExtractBonus > 0 ? 'extract_safe' : 'extract_complete') : 'system_failure');
+  }
 
   if (goTitle) {
     if (extracted) {
@@ -4645,7 +4709,9 @@ function getUpgradeNotifications() {
     const lv = Meta.getUpgradeLevel(upg.id);
     if (upg.maxLevel && lv >= upg.maxLevel) continue;
     if (gLvl < (upg.reqGlobalLevel || 1)) continue;
-    const cost = Math.floor(upg.costBase * Math.pow(upg.costMult, lv));
+    const cost = (typeof Meta.getShopUpgradeCost === 'function')
+      ? Meta.getShopUpgradeCost(upg, lv)
+      : Math.floor(upg.costBase * Math.pow(upg.costMult, lv));
     if (matter >= cost) counts.core += 1;
   }
 

@@ -1730,7 +1730,7 @@ class Enemy extends Entity {
             activeGame.player.x = Math.max(minX + pr + 10, Math.min(pw - pr - 10, activeGame.player.x));
             activeGame.player.y = Math.max(minY + pr + 10, Math.min(ph - pr - 10, activeGame.player.y));
             if (activeGame.world) {
-                activeGame.world.resolveCircleWalls(activeGame.player);
+                activeGame.world.resolveCircleWalls(activeGame.player, { ignoreBarrier: (activeGame.phasingTimer || 0) > 0 });
                 if (activeGame.world.resolveCircleChasms) activeGame.world.resolveCircleChasms(activeGame.player, (activeGame.phasingTimer || 0) > 0);
                 if (activeGame.world.resolveForceGates) activeGame.world.resolveForceGates(activeGame.player);
             }
@@ -1771,6 +1771,7 @@ class Enemy extends Entity {
 
     if (activeGame && activeGame.world) {
         this._hitWallThisTick = false;
+        this._lastResolvedWallIsBarrier = false;
         if (activeGame.world.resolveCircleWalls(this)) this._hitWallThisTick = true;
         if (activeGame.world.resolveCircleChasms) activeGame.world.resolveCircleChasms(this, this.type === 'wraith');
         if (activeGame.world.resolveForceGates) activeGame.world.resolveForceGates(this);
@@ -2878,6 +2879,9 @@ class Enemy extends Entity {
     if ((this.exposedTimer || 0) > 0) {
       finalDamage *= 1.85;
     }
+    if (this.isArchitectBoss && (this._arenaFieldResist || 0) > 0) {
+      finalDamage *= (1 - this._arenaFieldResist);
+    }
     const pen = (options && options.ignoreShieldAndResist > 0) ? Math.min(0.65, options.ignoreShieldAndResist) : 0;
     if (this._infusionDmgResist > 0) finalDamage *= (1 - this._infusionDmgResist * (1 - pen));
     if (this.status.shocked > 0) finalDamage *= 1.2; 
@@ -3234,9 +3238,26 @@ class Projectile extends Entity {
     this.specialEffects = stats.specialEffects || {};
     this.projectileSpeed = stats.projectileSpeed;
     
-    // Trajectory Tracking
+    // Trajectory Tracking & Non-Linear Coherence Decay
     this.distanceTraveled = 0;
     this.lifeTime = 0;
+    this.baseRadius = this.radius;
+    this.coherence = 1.0;
+    this.decayProgress = 0;
+    this.effectiveRange = this.specialEffects.shotgun
+      ? 540
+      : (this.specialEffects.sniper
+        ? 1950
+        : (this.specialEffects.returnToSender
+          ? 1550
+          : (this.specialEffects.accelerant ? 1450 : 1260)));
+    this.plateauFraction = this.specialEffects.shotgun
+      ? 0.35
+      : (this.specialEffects.sniper
+        ? 0.65
+        : (this.specialEffects.returnToSender
+          ? 0.58
+          : (this.specialEffects.accelerant ? 0.55 : 0.50)));
     
     // Orbiting
     this.isOrbiting = isOrbiting;
@@ -3251,7 +3272,7 @@ class Projectile extends Entity {
     this.lastY = y;
   }
 
-  update(dt, canvas, player, enemiesOrBroadphase, scratchOut = _entityQueryScratch) {
+  update(dt, canvas, player, enemiesOrBroadphase, scratchOut = _entityQueryScratch, pressureMult = 1.0) {
     this.lifeTime += dt;
     
     if (this.isOrbiting) {
@@ -3320,19 +3341,12 @@ class Projectile extends Entity {
         }
     }
 
-    // Point Blank Perk (preserves pierceDamageMult)
-    if (this.specialEffects.pointBlank) {
-        const dropoff = Math.min(1.0, this.distanceTraveled / 800);
-        this.damage = this.baseDamage * this.pierceDamageMult * Math.max(0.5, 1.5 - dropoff);
-    } else {
-        this.damage = this.baseDamage * this.pierceDamageMult;
-    }
-
     // Return to Sender (Boomerang) Perk
     if (this.specialEffects.returnToSender) {
         if (this.distanceTraveled > 520 && !this.returned) {
             this.returned = true;
             this.pierceDamageMult = (this.pierceDamageMult || 1.0) * 0.65;
+            this.decayProgress = Math.min(this.decayProgress, (this.effectiveRange || 1550) * 0.45);
             this.piercedEnemies.clear(); // Can hit again at 65% return damage
         }
         if (this.returned) {
@@ -3358,13 +3372,52 @@ class Projectile extends Entity {
     this.lastY = this.y;
     const moveDist = Math.hypot(this.vx * dt, this.vy * dt);
     this.distanceTraveled += moveDist;
+
+    // Non-linear 3-phase Coherence Collapse: full-power plateau -> quartic (1 - u^2)^2 drop -> collapse
+    const baseEffRange = this.effectiveRange || (this.specialEffects.shotgun ? 540 : 1260);
+    const effRange = this.isSplitChild ? (baseEffRange * 0.72) : baseEffRange;
+    const plateauFrac = this.plateauFraction || 0.50;
+    const plateauDist = effRange * plateauFrac;
+    const safePressure = (Number.isFinite(pressureMult) && pressureMult > 1.0) ? pressureMult : 1.0;
+    const pressureWeight = this.decayProgress > effRange * 0.25
+      ? safePressure
+      : (1.0 + (safePressure - 1.0) * 0.25);
+    this.decayProgress += Math.max(moveDist, 240 * dt) * pressureWeight;
+
+    let coherence = 1.0;
+    if (this.decayProgress > plateauDist) {
+      const decaySpan = Math.max(1, effRange - plateauDist);
+      const u = Math.min(1.0, (this.decayProgress - plateauDist) / decaySpan);
+      const oneMinusU2 = 1.0 - u * u;
+      coherence = oneMinusU2 * oneMinusU2;
+    }
+    this.coherence = coherence;
+    const baseR = this.baseRadius || 4;
+    this.radius = Math.max(1.2, baseR * (0.32 + 0.68 * Math.sqrt(Math.max(0, coherence))));
+    const decayDmgMult = coherence >= 1.0 ? 1.0 : Math.max(0.15, coherence);
+
+    // Point Blank Perk (preserves pierceDamageMult & non-linear decay)
+    if (this.specialEffects.pointBlank) {
+        const dropoff = Math.min(1.0, this.distanceTraveled / 800);
+        this.damage = this.baseDamage * this.pierceDamageMult * Math.max(0.5, 1.5 - dropoff) * decayDmgMult;
+    } else {
+        this.damage = this.baseDamage * this.pierceDamageMult * decayDmgMult;
+    }
+
     super.update(dt, canvas);
+
+    if (coherence < 0.55 && !this.specialEffects.accelerant && !this.specialEffects.sniper && !this.specialEffects.returnToSender) {
+      const drag = Math.max(0.55, 1.0 - (0.55 - coherence) * 0.9 * dt);
+      this.vx *= drag;
+      this.vy *= drag;
+    }
 
     if (activeGame && activeGame.world && !this.specialEffects.returnToSender) {
         const wallResult = activeGame.world.reflectOrCollideProjectile(this);
         if (wallResult === 'bounced') {
             this.bounce--;
             this.pierceDamageMult = (this.pierceDamageMult || 1.0) * 0.72;
+            this.decayProgress = Math.min(effRange * 0.88, this.decayProgress + effRange * 0.14);
             this.piercedEnemies.clear();
             if (activeGame.particles) {
                 for (let i = 0; i < 3; i++) _pushEntityParticle(activeGame, this.x, this.y, '#00ffff', false);
@@ -3378,15 +3431,19 @@ class Projectile extends Entity {
         }
     }
     
-    // Bounds check (Shotgun has shorter range)
-    const maxRange = this.specialEffects.shotgun ? 520 : 2000;
-    if (this.x < minX || this.x > worldW || this.y < minY || this.y > worldH || this.distanceTraveled > maxRange) {
+    // Bounds & Coherence collapse check
+    if (
+      this.x < minX || this.x > worldW || this.y < minY || this.y > worldH ||
+      this.coherence <= 0.06 ||
+      this.distanceTraveled > effRange * 1.15
+    ) {
       this.handleExpiration(canvas, player);
     }
   }
   
   handleExpiration(canvas, player) {
       const { minX = 0, minY = 0, w: worldW, h: worldH } = getWorldBounds(canvas);
+      const effRange = (this.effectiveRange || 1260) * (this.isSplitChild ? 0.72 : 1.0);
       if (this.bounce > 0 && (this.x < minX || this.x > worldW || this.y < minY || this.y > worldH)) {
           if (this.x < minX || this.x > worldW) this.vx *= -1;
           if (this.y < minY || this.y > worldH) this.vy *= -1;
@@ -3394,6 +3451,7 @@ class Projectile extends Entity {
           this.y = Math.max(minY, Math.min(worldH, this.y));
           this.bounce--;
           this.pierceDamageMult = (this.pierceDamageMult || 1.0) * 0.72;
+          this.decayProgress = Math.min(effRange * 0.88, (this.decayProgress || 0) + effRange * 0.14);
           this.piercedEnemies.clear();
       }
       else if (this.specialEffects.split && !this.isSplitChild) {
@@ -6301,11 +6359,17 @@ class VoidWorld {
         };
     }
 
-    resolveCircleWalls(entity) {
+    resolveCircleWalls(entity, options = null) {
+        const ignoreBarrier = Boolean(options && options.ignoreBarrier);
         const r = entity.radius || 10;
         const candidates = this._getCandidateWalls(entity.x - r - 20, entity.y - r - 20, entity.x + r + 20, entity.y + r + 20, this._wallScratch);
         let totalPush = 0;
+        let hitSolid = false;
+        let hitBarrier = false;
         for (const w of candidates) {
+            if (ignoreBarrier && w.isEnergyBarrier === true) {
+                continue;
+            }
             if (
                 entity.x + r < w.minX ||
                 entity.x - r > w.maxX ||
@@ -6333,9 +6397,18 @@ class VoidWorld {
                 entity.x += nx * push;
                 entity.y += ny * push;
                 totalPush += push;
+                if (w.isEnergyBarrier === true) {
+                    hitBarrier = true;
+                } else {
+                    hitSolid = true;
+                }
             }
         }
-        return totalPush > 0.5;
+        const resolved = totalPush > 0.5;
+        if (resolved) {
+            entity._lastResolvedWallIsBarrier = (hitBarrier && !hitSolid);
+        }
+        return resolved;
     }
 
     hitWall(x, y, radius = 4) {

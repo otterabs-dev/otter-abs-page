@@ -794,7 +794,7 @@ const NeonSystems = (() => {
         name: `Pure ${_capFirst(el)} Resonance`,
         elements: [el],
         bonus: 0.14,
-        desc: `+14% ${_capFirst(el)} Damage & +15 Attenuation`,
+        desc: `+14% ${_capFirst(el)} Damage, +15 Attenuation & 6th-Hit Overburst`,
         seqTier,
         aspectPowerMult
       };
@@ -2080,6 +2080,7 @@ const NeonSystems = (() => {
         solarEquilibrium: 0,
         purePenBonus: 0,
         pureFocusWeights: {},
+        pureResonances: {},
         dualReactionMult: 1.0,
         dualStatusDurMult: 1.0
       };
@@ -2097,6 +2098,8 @@ const NeonSystems = (() => {
       const purePen = effTier === 3 ? 0.08 : (effTier === 2 ? 0.06 : 0.04);
       current.harmonicTraits.purePenBonus = (current.harmonicTraits.purePenBonus || 0) + purePen;
       current.harmonicTraits.pureFocusWeights[el] = Math.max(current.harmonicTraits.pureFocusWeights[el] || 1.0, 1.75);
+      if (!current.harmonicTraits.pureResonances) current.harmonicTraits.pureResonances = {};
+      current.harmonicTraits.pureResonances[el] = Math.max(current.harmonicTraits.pureResonances[el] || 0, aspectMult);
       return;
     }
     if (seq.id && seq.id.startsWith('dual_') && Array.isArray(seq.elements)) {
@@ -2317,6 +2320,7 @@ const NeonSystems = (() => {
       solarEquilibrium: 0,
       purePenBonus: 0,
       pureFocusWeights: {},
+      pureResonances: {},
       dualReactionMult: 1.0,
       dualStatusDurMult: 1.0
     };

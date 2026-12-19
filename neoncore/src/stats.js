@@ -26,10 +26,10 @@ const baseStats = {
 
 // Meta upgrades modifiers per level
 const metaModifiers = {
-  baseHp: (level) => level * 15,
-  baseDamage: (level) => level * 2,
+  baseHp: (level) => level * 15 + Math.floor(level / 5) * 25,
+  baseDamage: (level) => level * 2 + Math.floor(level / 5) * 3,
   baseSpeed: (level) => level * 8,
-  baseFireRate: (level) => level * 0.08,
+  baseFireRate: (level) => level * 0.08 + Math.floor(level / 5) * 0.02,
   baseCritChance: (level) => level * 0.02,
   basePierce: (level) => level * 1,
   baseBounce: (level) => level * 1,
@@ -58,14 +58,22 @@ class StatManager {
     let current = { ...baseStats };
 
     // 2. Apply Meta upgrades
-    current.maxHp += metaModifiers.baseHp(Meta.getUpgradeLevel('baseHp'));
-    current.damage += metaModifiers.baseDamage(Meta.getUpgradeLevel('baseDamage'));
+    const baseHpLv = Meta.getUpgradeLevel('baseHp');
+    const baseDmgLv = Meta.getUpgradeLevel('baseDamage');
+    current.maxHp += metaModifiers.baseHp(baseHpLv);
+    current.damage += metaModifiers.baseDamage(baseDmgLv);
     current.speed += metaModifiers.baseSpeed(Meta.getUpgradeLevel('baseSpeed'));
     current.fireRate += metaModifiers.baseFireRate(Meta.getUpgradeLevel('baseFireRate'));
     current.critChance += metaModifiers.baseCritChance(Meta.getUpgradeLevel('baseCritChance'));
     current.pickupRange += metaModifiers.magnetism(Meta.getUpgradeLevel('magnetism'));
     current.pierce += metaModifiers.basePierce(Meta.getUpgradeLevel('basePierce'));
     current.bounce += metaModifiers.baseBounce(Meta.getUpgradeLevel('baseBounce'));
+    if (baseHpLv > 0) {
+      current.maxHp *= (1 + baseHpLv * 0.02);
+    }
+    if (baseDmgLv > 0) {
+      current.damage *= (1 + baseDmgLv * 0.015);
+    }
     current.voidMastery = Meta.getUpgradeLevel('voidMastery');
     current.fireMastery = Meta.getUpgradeLevel('fireMastery');
     current.frostMastery = Meta.getUpgradeLevel('frostMastery');
@@ -139,7 +147,7 @@ class StatManager {
 
     // 4. Attributes, Modules, Frequency Shards & Phase Attenuation
     if (typeof NeonSystems !== 'undefined' && NeonSystems && typeof NeonSystems.applyAttributesAndModules === 'function' && typeof Meta !== 'undefined') {
-        NeonSystems.applyAttributesAndModules(current, Meta, { extraRawAttenuation: (current.voidMastery || 0) * 5 });
+        NeonSystems.applyAttributesAndModules(current, Meta, { extraRawAttenuation: (current.voidMastery || 0) * 5 + Math.floor(baseHpLv / 5) * 3 });
     }
 
     // Pass 3: Stat-Transforming Perks, Proc-Chance Scaling & Keystones

@@ -20,9 +20,9 @@ const PerkPool = [
   { id: "point_blank", unique: true, name: "Point Blank", description: "+50% Damage up close, drops off at range", weight: Rarity.COMMON, minLevel: 5, reqGlobalLevel: 5, specialEffect: { type: "pointBlank", value: 1 }, treeNode: { parent: "heavy_ammo", cost: 1 } },
   
   // --- PROJECTILES (RARE) ---
-  { id: "twin_link", name: "Twin Link", description: "+1 Projectile per shot (-18% Projectile Damage per stack)", weight: Rarity.RARE, minLevel: 5, reqGlobalLevel: 1, modifiers: { projectileCount: 1 }, treeNode: { parent: "voidMastery", cost: 1 } },
-  { id: "pierce_up", name: "Railgun", description: "+1 Pierce (-6% Base Damage; 80% dmg per pierced target)", weight: Rarity.RARE, minLevel: 5, reqGlobalLevel: 1, modifiers: { pierce: 1 }, treeNode: { parent: "voidMastery", cost: 1 } },
-  { id: "bounce_up", name: "Ricochet", description: "+1 Bounce Capacity; 12% base (+10%/stack, +0.75%/Cadence or Resonance pt) Ricochet chance", weight: Rarity.RARE, minLevel: 5, reqGlobalLevel: 1, modifiers: { bounce: 1 }, treeNode: { parent: "voidMastery", cost: 1 } },
+  { id: "twin_link", name: "Twin Link", description: "+1 Projectile per shot (-18% Projectile Damage per stack)", weight: Rarity.RARE, minLevel: 2, reqGlobalLevel: 1, modifiers: { projectileCount: 1 }, treeNode: { parent: "voidMastery", cost: 1 } },
+  { id: "pierce_up", name: "Railgun", description: "+1 Pierce (-6% Base Damage; 80% dmg per pierced target)", weight: Rarity.RARE, minLevel: 2, reqGlobalLevel: 1, modifiers: { pierce: 1 }, treeNode: { parent: "voidMastery", cost: 1 } },
+  { id: "bounce_up", name: "Ricochet", description: "+1 Bounce Capacity; 12% base (+10%/stack, +0.75%/Cadence or Resonance pt) Ricochet chance", weight: Rarity.RARE, minLevel: 2, reqGlobalLevel: 1, modifiers: { bounce: 1 }, treeNode: { parent: "voidMastery", cost: 1 } },
   { id: "fork", name: "Fork", description: "10% base (+9%/stack, +0.75%/Cadence or Resonance pt) chance to diverge into 2 bolts (48% dmg)", weight: Rarity.RARE, minLevel: 10, reqGlobalLevel: 6, specialEffect: { type: "fork", value: 1 }, treeNode: { parent: "bounce_up", cost: 2 } },
   { id: "split", name: "Split", description: "8% base (+8%/stack, +0.75%/Cadence or Resonance pt) chance to split into 2 shards (40% dmg)", weight: Rarity.RARE, minLevel: 10, reqGlobalLevel: 6, specialEffect: { type: "split", value: 1 }, treeNode: { parent: "twin_link", cost: 2 } },
   { id: "return", unique: true, name: "Boomerang", description: "+1 Pierce & shots return (65% return dmg, -10% Base Damage)", weight: Rarity.RARE, minLevel: 5, reqGlobalLevel: 5, modifiers: { pierce: 1 }, specialEffect: { type: "returnToSender", value: 1 }, treeNode: { parent: "pierce_up", cost: 2 } },
@@ -63,7 +63,7 @@ const PerkPool = [
   { id: "magnetism", unique: true, name: "Magnetism", description: "5% chance on XP pickup to gather all XP Orbs", weight: Rarity.RARE, minLevel: 2, reqGlobalLevel: 1, specialEffect: { type: "vacuum", value: 1 }, treeNode: { parent: "voidMastery", cost: 1 } },
   { id: "xp_burst", name: "Experience Burst", description: "XP Orbs give 20% more experience", weight: Rarity.RARE, minLevel: 4, reqGlobalLevel: 5, specialEffect: { type: "xpBurst", value: 1 }, treeNode: { parent: "magnetism", cost: 1 } },
   { id: "regen", unique: true, name: "Regenerative Plating", description: "Regenerate 1.5 + 1.2% Max HP every 4s + 60% Barrier spillover when Hull is full", weight: Rarity.RARE, minLevel: 2, reqGlobalLevel: 1, specialEffect: { type: "regen", value: 1 }, treeNode: { parent: "voidMastery", cost: 1 } },
-  { id: "thorns", unique: true, name: "Thorns", description: "Contact thorns + Aegis-Thorns kinetic pulse on enemy/projectile hits, even on Barrier (0.45s CD)", weight: Rarity.RARE, minLevel: 5, reqGlobalLevel: 5, specialEffect: { type: "thorns", value: 1 }, treeNode: { parent: "regen", cost: 1 } },
+  { id: "thorns", unique: true, name: "Thorns", description: "Contact thorns + Aegis-Thorns kinetic pulse on enemy/projectile hits, even on Barrier (0.45s CD)", weight: Rarity.RARE, minLevel: 2, reqGlobalLevel: 5, specialEffect: { type: "thorns", value: 1 }, treeNode: { parent: "regen", cost: 1 } },
   
   // --- TRIGGERS (RARE) ---
   { id: "coc", unique: true, name: "Critical Protocol: Execute", description: "Crits fire a free extra shot", weight: Rarity.RARE, minLevel: 15, reqGlobalLevel: 14, specialEffect: { type: "castOnCrit", value: 1 }, treeNode: { parent: "voidMastery", cost: 3 } },
@@ -114,16 +114,62 @@ const MAX_PERK_STACKS = {
   fork: 3,
   rock_shard: 3
 };
+
+// Degressive special-perk milestone cadence: frequent early (2, 4, 7, 10),
+// mid-game transitions (14, 19, 25), and wider endgame intervals (32, 40, 49, 59, 69...).
+const SPECIAL_MILESTONE_LADDER = [2, 4, 7, 10, 14, 19, 25];
+
+function isSpecialMilestoneLevel(level) {
+  const lv = Math.floor(Number(level) || 1);
+  if (lv < 2) return false;
+  if (SPECIAL_MILESTONE_LADDER.includes(lv)) return true;
+  if (lv <= 25) return false;
+  let cur = 25;
+  let gap = 7;
+  while (cur < lv) {
+    cur += gap;
+    if (cur === lv) return true;
+    gap = Math.min(10, gap + 1);
+  }
+  return false;
+}
+
+function getNextSpecialMilestoneLevel(level) {
+  const lv = Math.floor(Number(level) || 1);
+  for (const ms of SPECIAL_MILESTONE_LADDER) {
+    if (ms > lv) return ms;
+  }
+  let cur = 25;
+  let gap = 7;
+  while (cur <= lv) {
+    cur += gap;
+    gap = Math.min(10, gap + 1);
+  }
+  return cur;
+}
+
+function getPerkTier(perk) {
+  if (!perk) return 1;
+  if (CORE_CALIBRATION_IDS.includes(perk.id)) return 0;
+  if (perk.isKeystone || (perk.treeNode && perk.treeNode.cost >= 3) || (perk.minLevel || 1) >= 15) return 3;
+  if ((perk.treeNode && perk.treeNode.cost === 2) || (perk.minLevel || 1) >= 10) return 2;
+  return 1;
+}
+
 if (typeof globalThis !== 'undefined') {
   globalThis.CORE_CALIBRATION_IDS = CORE_CALIBRATION_IDS;
   globalThis.MULTI_HIT_PERKS = MULTI_HIT_PERKS;
+  globalThis.SPECIAL_MILESTONE_LADDER = SPECIAL_MILESTONE_LADDER;
+  globalThis.isSpecialMilestoneLevel = isSpecialMilestoneLevel;
+  globalThis.getNextSpecialMilestoneLevel = getNextSpecialMilestoneLevel;
+  globalThis.getPerkTier = getPerkTier;
 }
 
 function getRandomPerks(count, currentPerks = [], rerollCount = 0, ignoreMinLevel = false) {
   const choices = [];
   const playerLevel = (typeof game !== 'undefined' && game && game.player) ? game.player.level : 1;
   const isBonusPerk = Boolean(ignoreMinLevel || (typeof game !== 'undefined' && game && game.lastLevelWasBonusPerk));
-  const isMilestoneLevel = playerLevel >= 5 && playerLevel % 5 === 0;
+  const isMilestoneLevel = isSpecialMilestoneLevel(playerLevel);
 
   // Filter available perks by Meta Tree unlock, Element Boss defeat, and Map Vault discovery
   let available = PerkPool.filter(p => {
@@ -182,9 +228,9 @@ function getRandomPerks(count, currentPerks = [], rerollCount = 0, ignoreMinLeve
     available = available.filter(p => !MULTI_HIT_PERKS.includes(p.id));
   }
 
-  // v2.3+ 5-Level Special Perk Milestone Cadence + Anti-Snowball Pacing:
-  // - Standard level-ups (not divisible by 5 and not Bonus/Ad starter perks) offer Core Calibrations only.
-  // - Every 5th level (5, 10, 15, 20...) fills all offered slots (3/3) from unlocked Special/Elemental/Keystone tree perks (falling back to Core Calibrations only if fewer than count eligible tree perks remain).
+  // Degressive Special-Perk Milestone Cadence + Anti-Snowball Pacing:
+  // - Standard level-ups (not on milestone ladder and not Bonus/Ad starter perks) offer Core Calibrations only.
+  // - Milestone levels (2, 4, 7, 10, 14, 19, 25, 32, 40...) fill all offered slots (3/3) from unlocked Special/Elemental/Keystone tree perks.
   if (!isBonusPerk && !isMilestoneLevel) {
     const coreOnly = available.filter(p => CORE_CALIBRATION_IDS.includes(p.id));
     if (coreOnly.length > 0) {
@@ -192,8 +238,9 @@ function getRandomPerks(count, currentPerks = [], rerollCount = 0, ignoreMinLeve
     }
   }
 
-  // Check if player has any Keystone
+  // Check if player has any Keystone & collect owned IDs for parent-synergy weighting
   const hasKeystone = currentPerks.some(p => p.isKeystone);
+  const ownedIds = new Set(currentPerks.map(cp => cp.id));
 
   const computePerkWeight = (perk) => {
     let w = perk.weight;
@@ -207,6 +254,27 @@ function getRandomPerks(count, currentPerks = [], rerollCount = 0, ignoreMinLeve
       } else {
         w *= 0.5;
       }
+    }
+    // Tier-by-level progression shaping for special tree perks:
+    // early favors small Tier-1 foundations, mid favors Tier-2 synergies, late favors Tier-3 Apex & Keystones
+    if (!ignoreMinLevel && !CORE_CALIBRATION_IDS.includes(perk.id)) {
+      const tier = getPerkTier(perk);
+      if (playerLevel <= 8) {
+        if (tier === 1) w *= 3.5;
+        else if (tier === 2) w *= 0.35;
+        else if (tier === 3) w *= 0.1;
+      } else if (playerLevel <= 19) {
+        if (tier === 1) w *= 0.35;
+        else if (tier === 2) w *= 3.0;
+        else if (tier === 3) w *= (playerLevel >= 19 ? 2.4 : 1.5);
+      } else {
+        if (tier === 1) w *= 0.10;
+        else if (tier === 2) w *= 1.8;
+        else if (tier === 3) w *= (perk.isKeystone ? 6.0 : 4.5);
+      }
+    }
+    if (perk.treeNode && perk.treeNode.parent && ownedIds.has(perk.treeNode.parent)) {
+      w *= 1.6;
     }
     if (
       (hasChaosInoculation && ["hp_up", "regen", "energy_shield"].includes(perk.id)) ||
@@ -242,6 +310,8 @@ function getRandomPerks(count, currentPerks = [], rerollCount = 0, ignoreMinLeve
 
   if (isMilestoneLevel && !ignoreMinLevel) {
     const specialPool = [];
+    const highTierPool = [];
+    const lowTierPool = [];
     const corePool = [];
     for (const perk of available) {
       const entry = { perk, weight: computePerkWeight(perk) };
@@ -249,16 +319,28 @@ function getRandomPerks(count, currentPerks = [], rerollCount = 0, ignoreMinLeve
         corePool.push(entry);
       } else {
         specialPool.push(entry);
+        if (getPerkTier(perk) >= 2) {
+          highTierPool.push(entry);
+        } else {
+          lowTierPool.push(entry);
+        }
       }
     }
     const specialQuota = Math.min(specialPool.length, count);
 
-    for (let s = 0; s < specialQuota && choices.length < count; s++) {
-      const picked = drawFromPool(specialPool);
-      if (picked) choices.push(picked);
+    if (playerLevel >= 20 && count <= specialPool.length) {
+      for (let s = 0; s < specialQuota && choices.length < count; s++) {
+        const picked = drawFromPool(highTierPool) || drawFromPool(lowTierPool);
+        if (picked) choices.push(picked);
+      }
+    } else {
+      for (let s = 0; s < specialQuota && choices.length < count; s++) {
+        const picked = drawFromPool(specialPool);
+        if (picked) choices.push(picked);
+      }
     }
     while (choices.length < count) {
-      const picked = drawFromPool(corePool) || drawFromPool(specialPool);
+      const picked = drawFromPool(corePool) || drawFromPool(specialPool) || drawFromPool(highTierPool) || drawFromPool(lowTierPool);
       if (!picked) break;
       choices.push(picked);
     }

@@ -464,7 +464,6 @@ class Game {
 
     // Clockwork Boss Arena, Overdrive Jump, Sector Bounties & Nemesis Vendetta State (v3.0)
     this.activeBossArena = null;
-    this.architectArena = null;
     this._closeArchitectArena();
     this.overdriveChain = 0;
     this.activeSectorBounty = null;
@@ -765,6 +764,7 @@ class Game {
       entity.y = arena.cy + ny * maxAllowed;
       if (isBoss && entity._bossDash) {
         entity._hitWallThisTick = true;
+        entity._lastResolvedWallIsBarrier = false;
       }
       return true;
     }
@@ -1700,13 +1700,34 @@ class Game {
     return this._isArchitectFightActive() || Boolean(this.architectArena && this.architectArena.awaitingReturnPortal);
   }
 
-  _createArchitectArena(cx, cy, boss) {
-    const rawWalls = [
-      [cx - 360, cy - 165, cx - 210, cy - 165],
-      [cx + 210, cy - 165, cx + 360, cy - 165],
-      [cx - 360, cy + 165, cx - 210, cy + 165],
-      [cx + 210, cy + 165, cx + 360, cy + 165]
-    ];
+  _buildArchitectWallSegments(cx, cy, layoutPhase = 1, colorOverride = null) {
+    let rawWalls;
+    let defaultColor = '#ffd700';
+    if (layoutPhase >= 4) {
+      defaultColor = '#aa44ff';
+      rawWalls = [
+        [cx - 310, cy - 115, cx - 215, cy - 225],
+        [cx + 310, cy - 115, cx + 215, cy - 225],
+        [cx - 310, cy + 115, cx - 215, cy + 225],
+        [cx + 310, cy + 115, cx + 215, cy + 225]
+      ];
+    } else if (layoutPhase >= 3) {
+      defaultColor = '#00eeff';
+      rawWalls = [
+        [cx - 350, cy - 230, cx - 230, cy - 350],
+        [cx + 350, cy - 230, cx + 230, cy - 350],
+        [cx - 350, cy + 230, cx - 230, cy + 350],
+        [cx + 350, cy + 230, cx + 230, cy + 350]
+      ];
+    } else {
+      rawWalls = [
+        [cx - 360, cy - 165, cx - 210, cy - 165],
+        [cx + 210, cy - 165, cx + 360, cy - 165],
+        [cx - 360, cy + 165, cx - 210, cy + 165],
+        [cx + 210, cy + 165, cx + 360, cy + 165]
+      ];
+    }
+    const color = colorOverride || defaultColor;
     const thickness = 16;
     const walls = [];
     for (let i = 0; i < rawWalls.length; i++) {
@@ -1717,7 +1738,7 @@ class Game {
         y1,
         x2,
         y2,
-        color: '#ffd700',
+        color,
         thickness,
         minX: Math.min(x1, x2) - thickness,
         maxX: Math.max(x1, x2) + thickness,
@@ -1727,6 +1748,333 @@ class Game {
         _stamp: 0
       });
     }
+    return walls;
+  }
+
+  _buildArchitectBarrierDefs(cx, cy, pairIdx, singleIdx = -1) {
+    const pairDefs = pairIdx % 2 === 0
+      ? [
+          ['arch_barrier_n', cx - 190, cy - 490, cx + 190, cy - 490],
+          ['arch_barrier_s', cx - 190, cy + 490, cx + 190, cy + 490]
+        ]
+      : [
+          ['arch_barrier_w', cx - 670, cy - 170, cx - 670, cy + 170],
+          ['arch_barrier_e', cx + 670, cy - 170, cx + 670, cy + 170]
+        ];
+    const selected = (singleIdx === 0 || singleIdx === 1) ? [pairDefs[singleIdx]] : pairDefs;
+    const thickness = 12;
+    const out = [];
+    for (let i = 0; i < selected.length; i++) {
+      const [id, x1, y1, x2, y2] = selected[i];
+      out.push({
+        id,
+        x1,
+        y1,
+        x2,
+        y2,
+        color: '#00eeff',
+        thickness,
+        isEnergyBarrier: true,
+        isSectorDivider: false,
+        state: 'telegraph',
+        telegraphTimer: 1.2,
+        telegraphDuration: 1.2,
+        activeTimer: 4.0,
+        activeDuration: 4.0,
+        safetyDelayed: false,
+        minX: Math.min(x1, x2) - thickness,
+        maxX: Math.max(x1, x2) + thickness,
+        minY: Math.min(y1, y2) - thickness,
+        maxY: Math.max(y1, y2) + thickness,
+        _stamp: 0
+      });
+    }
+    return out;
+  }
+
+  _syncArchitectTransientWalls() {
+    if (!this.world) return;
+    if (!Array.isArray(this.world._transientWalls)) {
+      this.world._transientWalls = [];
+    }
+    const tw = this.world._transientWalls;
+    tw.length = 0;
+    const arena = this.architectArena;
+    if (!arena) return;
+    if (Array.isArray(arena.walls)) {
+      for (let i = 0; i < arena.walls.length; i++) {
+        if (arena.walls[i]) tw.push(arena.walls[i]);
+      }
+    }
+    if (Array.isArray(arena.barriers)) {
+      for (let i = 0; i < arena.barriers.length; i++) {
+        const b = arena.barriers[i];
+        if (b && b.state === 'active') tw.push(b);
+      }
+    }
+  }
+
+  _scheduleArchitectLayoutTransition(targetPhase, color = null) {
+    const arena = this.architectArena;
+    if (!arena || arena.awaitingReturnPortal) return false;
+    if ((arena.layoutPhase || 1) >= targetPhase) return false;
+    if (arena.pendingLayoutTransition && arena.pendingLayoutTransition.targetPhase >= targetPhase) return false;
+    const accent = color || (targetPhase >= 4 ? '#aa44ff' : '#00eeff');
+    arena.pendingLayoutTransition = {
+      targetPhase,
+      color: accent,
+      timer: 1.4,
+      duration: 1.4,
+      walls: this._buildArchitectWallSegments(arena.cx, arena.cy, targetPhase, accent)
+    };
+    this._playAudio('playBossTelegraph', 'beam_charge', this._getAudioPan(arena.cx));
+    if (typeof FloatingText !== 'undefined' && this.floatingTexts) {
+      this.floatingTexts.push(new FloatingText(arena.cx, arena.cy - 220, 'ARENA RECONFIGURATION', accent, 1.18, 1.4));
+    }
+    return true;
+  }
+
+  _pushEntitiesOutOfArenaWalls(arena, grantPlayerPhasing = false) {
+    if (!arena || !this.world || typeof this.world.resolveCircleWalls !== 'function') return;
+    const cx = arena.cx;
+    const cy = arena.cy;
+    const maxCheckDist = (arena.radius || 1050) + 120;
+    const probeOffsets = [28, 56, 84, 120, 160, 220];
+
+    const pushOne = (ent) => {
+      if (!ent || !Number.isFinite(ent.x) || !Number.isFinite(ent.y)) return;
+      if (Math.hypot(ent.x - cx, ent.y - cy) > maxCheckDist) return;
+      const r = ent.radius || 14;
+      for (let iter = 0; iter < 3; iter++) {
+        if (!this.world.resolveCircleWalls(ent)) break;
+      }
+      if (typeof this.world.isPointClear === 'function' && !this.world.isPointClear(ent.x, ent.y, r)) {
+        const dx = cx - ent.x;
+        const dy = cy - ent.y;
+        const dist = Math.hypot(dx, dy);
+        const ux = dist > 0.001 ? dx / dist : 1;
+        const uy = dist > 0.001 ? dy / dist : 0;
+        let placed = false;
+        for (let k = 0; k < probeOffsets.length; k++) {
+          const px = ent.x + ux * probeOffsets[k];
+          const py = ent.y + uy * probeOffsets[k];
+          if (this.world.isPointClear(px, py, r)) {
+            ent.x = px;
+            ent.y = py;
+            placed = true;
+            break;
+          }
+        }
+        if (!placed) {
+          for (let aIdx = 0; aIdx < 8; aIdx++) {
+            const ang = (Math.PI * 2 * aIdx) / 8;
+            const px = cx + Math.cos(ang) * Math.min(110, Math.max(40, dist));
+            const py = cy + Math.sin(ang) * Math.min(110, Math.max(40, dist));
+            if (this.world.isPointClear(px, py, r)) {
+              ent.x = px;
+              ent.y = py;
+              placed = true;
+              break;
+            }
+          }
+        }
+        if (!placed && this.world.isPointClear(cx, cy, r)) {
+          ent.x = cx;
+          ent.y = cy;
+        }
+      }
+      if (this.activeBossArena && this.activeBossArena.kind === 'architect') {
+        this._resolveActiveBossArenaBoundary(ent, false);
+      }
+    };
+
+    if (this.player) pushOne(this.player);
+    if (arena.bossRef && !arena.bossRef.markedForDeletion && arena.bossRef.hp > 0) {
+      pushOne(arena.bossRef);
+    }
+    if (Array.isArray(this.enemies)) {
+      for (let i = 0; i < this.enemies.length; i++) {
+        const e = this.enemies[i];
+        if (!e || e === arena.bossRef || e.markedForDeletion || e.hp <= 0 || e.isArenaTurret || e._sectorSuspended) continue;
+        pushOne(e);
+      }
+    }
+    if (grantPlayerPhasing && this.player) {
+      this.phasingTimer = Math.max(this.phasingTimer || 0, 0.30);
+    }
+  }
+
+  _isPointInForceFieldSector(arena, sector, x, y) {
+    if (!arena || !sector || !Number.isFinite(x) || !Number.isFinite(y)) return false;
+    const dx = x - arena.cx;
+    const dy = y - arena.cy;
+    const dist = Math.hypot(dx, dy);
+    const innerR = Number.isFinite(sector.innerR) ? sector.innerR : 185;
+    const outerR = Number.isFinite(sector.outerR) ? sector.outerR : 1050;
+    if (dist <= innerR || dist > outerR) return false;
+    switch (sector.quadrant) {
+      case 'NW': return dx < 0 && dy < 0;
+      case 'NE': return dx >= 0 && dy < 0;
+      case 'SE': return dx >= 0 && dy >= 0;
+      case 'SW': return dx < 0 && dy >= 0;
+      default: return false;
+    }
+  }
+
+  _updateArchitectBarrierCycle(arena, boss, dt, archPhase) {
+    if (!Array.isArray(arena.barriers)) arena.barriers = [];
+    if (arena.barriers.length === 0) {
+      if (archPhase < 2) return;
+      arena.barrierCycleTimer = (Number.isFinite(arena.barrierCycleTimer) ? arena.barrierCycleTimer : 2.8) - dt;
+      if (arena.barrierCycleTimer <= 0) {
+        if (archPhase === 2) {
+          const step = (arena._phase2BarrierStep || 0) % 4;
+          const pairIdx = step % 2;
+          const singleIdx = Math.floor(step / 2);
+          arena.barriers = this._buildArchitectBarrierDefs(arena.cx, arena.cy, pairIdx, singleIdx);
+          arena._phase2BarrierStep = (step + 1) % 4;
+        } else {
+          const pairIdx = (arena.barrierPairIdx || 0) % 2;
+          arena.barriers = this._buildArchitectBarrierDefs(arena.cx, arena.cy, pairIdx, -1);
+          arena.barrierPairIdx = (pairIdx + 1) % 2;
+        }
+        this._playAudio('playBossTelegraph', 'beam_charge', this._getAudioPan(arena.cx));
+      }
+      return;
+    }
+
+    let syncNeeded = false;
+    let activatedAny = false;
+    let remaining = 0;
+    const bossClearDist = (boss.radius || 50) + 36;
+    const bossDashing = Boolean(boss._bossDash);
+
+    for (let i = 0; i < arena.barriers.length; i++) {
+      const b = arena.barriers[i];
+      if (!b || b.state === 'idle') continue;
+      if (b.state === 'telegraph') {
+        b.telegraphTimer = Math.max(0, (b.telegraphTimer || 0) - dt);
+        if (b.telegraphTimer <= 0) {
+          const dBoss = this._pointToSegDist(boss.x, boss.y, b.x1, b.y1, b.x2, b.y2);
+          const unsafe = bossDashing || dBoss < (bossClearDist + (b.thickness || 12));
+          if (unsafe) {
+            b.safetyDelayed = true;
+            remaining++;
+          } else {
+            b.safetyDelayed = false;
+            b.state = 'active';
+            b.activeTimer = b.activeDuration || 4.0;
+            syncNeeded = true;
+            activatedAny = true;
+            remaining++;
+          }
+        } else {
+          remaining++;
+        }
+      } else if (b.state === 'active') {
+        b.activeTimer = Math.max(0, (b.activeTimer || 0) - dt);
+        if (b.activeTimer <= 0) {
+          b.state = 'idle';
+          syncNeeded = true;
+        } else {
+          remaining++;
+        }
+      }
+    }
+
+    if (remaining === 0) {
+      arena.barriers = [];
+      arena.barrierCycleTimer = archPhase >= 4 ? 2.2 : 2.8;
+    }
+    if (syncNeeded) {
+      this._syncArchitectTransientWalls();
+    }
+    if (activatedAny) {
+      this._pushEntitiesOutOfArenaWalls(arena, false);
+      this._playAudio('playArenaTurretCue', 'reboot', this._getAudioPan(arena.cx));
+    }
+  }
+
+  _updateArchitectForceFields(arena, boss, dt, archPhase) {
+    if (!Array.isArray(arena.forceFields)) arena.forceFields = [];
+    if (archPhase < 3) {
+      if (arena.forceFields.length > 0) arena.forceFields = [];
+      boss._arenaFieldResist = 0;
+      this._playerInArchForceField = false;
+      return;
+    }
+
+    if (arena.forceFields.length === 0) {
+      arena.forceFieldCycleTimer = (Number.isFinite(arena.forceFieldCycleTimer) ? arena.forceFieldCycleTimer : 3.0) - dt;
+      if (arena.forceFieldCycleTimer <= 0) {
+        const idx = arena.forceFieldPatternIdx || 0;
+        const quads = archPhase >= 4
+          ? ((idx % 2 === 0) ? ['NW', 'SE'] : ['NE', 'SW'])
+          : [['NW', 'NE', 'SE', 'SW'][idx % 4]];
+        arena.forceFieldPatternIdx = idx + 1;
+        arena.forceFields = quads.map((quadrant) => ({
+          id: `arch_field_${quadrant}`,
+          quadrant,
+          innerR: 185,
+          outerR: arena.radius || 1050,
+          state: 'telegraph',
+          telegraphTimer: 1.2,
+          telegraphDuration: 1.2,
+          activeTimer: 5.0,
+          activeDuration: 5.0
+        }));
+        this._playAudio('playBossTelegraph', 'donut_charge', this._getAudioPan(arena.cx));
+      }
+    } else {
+      let remaining = 0;
+      let fieldActivated = false;
+      for (let i = 0; i < arena.forceFields.length; i++) {
+        const q = arena.forceFields[i];
+        if (!q || q.state === 'idle') continue;
+        if (q.state === 'telegraph') {
+          q.telegraphTimer = Math.max(0, (q.telegraphTimer || 0) - dt);
+          if (q.telegraphTimer <= 0) {
+            q.state = 'active';
+            q.activeTimer = q.activeDuration || 5.0;
+            fieldActivated = true;
+          }
+          remaining++;
+        } else if (q.state === 'active') {
+          q.activeTimer = Math.max(0, (q.activeTimer || 0) - dt);
+          if (q.activeTimer <= 0) {
+            q.state = 'idle';
+          } else {
+            remaining++;
+          }
+        }
+      }
+      if (fieldActivated) {
+        this._playAudio('playEventCue', 'arena_field_activate', this._getAudioPan(arena.cx));
+      }
+      if (remaining === 0) {
+        arena.forceFields = [];
+        arena.forceFieldCycleTimer = archPhase >= 5 ? 2.2 : 2.8;
+      }
+    }
+
+    let bossInActive = false;
+    let playerInActive = false;
+    for (let i = 0; i < arena.forceFields.length; i++) {
+      const q = arena.forceFields[i];
+      if (!q || q.state !== 'active') continue;
+      if (!bossInActive && this._isPointInForceFieldSector(arena, q, boss.x, boss.y)) {
+        bossInActive = true;
+      }
+      if (!playerInActive && this.player && this._isPointInForceFieldSector(arena, q, this.player.x, this.player.y)) {
+        playerInActive = true;
+      }
+    }
+    boss._arenaFieldResist = bossInActive ? 0.18 : 0;
+    this._playerInArchForceField = Boolean(this.player && (this.phasingTimer || 0) <= 0 && playerInActive);
+  }
+
+  _createArchitectArena(cx, cy, boss) {
+    const walls = this._buildArchitectWallSegments(cx, cy, 1, '#ffd700');
     const bossMaxHp = (boss && Number.isFinite(boss.maxHp)) ? boss.maxHp : 4000;
     const turretHp = Math.max(120, Math.round(bossMaxHp * 0.012));
     const turretCoords = [
@@ -1762,7 +2110,16 @@ class Game {
       cx,
       cy,
       radius: 1050,
+      layoutPhase: 1,
+      pendingLayoutTransition: null,
       walls,
+      barriers: [],
+      barrierCycleTimer: 2.8,
+      barrierPairIdx: 0,
+      _phase2BarrierStep: 0,
+      forceFields: [],
+      forceFieldCycleTimer: 3.0,
+      forceFieldPatternIdx: 0,
       turrets,
       bossRef: boss || null,
       awaitingReturnPortal: false
@@ -1798,11 +2155,29 @@ class Game {
           }
         }
       }
-      this.architectArena = null;
+      if (this.architectArena.bossRef) {
+        this.architectArena.bossRef._arenaFieldResist = 0;
+        this.architectArena.bossRef._lastBarrierSlamAt = -999;
+      }
+      this.architectArena.barriers = [];
+      this.architectArena.forceFields = [];
+      this.architectArena.pendingLayoutTransition = null;
+      this.architectArena.walls = [];
     }
+    if (Array.isArray(this.enemies)) {
+      for (let i = 0; i < this.enemies.length; i++) {
+        const e = this.enemies[i];
+        if (e && e.isArchitectBoss) {
+          e._arenaFieldResist = 0;
+          e._lastBarrierSlamAt = -999;
+        }
+      }
+    }
+    this._playerInArchForceField = false;
     if (this._aimTarget && this._aimTarget.isArenaTurret) {
       this._aimTarget = null;
     }
+    this.architectArena = null;
   }
 
   _overloadArchitectTurret(t) {
@@ -1883,7 +2258,11 @@ class Game {
 
   _updateArchitectArena(dt, stats) {
     const arena = this.architectArena;
-    if (!arena || arena.awaitingReturnPortal || !Array.isArray(arena.turrets)) return;
+    if (!arena || arena.awaitingReturnPortal || !Array.isArray(arena.turrets)) {
+      this._playerInArchForceField = false;
+      if (arena && arena.bossRef) arena.bossRef._arenaFieldResist = 0;
+      return;
+    }
     let boss = arena.bossRef;
     if ((!boss || boss.markedForDeletion || boss.hp <= 0) && Array.isArray(this.enemies)) {
       for (let i = 0; i < this.enemies.length; i++) {
@@ -1895,7 +2274,12 @@ class Game {
         }
       }
     }
-    if (!boss || boss.markedForDeletion || boss.hp <= 0) return;
+    if (!boss || boss.markedForDeletion || boss.hp <= 0) {
+      this._playerInArchForceField = false;
+      if (boss) boss._arenaFieldResist = 0;
+      if (arena.bossRef) arena.bossRef._arenaFieldResist = 0;
+      return;
+    }
 
     const archPhase = Math.max(
       1,
@@ -1905,6 +2289,24 @@ class Game {
           (boss._bossEnraged ? 5 : (boss._enteredPhase4 ? 4 : (boss._enteredPhase3 ? 3 : (boss._enteredPhase2 ? 2 : 1))))
       )
     );
+
+    if (arena.pendingLayoutTransition) {
+      arena.pendingLayoutTransition.timer = Math.max(0, (arena.pendingLayoutTransition.timer || 0) - dt);
+      if (arena.pendingLayoutTransition.timer <= 0) {
+        const nextLayout = arena.pendingLayoutTransition;
+        arena.pendingLayoutTransition = null;
+        arena.walls = nextLayout.walls;
+        arena.layoutPhase = nextLayout.targetPhase;
+        this._syncArchitectTransientWalls();
+        this._pushEntitiesOutOfArenaWalls(arena, true);
+        this._playAudio('playEventCue', 'arena_layout_lock', this._getAudioPan(arena.cx));
+        this.triggerShake(6.0, 0.24);
+      }
+    }
+
+    this._updateArchitectBarrierCycle(arena, boss, dt, archPhase);
+    this._updateArchitectForceFields(arena, boss, dt, archPhase);
+
     const projDmg = Math.max(10, Math.round((boss.damage || 35) * 0.22));
     const projSpeed = 345;
     const spreadOffsets = [-0.14, 0, 0.14];
@@ -2590,6 +2992,156 @@ class Game {
       }
   }
 
+  _triggerPureResonanceOverburst(e, stats, pureEl, aspectScale, p = null) {
+      if (!e || e.markedForDeletion || e.hp <= 0 || !stats || !pureEl) return false;
+      const now = this.runTime || 0;
+      if ((now - (e._lastPureOverburstAt ?? -10)) < 0.85) return false;
+
+      const resolvedEl = this._resolveProcElement(stats, pureEl);
+      const scale = Number.isFinite(aspectScale) && aspectScale > 0 ? aspectScale : 1.0;
+      const harmonicPowerMult = stats.harmonicPowerMult || 1.0;
+      const ht = stats.harmonicTraits || {};
+      const statusDurMult = ((stats.attributeMilestones && stats.attributeMilestones.sr15) ? 1.30 : 1.0) * (ht.dualStatusDurMult || 1.0);
+      const pulseDmg = (stats.damage || 0) * Math.min(0.62, 0.34 * scale * harmonicPowerMult) * this.getElemDamageMult(stats, resolvedEl);
+      const dmgOpts = (stats.attributeMilestones && stats.attributeMilestones.dp50) ? { ignoreShieldAndResist: 0.25 } : null;
+      const wasBurning = Boolean(e.dots && e.dots.some(d => d.type === 'burn'));
+
+      const pureOverburstTable = {
+          fire: {
+              color: '#ff4422',
+              apply: () => {
+                  this._applyScaledDot(e, Math.max(2, pulseDmg * 0.45 * (stats.burnDamageMult || 1.0)), 3.0 * statusDurMult, 'burn');
+                  this._triggerThermalFlare(e, stats, wasBurning, dmgOpts);
+              }
+          },
+          frost: {
+              color: '#44aaff',
+              apply: () => {
+                  if (e.status) e.status.chilled = Math.max(e.status.chilled || 0, 2.0 * statusDurMult);
+                  const fx = stats.specialEffects || {};
+                  if (
+                      !fx.glassCannon &&
+                      (this.player?.maxEnergyShield || 0) > 0 &&
+                      (now - (this._lastHarmonicSustainAt ?? -10)) >= 1.2 &&
+                      this._hasSustainHeadroom(stats, { preferShield: true })
+                  ) {
+                      this._lastHarmonicSustainAt = now;
+                      const inst = this.getVoidInstability();
+                      const rawShieldHeal = Math.max(1, (this.player.maxEnergyShield || 0) * 0.007 * scale * inst.sustainMult);
+                      this._applySustainHeal(rawShieldHeal, stats, { useSiphonCap: true, preferShield: true, instability: inst });
+                  }
+              }
+          },
+          storm: {
+              color: '#55eeff',
+              apply: () => {
+                  if (e.status) e.status.shocked = Math.max(e.status.shocked || 0, 1.8 * statusDurMult);
+                  const chainRange = 190 * this.getPulseRadiusMult(stats);
+                  const bp = this._getBroadphase();
+                  const chainList = bp
+                      ? bp.queryRadiusInto(e.x, e.y, chainRange, this._broadphaseProcScratch, true)
+                      : this.enemies;
+                  let bestTarget = null;
+                  let bestDist = Infinity;
+                  for (let i = 0; i < (chainList ? chainList.length : 0); i++) {
+                      const oe = chainList[i];
+                      if (!oe || oe === e || oe.markedForDeletion || oe.hp <= 0) continue;
+                      const d = Math.hypot(oe.x - e.x, oe.y - e.y);
+                      if (d <= chainRange + (oe.radius || 14) && d < bestDist) {
+                          bestDist = d;
+                          bestTarget = oe;
+                      }
+                  }
+                  if (bestTarget) {
+                      const chainDmg = Math.max(1, pulseDmg * 0.35 * this.getTargetSynergyMult(bestTarget, stats, { isProc: true }));
+                      bestTarget.takeDamage(chainDmg, dmgOpts);
+                      if (bestTarget.status) bestTarget.status.shocked = Math.max(bestTarget.status.shocked || 0, 1.2 * statusDurMult);
+                      if (this.lightnings && typeof Lightning !== 'undefined') {
+                          this.lightnings.push(new Lightning(e.x, e.y, bestTarget.x, bestTarget.y, '#55eeff', false));
+                      }
+                  }
+              }
+          },
+          toxin: {
+              color: '#33ff66',
+              apply: () => {
+                  if (e.type !== 'golem') {
+                      this._applyScaledDot(e, Math.max(2, pulseDmg * 0.40), 3.5 * statusDurMult, 'poison');
+                  }
+                  const activeShred = (e.resistShredTimer || 0) > 0 ? (e.resistShredAmount || 0) : 0;
+                  e.resistShredTimer = Math.max(e.resistShredTimer || 0, 2.5);
+                  e.resistShredAmount = Math.max(activeShred, 0.15);
+              }
+          },
+          blood: {
+              color: '#ff0055',
+              apply: () => {
+                  this._applyScaledDot(e, Math.max(2, pulseDmg * 0.42), 3.5 * statusDurMult, 'bleed');
+                  const fx = stats.specialEffects || {};
+                  if (
+                      !fx.glassCannon &&
+                      (now - (this._lastHarmonicSustainAt ?? -10)) >= 1.2 &&
+                      this._hasSustainHeadroom(stats)
+                  ) {
+                      this._lastHarmonicSustainAt = now;
+                      const inst = this.getVoidInstability();
+                      const basePool = this._getSustainBasePool(stats);
+                      const rawHeal = Math.max(1, basePool * 0.010 * scale * inst.sustainMult);
+                      this._applySustainHeal(rawHeal, stats, { useSiphonCap: true, instability: inst });
+                  }
+              }
+          },
+          holy: {
+              color: '#ffee88',
+              apply: () => {
+                  e.holyMarkedTimer = Math.max(e.holyMarkedTimer || 0, 4.0 * statusDurMult);
+                  const activeShred = (e.resistShredTimer || 0) > 0 ? (e.resistShredAmount || 0) : 0;
+                  e.resistShredTimer = Math.max(e.resistShredTimer || 0, 3.0);
+                  e.resistShredAmount = Math.max(activeShred, 0.20);
+              }
+          },
+          earth: {
+              color: '#cc8844',
+              apply: () => {
+                  const bossKbScale = e.isBossPylon ? 0 : (e.isBoss ? ((e._bossDash || (e._bossLockHeading || 0) > 0) ? 0 : 0.08) : 1.0);
+                  const kbScale = bossKbScale * (e._infusionKbMult !== undefined ? e._infusionKbMult : 1.0);
+                  if (kbScale > 0) {
+                      let nx = 1;
+                      let ny = 0;
+                      const pLen = p ? Math.hypot(p.vx || 0, p.vy || 0) : 0;
+                      if (pLen >= 1) {
+                          nx = p.vx / pLen;
+                          ny = p.vy / pLen;
+                      } else if (this.player) {
+                          const dx = e.x - this.player.x;
+                          const dy = e.y - this.player.y;
+                          const d = Math.hypot(dx, dy);
+                          if (d > 1e-4) {
+                              nx = dx / d;
+                              ny = dy / d;
+                          }
+                      }
+                      const force = 240 * kbScale;
+                      e.kbX = nx * force;
+                      e.kbY = ny * force;
+                  }
+                  if (!e.isBoss && !e.isBossPylon) {
+                      e._staggerTimer = Math.max(e._staggerTimer || 0, 0.45);
+                  }
+              }
+          }
+      };
+
+      const spec = pureOverburstTable[resolvedEl];
+      if (!spec) return false;
+
+      e._lastPureOverburstAt = now;
+      this.triggerLocalKineticPulse(e.x, e.y, 88, pulseDmg, spec.color, stats);
+      spec.apply();
+      this._playAudio('playAbilityProc', 'pure_resonance', resolvedEl, this._getAudioPan(e.x));
+      return true;
+  }
+
   _getBroadphase() {
       if (!this._broadphase && typeof NeonSystems !== 'undefined' && NeonSystems && typeof NeonSystems.createCombatBroadphase === 'function') {
           this._broadphase = NeonSystems.createCombatBroadphase();
@@ -2774,6 +3326,41 @@ class Game {
     return count;
   }
 
+  getProjectileDecayPressure(activeCount = null) {
+    const count = activeCount !== null ? activeCount : this.getActiveCombatProjectileCount();
+    if (count <= 36) return 1.0;
+    const over = (count - 36) / 18;
+    return Math.min(5.0, 1.0 + over * over);
+  }
+
+  evictWeakestCombatProjectiles(neededSlots = 1, maxCap = 96) {
+    let active = this.getActiveCombatProjectileCount();
+    let evicted = 0;
+    while (active + neededSlots > maxCap) {
+      let victimIdx = -1;
+      let lowestCoherence = Infinity;
+      let highestDecay = -1;
+      for (let i = 0; i < this.projectiles.length; i++) {
+        const p = this.projectiles[i];
+        if (!p || p.markedForDeletion || p.isOrbiting) continue;
+        const coh = Number.isFinite(p.coherence) ? p.coherence : 1.0;
+        const dec = Number.isFinite(p.decayProgress) ? p.decayProgress : (p.distanceTraveled || 0);
+        if (coh < lowestCoherence - 1e-6 || (Math.abs(coh - lowestCoherence) <= 1e-6 && dec > highestDecay)) {
+          lowestCoherence = coh;
+          highestDecay = dec;
+          victimIdx = i;
+        }
+      }
+      if (victimIdx === -1) break;
+      const victim = this.projectiles[victimIdx];
+      victim.markedForDeletion = true;
+      victim.triggerDeathSplit = false;
+      active--;
+      evicted++;
+    }
+    return evicted;
+  }
+
   triggerLocalKineticPulse(px, py, radius, dmg, color = '#00eeff', stats = null, opts = null) {
     const cleanDmg = Math.max(1, dmg || 0);
     const activeStats = stats || this.currentStats;
@@ -2811,7 +3398,7 @@ class Game {
       this._playAudio('playAbilityProc', 'poison_nova', 'toxin', this._getAudioPan(originX));
       const level = (stats.specialEffects.poisonNova?.level || 1) * levelMult;
       const toxMult = this.getElemDamageMult(stats, 'toxin');
-      const room = Math.max(0, 24 - this.getActiveCombatProjectileCount());
+      const room = Math.max(0, 72 - this.getActiveCombatProjectileCount());
       const projectileCount = Math.min(room, level >= 2 ? 8 : 6);
       if (projectileCount <= 0) {
         this.triggerLocalKineticPulse(originX, originY, 170, stats.damage * 0.9 * toxMult, '#33ff66', stats);
@@ -3139,7 +3726,8 @@ class Game {
       * (this.playerInCryo ? 1.28 : 1.0)
       * (this.playerOnBoost ? (this.playerBoostMult || 1.55) : 1.0)
       * (this.harmonicBlessingTimer > 0 ? 1.20 : 1.0)
-      * (this.playerInfusionChillTimer > 0 ? 0.78 : 1.0);
+      * (this.playerInfusionChillTimer > 0 ? 0.78 : 1.0)
+      * ((this._playerInArchForceField && (this.phasingTimer || 0) <= 0) ? 0.78 : 1.0);
     this._lastMoveSpeed = speed;
     const ab = this.getActiveArenaBounds();
     const boundW = ab.maxX;
@@ -3154,7 +3742,7 @@ class Game {
     this.player.y = Math.max(ab.minY + this.player.radius + 10, Math.min(boundH - this.player.radius - 10, this.player.y));
     if (this.gateNoticeCooldown > 0) this.gateNoticeCooldown -= dt;
     if (this.world) {
-      this.world.resolveCircleWalls(this.player);
+      this.world.resolveCircleWalls(this.player, { ignoreBarrier: (this.phasingTimer || 0) > 0 });
       if (this.isDescentMode && this.world.clampPointToDescentOctagon) {
         const clampedP = this.world.clampPointToDescentOctagon(this.player.x, this.player.y, (this.player.radius || 15) + 14);
         this.player.x = clampedP.x;
@@ -3567,9 +4155,10 @@ class Game {
 
     // Update entities
     const projBpArg = this._getBroadphase() || this.enemies;
+    const projPressure = this.getProjectileDecayPressure();
     for (let i = 0; i < this.projectiles.length; i++) {
         const p = this.projectiles[i];
-        p.update(dt, this.canvas, this.player, projBpArg, this._broadphaseEntityScratch);
+        p.update(dt, this.canvas, this.player, projBpArg, this._broadphaseEntityScratch, projPressure);
         if (p.specialEffects.fireTrail && !p.isOrbiting) {
              p.fireTrailTimer = (p.fireTrailTimer || 0) + dt;
              if (p.fireTrailTimer >= 0.15) {
@@ -3787,7 +4376,7 @@ class Game {
         this._broadphase.rebuild(this.enemies);
     }
     
-    // Spawn new projectiles from splits (expiration - primary shots only, 28% damage; capped at <18 active)
+    // Spawn new projectiles from splits (expiration - primary shots only, 28% damage; pulse fallback at >= 56 active)
     const preSplitLen = this.projectiles.length;
     let activeProjForSplits = this.getActiveCombatProjectileCount();
     for (let si = 0; si < preSplitLen; si++) {
@@ -3796,12 +4385,12 @@ class Game {
         sp.triggerDeathSplit = false;
         if (sp.isSplitChild || sp.willSplit === false) continue;
         const splitDmg = sp.baseDamage * (sp.pierceDamageMult || 1.0) * 0.28 * this.getElemDamageMult(stats, sp.element);
-        if (activeProjForSplits >= 18) {
+        if (activeProjForSplits >= 56) {
             this.triggerLocalKineticPulse(sp.x, sp.y, 70, splitDmg * 1.15, '#ff66ff', stats);
             continue;
         }
         for (let i = 0; i < 2; i++) {
-            if (activeProjForSplits >= 18) break;
+            if (activeProjForSplits >= 56) break;
             const angle = Math.random() * Math.PI * 2;
             const childStats = {
                 ...stats,
@@ -5144,6 +5733,7 @@ class Game {
       if (c.courierLife <= 0) {
         c.markedForDeletion = true;
         this.signalCourier = null;
+        this._playAudio('playEventCue', 'courier_escape', this._getAudioPan(c.x));
         this.setBanner('SIGNAL COURIER ESCAPED', 'DESTROY COURIERS FAST FOR MATTER & SHARDS', '#ffd700', 2.4, 1, false);
         return;
       }
@@ -5178,6 +5768,7 @@ class Game {
       this.applyPhaseAndModifiersToEnemy(courier, 1);
       this.enemies.push(courier);
       this.signalCourier = courier;
+      this._playAudio('playEventCue', 'courier_spawn', this._getAudioPan(courier.x));
       this.setBanner('SIGNAL COURIER SPOTTED!', 'INTERCEPT WITHIN 22s FOR BONUS CACHE', '#ffd700', 3.4, 2, false);
     }
   }
@@ -5224,6 +5815,7 @@ class Game {
       };
     }
     this._bountyCooldown = 55;
+    this._playAudio('playEventCue', 'bounty_start', 0);
     this.setBanner('SECTOR BOUNTY ACTIVE', this.activeSectorBounty.label, this.activeSectorBounty.color, 3.0, 2, false);
   }
 
@@ -5241,6 +5833,7 @@ class Game {
     }
     if (b.timer <= 0) {
       this.activeSectorBounty = null;
+      this._playAudio('playEventCue', 'bounty_expire', 0);
       this.setBanner('BOUNTY EXPIRED', 'KEEP MOVING TO TRIGGER NEW CONTRACTS', '#ff8866', 2.2, 1, false);
     }
   }
@@ -5266,6 +5859,7 @@ class Game {
     if (typeof FloatingText !== 'undefined' && this.floatingTexts) {
       this.floatingTexts.push(new FloatingText(this.player.x, this.player.y - 48, `BOUNTY CLEARED! +${bonusMatter} MATTER & +1 CRYSTAL`, b.color || '#ffd700', 1.3, 2.4));
     }
+    this._playAudio('playEventCue', 'bounty_clear', this._getAudioPan(this.player.x));
     this.setBanner('SECTOR BOUNTY CLEARED!', `+${bonusMatter} MATTER • +1 CRYSTAL • HARMONIC DROP`, '#ffd700', 3.2, 2, true);
   }
 
@@ -5308,6 +5902,7 @@ class Game {
     this._applySpawnMaterialize(mob, 0.36);
     this.enemies.push(mob);
     this.activeNemesisRef = mob;
+    this._playAudio('playEventCue', 'nemesis_inbound', this._getAudioPan(mob.x));
     const nemLoreQueued = this.queueTransmission('encounter_nemesis');
     if (!nemLoreQueued && typeof FloatingText !== 'undefined' && this.floatingTexts) {
       this.floatingTexts.push(new FloatingText(mob.x, mob.y - 36, `${mob.nemesisCallsign}: SIGNATURE LOCKED`, '#ff2266', 1.15, 2.0));
@@ -5485,7 +6080,7 @@ class Game {
       this.enemies.push(boss);
       if (!this.isDescentMode) {
         this.architectArena = this._createArchitectArena(cx, cy, boss);
-        if (this.world) this.world._transientWalls = this.architectArena.walls;
+        this._syncArchitectTransientWalls();
         this.activeBossArena = {
           kind: 'architect',
           element: 'architect',
@@ -5813,7 +6408,8 @@ class Game {
     const originX = Number.isFinite(sx) ? sx : (this.player ? this.player.x : 0);
     const originY = Number.isFinite(sy) ? sy : (this.player ? this.player.y : 0);
 
-    if (procStats.attributeMilestones && procStats.attributeMilestones.kc50 && (this.shotsFired || 0) % 5 === 0 && this.getActiveCombatProjectileCount() < 24) {
+    if (procStats.attributeMilestones && procStats.attributeMilestones.kc50 && (this.shotsFired || 0) % 5 === 0) {
+      this.evictWeakestCombatProjectiles(1, 96);
       const rapidStats = {
         ...procStats,
         damage: procStats.damage * 0.72,
@@ -5877,7 +6473,8 @@ class Game {
     }
 
     const lanceEvery = procStats.signatureTraits?.starforgeLanceEvery || 0;
-    if (lanceEvery > 0 && (this.shotsFired || 0) % lanceEvery === 0 && this.getActiveCombatProjectileCount() < 24) {
+    if (lanceEvery > 0 && (this.shotsFired || 0) % lanceEvery === 0) {
+      this.evictWeakestCombatProjectiles(1, 96);
       const lanceMult = procStats.signatureTraits?.starforgeLanceDmgMult || 1.45;
       const lanceEl = this._resolveProcElement(procStats, 'holy');
       const lanceStats = {
@@ -5960,10 +6557,8 @@ class Game {
   fireProjectiles(stats, tx, ty, sx, sy, fromTurret = false) {
         if (stats.specialEffects.ancestralBond && !fromTurret) return; // Cannot shoot
 
-        const wantedCount = Math.max(1, Math.min(4, Math.floor(stats.projectileCount || 1)));
-        const room = Math.max(0, 24 - this.getActiveCombatProjectileCount());
-        const spawnCount = Math.min(wantedCount, room);
-        if (spawnCount <= 0) return;
+        const spawnCount = Math.max(1, Math.min(4, Math.floor(stats.projectileCount || 1)));
+        this.evictWeakestCombatProjectiles(spawnCount, 96);
 
         const dx = tx - sx;
         const dy = ty - sy;
@@ -5974,8 +6569,7 @@ class Game {
         const isShotgun = stats.specialEffects.shotgun;
         const spreadAngle = isShotgun ? 0.3 : 0.1;
 
-        const volleyScale = spawnCount < wantedCount ? (wantedCount / spawnCount) : 1.0;
-        let dmgMult = (this.playerBloodOverdrive ? 1.25 : 1.0) * volleyScale;
+        let dmgMult = (this.playerBloodOverdrive ? 1.25 : 1.0);
         if (this.harmonicBlessingTimer > 0) dmgMult *= 1.20;
         const lowHullMult = stats.lowHullDmgMult || 1.0;
         const lowHullThresh = stats.signatureTraits?.lowHullThreshold || 0.65;
@@ -7320,11 +7914,17 @@ class Game {
     // Handle active Boss Dash: Neon Wall Slam vs Player hit vs Dodged Exposure
     const pRadius = (this.player && this.player.radius) ? this.player.radius : 12;
     if (e._bossDash) {
-      let slammedWall = Boolean(e._hitWallThisTick);
+      const prevSlam = Boolean(e._hitWallThisTick);
+      const prevWasBarrier = Boolean(e._lastResolvedWallIsBarrier);
       e._hitWallThisTick = false;
-      if (this.world && this.world.resolveCircleWalls && this.world.resolveCircleWalls(e)) {
-        slammedWall = true;
-      }
+      e._lastResolvedWallIsBarrier = false;
+      const resolvedNow = Boolean(this.world && this.world.resolveCircleWalls && this.world.resolveCircleWalls(e));
+      const nowWasBarrier = resolvedNow && Boolean(e._lastResolvedWallIsBarrier);
+      const slammedWall = prevSlam || resolvedNow;
+      const slammedOnlyBarrier = slammedWall && !(
+        (prevSlam && !prevWasBarrier) ||
+        (resolvedNow && !nowWasBarrier)
+      );
       if (this.world && this.world.resolveCircleChasms) {
         this.world.resolveCircleChasms(e, false);
       }
@@ -7335,6 +7935,22 @@ class Game {
         e._bossLockHeading = 0;
         e.kbX = 0;
         e.kbY = 0;
+        const nowT = Number.isFinite(this.runTime) ? this.runTime : 0;
+        const barrierOnIcd = slammedOnlyBarrier && Number.isFinite(e._lastBarrierSlamAt) && (nowT - e._lastBarrierSlamAt) < 6.0;
+        if (barrierOnIcd) {
+          if (typeof FloatingText !== 'undefined' && this.floatingTexts) {
+            this.floatingTexts.push(new FloatingText(e.x, e.y - 44, 'BARRIER DEFLECT', '#00eeff', 1.05, 1.2));
+          }
+          this._playAudio('playBossTelegraph', 'slam', this._getAudioPan(e.x));
+          this.triggerShake(3.5, 0.14);
+          if (this.particles) {
+            for (let k = 0; k < 8; k++) this._pushParticle(e.x, e.y, '#00eeff', false);
+          }
+          return;
+        }
+        if (slammedOnlyBarrier) {
+          e._lastBarrierSlamAt = nowT;
+        }
         const slamDmg = Math.max(20, e.maxHp * 0.08);
         e.takeDamage(slamDmg, { bypassPylonShield: true });
         e.exposedTimer = Math.max(e.exposedTimer || 0, 3.0);
@@ -7445,6 +8061,7 @@ class Game {
           floatDur: 1.9,
           floatOffsetY: 54
         });
+        this._scheduleArchitectLayoutTransition(3, '#00eeff');
       }
       if (e.hp <= e.maxHp * 0.40 && !e._enteredPhase4) {
         e._archPhase = Math.max(e._archPhase || 1, 4);
@@ -7467,6 +8084,7 @@ class Game {
           floatDur: 1.9,
           floatOffsetY: 55
         });
+        this._scheduleArchitectLayoutTransition(4, '#aa44ff');
       }
       if (e.hp <= e.maxHp * 0.25 && !e._bossEnraged) {
         e._archPhase = 5;
@@ -8040,18 +8658,28 @@ class Game {
                         }
                     }
                 }
-            } else if ((stats.socketedShardCount || 0) > 0 && this.hitsLanded % 6 === 0) {
-                const domEl = stats.dominantShardElement || 'storm';
-                const pulseBonus = (stats.elemBonuses && stats.elemBonuses[domEl]) || 0.07;
-                const shardPulseColors = { fire: '#ff4422', frost: '#44aaff', storm: '#00eeff', toxin: '#33ff66', blood: '#ff0055', holy: '#ffee88', earth: '#cc8844' };
-                this.triggerLocalKineticPulse(
-                    e.x,
-                    e.y,
-                    76,
-                    stats.damage * Math.min(0.42, 0.20 + pulseBonus * 0.35),
-                    shardPulseColors[domEl] || '#00eeff',
-                    stats
-                );
+            }
+            if (this.hitsLanded % 6 === 0) {
+                const pureMap = ht.pureResonances || null;
+                const pureKeys = pureMap ? Object.keys(pureMap).filter(k => (pureMap[k] || 0) > 0) : [];
+                if (pureKeys.length > 0) {
+                    const chosenPureEl = (p && p.element && (pureMap[p.element] || 0) > 0)
+                        ? p.element
+                        : pureKeys[(Math.floor(this.hitsLanded / 6) - 1) % pureKeys.length];
+                    this._triggerPureResonanceOverburst(e, stats, chosenPureEl, pureMap[chosenPureEl], p);
+                } else if (!((ht.plasmaSurge || 0) > 0) && (stats.socketedShardCount || 0) > 0) {
+                    const domEl = stats.dominantShardElement || 'storm';
+                    const pulseBonus = (stats.elemBonuses && stats.elemBonuses[domEl]) || 0.07;
+                    const shardPulseColors = { fire: '#ff4422', frost: '#44aaff', storm: '#00eeff', toxin: '#33ff66', blood: '#ff0055', holy: '#ffee88', earth: '#cc8844' };
+                    this.triggerLocalKineticPulse(
+                        e.x,
+                        e.y,
+                        76,
+                        stats.damage * Math.min(0.42, 0.20 + pulseBonus * 0.35),
+                        shardPulseColors[domEl] || '#00eeff',
+                        stats
+                    );
+                }
             }
             
             const hasProjVel = Math.hypot(p.vx || 0, p.vy || 0) >= 1;
@@ -8441,10 +9069,10 @@ class Game {
                   const shrapnelCoef = Math.min(0.40, 0.24 * bastionScale * harmonicPowerMult);
                   const shrapnelDmg = stats.damage * shrapnelCoef * this.getElemDamageMult(stats, shrapnelEl);
                   const activeNow = this.getActiveCombatProjectileCount() + newProjectiles.length;
-                  if (activeNow >= 18) {
+                  if (activeNow >= 56) {
                       this.triggerLocalKineticPulse(e.x, e.y, 78, shrapnelDmg * 1.25, shrapnelColor, stats);
                   } else {
-                      const room = Math.max(0, 18 - activeNow);
+                      const room = Math.max(0, 56 - activeNow);
                       const shardCount = Math.min(3, room);
                       const baseAng = Math.atan2(p.vy || 0, p.vx || 1);
                       const childSpeed = Math.max(260, Math.hypot(p.vx || 0, p.vy || 0) * 0.85);
@@ -8668,19 +9296,19 @@ class Game {
                 this._triggerBossMomentumBridge(e, stats, shatteredThisHit, p);
             }
 
-            // Split on first hit (primary projectiles only when proc succeeds, 40% damage; pulse fallback at >= 18 active)
+            // Split on first hit (primary projectiles only when proc succeeds, 40% damage; pulse fallback at >= 56 active)
             if (!p.isSplitChild && p.willSplit !== false && p.piercedEnemies.size === 1 && p.specialEffects.split && p.specialEffects.split.level > 0 && !p.hasSplitOnHit) {
                 p.hasSplitOnHit = true;
                 const splitDmg = (p.baseDamage || stats.damage) * (p.pierceDamageMult || 1.0) * 0.40 * this.getElemDamageMult(stats, p.element);
                 const activeNow = this.getActiveCombatProjectileCount() + newProjectiles.length;
-                if (activeNow >= 18) {
+                if (activeNow >= 56) {
                     this.triggerLocalKineticPulse(e.x, e.y, 72, splitDmg * 1.15, '#ff66ff', stats);
                 } else {
                     const angle = Math.atan2(p.vy, p.vx);
                     const speed = Math.hypot(p.vx, p.vy);
                     const spread = 0.5; // radians
                     for (let i = -1; i <= 1; i += 2) {
-                        if (this.getActiveCombatProjectileCount() + newProjectiles.length >= 18) break;
+                        if (this.getActiveCombatProjectileCount() + newProjectiles.length >= 56) break;
                         const childStats = { ...stats, damage: splitDmg, pierce: 0, bounce: 0, specialEffects: buildChildEffects(p.specialEffects) };
                         const child = new Projectile(e.x, e.y, Math.cos(angle + i * spread) * speed * 0.8, Math.sin(angle + i * spread) * speed * 0.8, childStats, false, 0, p.element);
                         child.isSplitChild = true;
@@ -8696,7 +9324,7 @@ class Game {
                   p._hasForked = true;
                   const forkDmg = (p.baseDamage || stats.damage) * (p.pierceDamageMult || 1.0) * 0.48 * this.getElemDamageMult(stats, p.element);
                   const activeNow = this.getActiveCombatProjectileCount() + newProjectiles.length;
-                  if (activeNow >= 18) {
+                  if (activeNow >= 56) {
                       this.triggerLocalKineticPulse(e.x, e.y, 72, forkDmg * 1.15, '#00eeff', stats);
                   } else {
                       const numForks = Math.min(2, 1 + p.specialEffects.fork.level);
@@ -8711,7 +9339,7 @@ class Game {
                       };
                       const spread = 1.0;
                       for (let i = 0; i < numForks; i++) {
-                          if (this.getActiveCombatProjectileCount() + newProjectiles.length >= 18) break;
+                          if (this.getActiveCombatProjectileCount() + newProjectiles.length >= 56) break;
                           const angleOffset = (i - (numForks - 1) / 2) * (spread / (numForks > 1 ? numForks - 1 : 1));
                           const child = new Projectile(e.x, e.y, Math.cos(baseAngle + angleOffset) * speed, Math.sin(baseAngle + angleOffset) * speed, childStats, false, 0, p.element);
                           child.isSplitChild = true;
@@ -8725,14 +9353,14 @@ class Game {
                   const shardElem = (p.element && p.element !== 'none') ? p.element : 'earth';
                   const shardDmg = (p.baseDamage || stats.damage) * (p.pierceDamageMult || 1.0) * 0.30 * this.getElemDamageMult(stats, shardElem);
                   const activeNow = this.getActiveCombatProjectileCount() + newProjectiles.length;
-                  if (activeNow >= 18) {
+                  if (activeNow >= 56) {
                       this.triggerLocalKineticPulse(e.x, e.y, 76, shardDmg * 1.35, '#cc8844', stats);
                   } else {
                       const numShards = Math.min(3, 3 * p.specialEffects.rockShard.level);
                       const speed = Math.hypot(p.vx, p.vy);
                       const childStats = { ...stats, damage: shardDmg, pierce: 0, bounce: 0, specialEffects: buildChildEffects(p.specialEffects, { knockback: { level: 1 } }) };
                       for (let i = 0; i < numShards; i++) {
-                          if (this.getActiveCombatProjectileCount() + newProjectiles.length >= 18) break;
+                          if (this.getActiveCombatProjectileCount() + newProjectiles.length >= 56) break;
                           const angle = Math.random() * Math.PI * 2;
                           const child = new Projectile(e.x, e.y, Math.cos(angle) * speed * 0.8, Math.sin(angle) * speed * 0.8, childStats, false, 0, p.element);
                           child.isSplitChild = true;
@@ -10383,11 +11011,15 @@ class Game {
         ctx.restore();
       }
 
+      // Sectoral force-field floor quadrants render beneath pickups and 2.5D wall bases
+      this._drawArchitectArenaForceFields(ctx, viewMinX, viewMaxX, viewMinY, viewMaxY);
+
       // 2.5D Neon Walls & Radial Biome Dividers (O(1) spatial hash viewport query, 0 shadowBlur)
       const visibleWalls = this.world.getWallsInRect
         ? this.world.getWallsInRect(viewMinX, viewMinY, viewMaxX, viewMaxY)
         : this.world.walls;
       for (const w of visibleWalls) {
+        if (w.isEnergyBarrier) continue;
         if (w.maxX < viewMinX || w.minX > viewMaxX || w.maxY < viewMinY || w.minY > viewMaxY) continue;
         this._draw25DWall(ctx, w);
       }
@@ -10686,6 +11318,7 @@ class Game {
       }
     }
     if (this.moduleDrops) this.moduleDrops.forEach(md => md.draw(ctx));
+    this._drawArchitectArenaDynamics(ctx, viewMinX, viewMaxX, viewMinY, viewMaxY);
     this._drawArchitectArenaTurrets(ctx, viewMinX, viewMaxX, viewMinY, viewMaxY);
     this._drawBossTelegraphs(ctx);
     for (let i = 0; i < this.projectiles.length; i++) {
@@ -14178,6 +14811,226 @@ class Game {
     }
   }
 
+  _drawArchitectArenaForceFields(ctx, viewMinX = -Infinity, viewMaxX = Infinity, viewMinY = -Infinity, viewMaxY = Infinity) {
+    const arena = this.architectArena;
+    if (!ctx || !arena || arena.awaitingReturnPortal || !Array.isArray(arena.forceFields) || arena.forceFields.length === 0) return;
+    const cx = arena.cx;
+    const cy = arena.cy;
+    const arenaR = Number.isFinite(arena.radius) && arena.radius > 0 ? arena.radius : 1050;
+    if (!Number.isFinite(cx) || !Number.isFinite(cy)) return;
+    if (cx + arenaR + 40 < viewMinX || cx - arenaR - 40 > viewMaxX || cy + arenaR + 40 < viewMinY || cy - arenaR - 40 > viewMaxY) {
+      return;
+    }
+
+    const hasDash = typeof ctx.setLineDash === 'function';
+    const pulse = 0.5 + 0.5 * Math.sin((this.runTime || 0) * 8.0);
+    ctx.save();
+
+    // Low-opacity sectoral force-field quadrants (outerR -> innerR annulus, alpha <= 0.16)
+    for (let i = 0; i < arena.forceFields.length; i++) {
+      const q = arena.forceFields[i];
+      if (!q || (q.state !== 'telegraph' && q.state !== 'active')) continue;
+      const innerR = Number.isFinite(q.innerR) && q.innerR >= 0 ? q.innerR : 185;
+      const outerR = Number.isFinite(q.outerR) && q.outerR > innerR ? q.outerR : arenaR;
+      let a0 = 0;
+      let a1 = Math.PI * 0.5;
+      if (q.quadrant === 'SW') {
+        a0 = Math.PI * 0.5;
+        a1 = Math.PI;
+      } else if (q.quadrant === 'NW') {
+        a0 = Math.PI;
+        a1 = Math.PI * 1.5;
+      } else if (q.quadrant === 'NE') {
+        a0 = Math.PI * 1.5;
+        a1 = Math.PI * 2;
+      }
+      const isActive = q.state === 'active';
+      const dur = Math.max(0.05, q.telegraphDuration || 1.2);
+      const prog = isActive ? 1 : Math.max(0, Math.min(1, 1 - ((q.telegraphTimer || 0) / dur)));
+      const col = isActive ? '#aa44ff' : '#00eeff';
+
+      ctx.beginPath();
+      ctx.arc(cx, cy, outerR, a0, a1, false);
+      ctx.arc(cx, cy, innerR, a1, a0, true);
+      ctx.closePath();
+      ctx.fillStyle = col;
+      ctx.globalAlpha = isActive ? (0.10 + 0.04 * pulse) : (0.02 + 0.04 * prog);
+      ctx.fill();
+
+      if (hasDash) ctx.setLineDash(isActive ? [] : [12, 8]);
+      ctx.strokeStyle = col;
+      ctx.lineWidth = isActive ? 2.2 : 1.6;
+      ctx.globalAlpha = isActive ? (0.45 + 0.15 * pulse) : (0.35 + 0.25 * prog);
+      ctx.stroke();
+
+      // Inner-rim ticks along safe hub boundary
+      if (hasDash) ctx.setLineDash([]);
+      ctx.lineWidth = 1.6;
+      ctx.globalAlpha = isActive ? 0.55 : 0.32;
+      for (let t = 1; t <= 3; t++) {
+        const ang = a0 + (a1 - a0) * (t / 4);
+        const cos = Math.cos(ang);
+        const sin = Math.sin(ang);
+        ctx.beginPath();
+        ctx.moveTo(cx + cos * innerR, cy + sin * innerR);
+        ctx.lineTo(cx + cos * (innerR + 18), cy + sin * (innerR + 18));
+        ctx.stroke();
+      }
+
+      if (isActive && this._playerInArchForceField && this.player && this._isPointInForceFieldSector(arena, q, this.player.x, this.player.y)) {
+        const midA = (a0 + a1) * 0.5;
+        const ax = cx + Math.cos(midA) * innerR;
+        const ay = cy + Math.sin(midA) * innerR;
+        if (hasDash) ctx.setLineDash([6, 6]);
+        ctx.strokeStyle = '#aa44ff';
+        ctx.lineWidth = 1.5;
+        ctx.globalAlpha = 0.28 + 0.10 * pulse;
+        ctx.beginPath();
+        ctx.moveTo(ax, ay);
+        ctx.lineTo(this.player.x, this.player.y);
+        ctx.stroke();
+        if (hasDash) ctx.setLineDash([]);
+      }
+    }
+
+    if (hasDash) ctx.setLineDash([]);
+    ctx.restore();
+  }
+
+  _drawArchitectArenaDynamics(ctx, viewMinX = -Infinity, viewMaxX = Infinity, viewMinY = -Infinity, viewMaxY = Infinity) {
+    const arena = this.architectArena;
+    if (!ctx || !arena || arena.awaitingReturnPortal) return;
+    const cx = arena.cx;
+    const cy = arena.cy;
+    const arenaR = Number.isFinite(arena.radius) && arena.radius > 0 ? arena.radius : 1050;
+    if (!Number.isFinite(cx) || !Number.isFinite(cy)) return;
+    if (cx + arenaR + 40 < viewMinX || cx - arenaR - 40 > viewMaxX || cy + arenaR + 40 < viewMinY || cy - arenaR - 40 > viewMaxY) {
+      return;
+    }
+
+    const hasDash = typeof ctx.setLineDash === 'function';
+    const pulse = 0.5 + 0.5 * Math.sin((this.runTime || 0) * 8.0);
+    ctx.save();
+
+    // (a) Dashed 1.4s Ghost-Blueprint preview for HP-gated wall rebuild
+    const tr = arena.pendingLayoutTransition;
+    if (tr && Array.isArray(tr.walls)) {
+      const dur = Math.max(0.05, tr.duration || 1.4);
+      const prog = Math.max(0, Math.min(1, 1 - ((tr.timer || 0) / dur)));
+      const ghostCol = tr.color || '#00eeff';
+      for (let i = 0; i < tr.walls.length; i++) {
+        const w = tr.walls[i];
+        if (!w || !Number.isFinite(w.x1) || !Number.isFinite(w.y1) || !Number.isFinite(w.x2) || !Number.isFinite(w.y2)) continue;
+        const thick = Number.isFinite(w.thickness) && w.thickness > 0 ? w.thickness : 16;
+        if (hasDash) ctx.setLineDash([10, 8]);
+        ctx.strokeStyle = ghostCol;
+        ctx.lineWidth = thick * 2;
+        ctx.globalAlpha = 0.10 + 0.12 * prog;
+        ctx.beginPath();
+        ctx.moveTo(w.x1, w.y1);
+        ctx.lineTo(w.x2, w.y2);
+        ctx.stroke();
+
+        if (hasDash) ctx.setLineDash([14, 7]);
+        ctx.lineWidth = 2.2;
+        ctx.globalAlpha = 0.50 + 0.38 * prog;
+        ctx.beginPath();
+        ctx.moveTo(w.x1, w.y1);
+        ctx.lineTo(w.x2, w.y2);
+        ctx.stroke();
+
+        if (hasDash) ctx.setLineDash([]);
+        const dx = w.x2 - w.x1;
+        const dy = w.y2 - w.y1;
+        const len = Math.hypot(dx, dy) || 1;
+        const nx = -dy / len;
+        const ny = dx / len;
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.moveTo(w.x1 - nx * thick, w.y1 - ny * thick);
+        ctx.lineTo(w.x1 + nx * thick, w.y1 + ny * thick);
+        ctx.moveTo(w.x2 - nx * thick, w.y2 - ny * thick);
+        ctx.lineTo(w.x2 + nx * thick, w.y2 + ny * thick);
+        ctx.stroke();
+      }
+    }
+
+    // (b) Switching energy barriers: dashed 1.2s warning vector -> solid multi-layer beam
+    if (Array.isArray(arena.barriers)) {
+      for (let i = 0; i < arena.barriers.length; i++) {
+        const b = arena.barriers[i];
+        if (!b || (b.state !== 'telegraph' && b.state !== 'active')) continue;
+        if (!Number.isFinite(b.x1) || !Number.isFinite(b.y1) || !Number.isFinite(b.x2) || !Number.isFinite(b.y2)) continue;
+        const thick = Number.isFinite(b.thickness) && b.thickness > 0 ? b.thickness : 12;
+        const isActive = b.state === 'active';
+        const warnCol = b.safetyDelayed ? '#ffaa22' : '#00eeff';
+
+        if (!isActive) {
+          const dur = Math.max(0.05, b.telegraphDuration || 1.2);
+          const prog = Math.max(0, Math.min(1, 1 - ((b.telegraphTimer || 0) / dur)));
+          if (hasDash) ctx.setLineDash([]);
+          ctx.strokeStyle = warnCol;
+          ctx.lineWidth = thick * 2;
+          ctx.globalAlpha = 0.06 + 0.08 * prog;
+          ctx.beginPath();
+          ctx.moveTo(b.x1, b.y1);
+          ctx.lineTo(b.x2, b.y2);
+          ctx.stroke();
+
+          if (hasDash) ctx.setLineDash([12, 8]);
+          ctx.lineWidth = 2.0 + 1.2 * prog;
+          ctx.globalAlpha = 0.45 + 0.42 * prog;
+          ctx.beginPath();
+          ctx.moveTo(b.x1, b.y1);
+          ctx.lineTo(b.x2, b.y2);
+          ctx.stroke();
+          if (hasDash) ctx.setLineDash([]);
+        } else {
+          if (hasDash) ctx.setLineDash([]);
+          ctx.strokeStyle = '#00eeff';
+          ctx.lineWidth = thick * 2.0;
+          ctx.globalAlpha = 0.20 + 0.08 * pulse;
+          ctx.beginPath();
+          ctx.moveTo(b.x1, b.y1);
+          ctx.lineTo(b.x2, b.y2);
+          ctx.stroke();
+
+          ctx.lineWidth = thick * 0.9;
+          ctx.globalAlpha = 0.85;
+          ctx.beginPath();
+          ctx.moveTo(b.x1, b.y1);
+          ctx.lineTo(b.x2, b.y2);
+          ctx.stroke();
+
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 2.4;
+          ctx.globalAlpha = 0.92;
+          ctx.beginPath();
+          ctx.moveTo(b.x1, b.y1);
+          ctx.lineTo(b.x2, b.y2);
+          ctx.stroke();
+        }
+
+        // Endpoint emitter pylons
+        ctx.fillStyle = isActive ? '#ffffff' : warnCol;
+        ctx.strokeStyle = isActive ? '#00eeff' : warnCol;
+        ctx.lineWidth = 2.0;
+        ctx.globalAlpha = isActive ? 0.92 : 0.72;
+        ctx.beginPath();
+        ctx.arc(b.x1, b.y1, 8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(b.x2, b.y2, 8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+    }
+
+    if (hasDash) ctx.setLineDash([]);
+    ctx.restore();
+  }
+
   _drawArchitectArenaTurrets(ctx, viewMinX = -Infinity, viewMaxX = Infinity, viewMinY = -Infinity, viewMaxY = Infinity) {
     if (!ctx || !this.architectArena || !Array.isArray(this.architectArena.turrets)) return;
     const turrets = this.architectArena.turrets;
@@ -17153,6 +18006,7 @@ class Game {
           this.activeNemesisRef = null;
           this._runNemesisOrCourier = true;
           shouldEvalAchievements = true;
+          this._playAudio('playEventCue', 'nemesis_slain', this._getAudioPan(e.x));
           this.setBanner('VENDETTA COMPLETE!', `NEMESIS SHATTERED +${nemMatter} MATTER & +2 CRYSTALS`, '#ffd700', 3.6, 3, true);
       }
       if (e.isCourier) {
@@ -17166,6 +18020,7 @@ class Game {
               const sEl = (sec && NeonSystems.SHARD_ELEMENTS && NeonSystems.SHARD_ELEMENTS.includes(sec.id)) ? sec.id : 'storm';
               this.moduleDrops.push(new ModuleDrop(e.x + 22, e.y, null, sEl, 1));
           }
+          this._playAudio('playEventCue', 'courier_intercept', this._getAudioPan(e.x));
           this.setBanner('SIGNAL COURIER INTERCEPTED!', `+${courierMatter} MATTER, SHARD & SUPPLY DROP`, '#ffd700', 3.0, 2, false);
           this.signalCourier = null;
           this._runNemesisOrCourier = true;
@@ -17424,11 +18279,17 @@ class Game {
       // The Architect World Boss defeat
       if (e.isArchitectBoss) {
           this._architectDefeatedThisRun = true;
+          e._arenaFieldResist = 0;
+          this._playerInArchForceField = false;
           if (this.activeBossArena && this.activeBossArena.kind === 'architect') {
               this.activeBossArena = null;
           }
           if (this.architectArena) {
               this.architectArena.awaitingReturnPortal = true;
+              this.architectArena.pendingLayoutTransition = null;
+              this.architectArena.barriers = [];
+              this.architectArena.forceFields = [];
+              this._syncArchitectTransientWalls();
               if (Array.isArray(this.architectArena.turrets)) {
                   for (let ti = 0; ti < this.architectArena.turrets.length; ti++) {
                       const t = this.architectArena.turrets[ti];
@@ -17592,10 +18453,10 @@ class Game {
           const isFireConv = shatterEl === 'fire';
           const shardDmg = stats.damage * (isFrozen ? 0.75 : 0.4) * this.getElemDamageMult(stats, shatterEl);
           const activeNow = this.getActiveCombatProjectileCount();
-          if (activeNow >= 18) {
+          if (activeNow >= 56) {
               this.triggerLocalKineticPulse(e.x, e.y, 85, shardDmg * 1.25, isFireConv ? '#ff5522' : '#88ddff', stats);
           } else {
-              const room = Math.max(0, 18 - activeNow);
+              const room = Math.max(0, 56 - activeNow);
               const shardCount = Math.min(room, isFrozen ? 6 : 4);
               const shardEffects = isFireConv ? { ignite: { level: 1 } } : { chill: { level: 1 } };
               for (let i = 0; i < shardCount; i++) {

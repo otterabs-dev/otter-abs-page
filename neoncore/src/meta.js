@@ -14,6 +14,7 @@ const defaultGlobalSave = {
 };
 
 const defaultSave = {
+  xpCurveVersion: 2,
   currency: 0,
   perkPoints: 0,
   globalXp: 0,
@@ -484,9 +485,11 @@ const Meta = {
     this.activeSlot = slotIndex;
     const saveKey = SLOT_SAVE_KEY_PREFIX + slotIndex;
     try {
+      let parsedSave = null;
       const saved = this._readRaw(saveKey);
       if (saved) {
-        this.data = { ...JSON.parse(JSON.stringify(defaultSave)), ...JSON.parse(saved) };
+        parsedSave = JSON.parse(saved);
+        this.data = { ...JSON.parse(JSON.stringify(defaultSave)), ...parsedSave };
         if (!this.data.upgrades) {
           this.data.upgrades = { ...defaultSave.upgrades };
         } else {
@@ -503,7 +506,8 @@ const Meta = {
         if (slotIndex === 1) {
             const legacy = this._readRaw(LEGACY_SAVE_KEY);
             if (legacy) {
-                this.data = { ...JSON.parse(JSON.stringify(defaultSave)), ...JSON.parse(legacy) };
+                parsedSave = JSON.parse(legacy);
+                this.data = { ...JSON.parse(JSON.stringify(defaultSave)), ...parsedSave };
                 if (!this.data.upgrades) {
                   this.data.upgrades = { ...defaultSave.upgrades };
                 } else {
@@ -521,6 +525,14 @@ const Meta = {
         } else {
             this.data = JSON.parse(JSON.stringify(defaultSave));
         }
+      }
+      if (parsedSave && (!parsedSave.xpCurveVersion || Number(parsedSave.xpCurveVersion) < 2)) {
+        const mig = this._migrateLegacyGlobalXp(parsedSave.globalXp);
+        this.data.globalXp = mig.globalXp;
+        this.data.globalLevel = mig.globalLevel;
+        this.data.xpCurveVersion = 2;
+      } else {
+        this.data.xpCurveVersion = 2;
       }
       this.sanitizeSlotData();
       this.updateGlobalLevel();
@@ -869,7 +881,7 @@ const Meta = {
     }
   },
 
-  getXpRequirementForLevel(level) {
+  _getLegacyXpRequirementForLevel(level) {
     let xp = 1000;
     for (let i = 1; i < level; i++) {
       const multiplier = 1.22 + Math.min(0.18, (i / 25) * 0.18);
@@ -878,18 +890,75 @@ const Meta = {
     return Math.floor(xp);
   },
 
-  computeMasterXpFromRun(rawRunXp) {
+  _migrateLegacyGlobalXp(rawGlobalXp) {
+    let rem = sanitizeNonNegInt(rawGlobalXp, 0);
+    let oldLv = 1;
+    let oldReq = this._getLegacyXpRequirementForLevel(1);
+    while (rem >= oldReq) {
+      rem -= oldReq;
+      oldLv++;
+      oldReq = this._getLegacyXpRequirementForLevel(oldLv);
+    }
+    if (oldLv <= 1) {
+      return { globalXp: sanitizeNonNegInt(rawGlobalXp, 0), globalLevel: 1 };
+    }
+    const ratio = oldReq > 0 ? Math.min(0.999, Math.max(0, rem / oldReq)) : 0;
+    let migratedXp = 0;
+    for (let k = 1; k < oldLv; k++) {
+      migratedXp += this.getXpRequirementForLevel(k);
+    }
+    migratedXp += Math.floor(ratio * this.getXpRequirementForLevel(oldLv));
+    return { globalXp: migratedXp, globalLevel: oldLv };
+  },
+
+  getXpRequirementForLevel(level) {
+    let xp = 1000;
+    for (let i = 1; i < level; i++) {
+      if (i < 12) {
+        xp *= 1.22;
+      } else if (i < 20) {
+        xp *= 1.12;
+      } else {
+        xp = xp * 1.06 + 1500;
+      }
+    }
+    return Math.floor(xp);
+  },
+
+  computeMasterXpFromRun(rawRunXp, phaseOverride = null) {
     const cleanRaw = sanitizeNonNegInt(rawRunXp, 0);
     if (cleanRaw <= 0) return 0;
     const compressed = cleanRaw <= 1000
       ? cleanRaw
-      : 1000 + Math.round(Math.sqrt(cleanRaw - 1000) * 26);
+      : 1000 + Math.round(Math.pow(cleanRaw - 1000, 0.74) * 5.8);
+    const activePhase = phaseOverride !== null
+      ? Math.max(1, Math.min(4, Math.floor(Number(phaseOverride) || 1)))
+      : (typeof this.getSelectedPhase === 'function'
+        ? this.getSelectedPhase()
+        : Math.max(1, Math.min(4, sanitizeNonNegInt(this.data && this.data.selectedPhase, 1))));
+    const fallbackMults = { 1: 1.0, 2: 1.55, 3: 2.25, 4: 3.0 };
+    const phaseMult = (typeof NeonSystems !== 'undefined' && NeonSystems && NeonSystems.WORLD_PHASES && NeonSystems.WORLD_PHASES[activePhase] && Number.isFinite(NeonSystems.WORLD_PHASES[activePhase].rewardMult))
+      ? NeonSystems.WORLD_PHASES[activePhase].rewardMult
+      : (fallbackMults[activePhase] || 1.0);
     const curLv = this.getGlobalLevel();
     const curReq = this.data && this.data.xpForNextLevel ? this.data.xpForNextLevel : this.getXpRequirementForLevel(curLv);
     const curXp = this.data && this.data.currentLevelXp ? this.data.currentLevelXp : 0;
     const curRem = Math.max(200, curReq - curXp);
     const maxRunXp = curRem + Math.floor(this.getXpRequirementForLevel(curLv + 1) * 0.55);
-    return Math.min(compressed, maxRunXp);
+    return Math.min(Math.round(compressed * phaseMult), maxRunXp);
+  },
+
+  getShopUpgradeCost(upg, level) {
+    const lv = Math.max(0, Math.floor(Number(level) || 0));
+    const costBase = Number(upg && upg.costBase) || 15;
+    const costMult = Number(upg && upg.costMult) || 1.4;
+    if (lv <= 8) {
+      return Math.floor(costBase * Math.pow(costMult, lv));
+    }
+    const baseAt8 = costBase * Math.pow(costMult, 8);
+    const extra = lv - 8;
+    const softMult = 1 + (costMult - 1) * 0.28;
+    return Math.floor(baseAt8 * Math.pow(softMult, extra) + extra * extra * costBase * 0.45);
   },
 
   addGlobalXp(amount) {

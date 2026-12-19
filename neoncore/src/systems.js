@@ -3489,9 +3489,183 @@ const NeonSystems = (() => {
       return picked;
     }
 
+    /** Pure deterministic post-run debrief resolver without mutating static lore registries. */
+    function resolveSanctumDebrief(memory, context = {}) {
+      if (!memory || typeof memory !== 'object' || Array.isArray(memory) || memory.acknowledged === true) return null;
+      const { outcome, mode } = memory;
+      if (!['architect_cleared', 'safe_extraction', 'extracted', 'defeat'].includes(outcome)) return null;
+      if (!['overworld', 'daily', 'descent'].includes(mode)) return null;
+      const ctx = (context && typeof context === 'object') ? context : {};
+      const killerType = typeof memory.killerType === 'string' ? memory.killerType : '';
+      const phase = Math.min(4, Math.max(1, Math.floor(Number(memory.phase ?? ctx.phase) || 1)));
+      const streak = Math.min(9999, Math.max(0, Math.floor(Number(memory.streak ?? ctx.streak) || 0)));
+      const depth = Math.min(9999, Math.max(0, Math.floor(Number(memory.descentDepth ?? ctx.depth) || 0)));
+      const callsign = (typeof memory.callsign === 'string' ? memory.callsign : '')
+        .replace(/[\x00-\x1F\x7F]+/g, ' ').replace(/[.!?]+/g, ' ').replace(/[^A-Za-z0-9 _:\-\/#]/g, '')
+        .replace(/\s+/g, ' ').trim().slice(0, 24).trim() || 'RIVAL';
+      const isDescent = mode === 'descent';
+      const voices = {
+        ARCHIVIST: ['[ARCHIVE-ECHO]', '#00eeff'],
+        ARTIFICER: ['[FORGE-SIGNAL]', '#ff00ff'],
+        BROKER: ['[BLACK-CHANNEL]', '#ffd700'],
+        WANDERER: ['[DRIFT-VECTOR]', '#00ffaa'],
+        ARCHITECT: ['[CORE-DIRECTIVE]', '#ff44ff'],
+        SIGNAL: isDescent ? ['[CRUCIBLE-LOG]', '#ff3388'] : ['[VOID-INTERCEPT]', '#00eeff']
+      };
+      const pack = (id, speaker, title, text) => Object.freeze({
+        id: `debrief_${mode}_${id}`, kind: 'debrief', speaker,
+        channelTag: voices[speaker][0], color: voices[speaker][1],
+        title, text, modeScope: isDescent ? 'descent' : 'overworld'
+      });
+      if (isDescent) {
+        const atD = depth > 0 ? ` at Depth ${depth}` : '';
+        if (outcome === 'safe_extraction' || outcome === 'extracted') {
+          return pack('extract', 'SIGNAL', 'Crucible Return', `Crucible pull complete${atD}. Stabilize your frame before dropping back in.`);
+        }
+        if (outcome === 'architect_cleared') {
+          return pack('clear', 'SIGNAL', 'Crucible Run Logged', 'Crucible seal logged. Stabilize your frame before dropping back in.');
+        }
+        if (killerType === 'crucible_warden') {
+          return pack('warden', 'SIGNAL', 'Warden Fall Logged', `The Warden broke your line${atD || ' inside the Crucible'}. Tune your core and face the gate again.`);
+        }
+        if (killerType === 'hazard') {
+          return pack('hazard', 'SIGNAL', 'Crucible Floor Breach', `Crucible floor hazards dropped your hull${atD}. Clear the ring before firing.`);
+        }
+        return pack('enemy', 'SIGNAL', 'Descent Signal Lost', `Hull lost inside the Crucible${atD}. Reset your cadence and drop deeper.`);
+      }
+      if (outcome === 'architect_cleared') {
+        return pack('architect_clear', 'ARCHITECT', 'Sovereign Reboot', `Phase ${phase} spire dissolved under your fire. The core grid resets and tracks your next approach.`);
+      }
+      if (outcome === 'safe_extraction') {
+        if (streak >= 3) return pack('safe_streak', 'BROKER', 'Hot Streak Logged', `Safe pull logged at streak ${streak}. Keep that clean haul moving and prices tilt your way.`);
+        if (streak === 2) return pack('safe_double', 'BROKER', 'Double Haul Confirmed', 'Two clean pulls back to back. Your cargo ledger climbs fast across the outer channels.');
+        return pack('safe_base', 'BROKER', 'Clean Haul Banked', 'Clean pull banked intact. Every recovered core raises the ceiling for your next drop.');
+      }
+      if (outcome === 'extracted') {
+        return pack('extracted', 'WANDERER', 'Field Recall Logged', 'You broke orbit from the field intact. Next time let the beacon settle for the full payout.');
+      }
+      const defeats = {
+        architect: ['defeat_architect', 'ARCHITECT', 'Containment Held', `Phase ${phase} geometry held against your hull. Adjust your vectors and challenge the spire again.`],
+        nemesis: ['defeat_nemesis', 'SIGNAL', 'Rival Kill Confirmed', `Signal loss logged against ${callsign}. Reclaim your route and settle the active bounty.`],
+        citadel: ['defeat_citadel', 'ARCHIVIST', 'Citadel Breach Failed', 'A citadel guardian broke your hull mid-push. Study its cadence and return with stronger shields.'],
+        crucible_warden: ['defeat_warden', 'SIGNAL', 'Warden Signal Trace', 'A high-pressure warden ended your last push. Tune your defense before diving back in.'],
+        hazard: ['defeat_hazard', 'ARTIFICER', 'Hazard Hull Failure', 'Arena hazards stripped your plating before the strike landed. Add resist or keep moving.'],
+        enemy: ['defeat_enemy', 'ARCHIVIST', 'Hull Trace Recovered', 'Your frame dropped on the last sweep. Regroup here, tune your modules, and push again.']
+      };
+      const row = Object.prototype.hasOwnProperty.call(defeats, killerType) ? defeats[killerType] : defeats.enemy;
+      return pack(row[0], row[1], row[2], row[3]);
+    }
+
+    const CUE_VOICES_OVERWORLD = Object.freeze({
+      ARCHIVIST: Object.freeze(['[ARCHIVE-ECHO]', '#00eeff']),
+      ARTIFICER: Object.freeze(['[FORGE-SIGNAL]', '#ff00ff']),
+      BROKER: Object.freeze(['[BLACK-CHANNEL]', '#ffd700']),
+      WANDERER: Object.freeze(['[DRIFT-VECTOR]', '#00ffaa']),
+      ARCHITECT: Object.freeze(['[CORE-DIRECTIVE]', '#ff44ff']),
+      SIGNAL: Object.freeze(['[VOID-INTERCEPT]', '#00eeff'])
+    });
+    const CUE_VOICES_DESCENT = Object.freeze({
+      SIGNAL: Object.freeze(['[CRUCIBLE-LOG]', '#ff3388'])
+    });
+
+    function _freezeCue(id, kind, speaker, title, text, modeScope, tier = 0) {
+      const table = modeScope === 'descent' ? CUE_VOICES_DESCENT : CUE_VOICES_OVERWORLD;
+      const meta = table[speaker] || table.SIGNAL;
+      const base = { id, kind, speaker, channelTag: meta[0], color: meta[1], title, text, modeScope };
+      if (tier > 0) base.tier = tier;
+      return Object.freeze(base);
+    }
+
+    const FRACTURE_CUES_DESCENT = Object.freeze({
+      dense_lattice: _freezeCue('cue_fracture_descent_dense_lattice', 'fracture_entry', 'SIGNAL', 'Crucible Compression', 'Dense lattice surges fill the arena floor. Keep rotating and clear the heavier pack cadence.', 'descent'),
+      twin_wardens: _freezeCue('cue_fracture_descent_twin_wardens', 'fracture_entry', 'SIGNAL', 'Dual Gate Signatures', 'Twin gatekeepers lock onto this descent key. Keep moving and drop both targets cleanly.', 'descent'),
+      volatile_flux: _freezeCue('cue_fracture_descent_volatile_flux', 'fracture_entry', 'SIGNAL', 'Flux Floor Surge', 'Volatile flux accelerates the hazard pulse. Time your dashes between discharge rings.', 'descent')
+    });
+
+    const FRACTURE_CUES_OVERWORLD = Object.freeze({
+      dense_lattice: _freezeCue('cue_fracture_overworld_dense_lattice', 'fracture_entry', 'ARCHIVIST', 'Lattice Density Spiked', 'Dense lattice pressure packs every lane tight. Hold spacing and bank the enriched yield.', 'overworld'),
+      twin_wardens: _freezeCue('cue_fracture_overworld_twin_wardens', 'fracture_entry', 'WANDERER', 'Twin Signatures Active', 'Twin warden echoes lock the outer gates. Break both silhouettes for the harmonic cache.', 'overworld'),
+      volatile_flux: _freezeCue('cue_fracture_overworld_volatile_flux', 'fracture_entry', 'ARTIFICER', 'Flux Containment Fractured', 'Volatile flux overcharges active hazard grids. Stay ahead of the surge and claim the yield.', 'overworld')
+    });
+
+    const MONOLITH_ATTUNED_CUES = Object.freeze({
+      fire: _freezeCue('cue_monolith_attuned_fire', 'monolith_attuned', 'ARTIFICER', 'Ember Seal Attuned', 'The ember seal hums quiet; the ash is yours.', 'overworld'),
+      frost: _freezeCue('cue_monolith_attuned_frost', 'monolith_attuned', 'ARCHIVIST', 'Cryo Seal Attuned', 'The prism rests clear; silence keeps its edge.', 'overworld'),
+      storm: _freezeCue('cue_monolith_attuned_storm', 'monolith_attuned', 'ARTIFICER', 'Storm Seal Attuned', 'The circuit holds steady; the arc obeys you.', 'overworld'),
+      toxin: _freezeCue('cue_monolith_attuned_toxin', 'monolith_attuned', 'BROKER', 'Basin Seal Attuned', 'The basin lies tame; spores answer your line.', 'overworld'),
+      blood: _freezeCue('cue_monolith_attuned_blood', 'monolith_attuned', 'BROKER', 'Altar Seal Attuned', 'The altar beat slows; its tithe is paid.', 'overworld'),
+      holy: _freezeCue('cue_monolith_attuned_holy', 'monolith_attuned', 'ARCHIVIST', 'Choir Seal Attuned', 'The choir settles true; the sky stays clear.', 'overworld'),
+      earth: _freezeCue('cue_monolith_attuned_earth', 'monolith_attuned', 'ARTIFICER', 'Vault Seal Attuned', 'The basalt rings calm; the vault stands open.', 'overworld')
+    });
+
+    /** Pure deterministic world-state cue resolver for Fracture Keys, Conduit progress, and attuned monolith whispers. */
+    function resolveWorldStateCue(kind, context = {}) {
+      if (typeof kind !== 'string' || !kind) return null;
+      const ctx = (context && typeof context === 'object' && !Array.isArray(context)) ? context : {};
+      const isDescent = ctx.mode === 'descent' || ctx.modeScope === 'descent' || ctx.isDescentMode === true;
+
+      if (kind === 'fracture_entry') {
+        const rawKey = typeof (ctx.fractureKeyId ?? ctx.keyId) === 'string' ? String(ctx.fractureKeyId ?? ctx.keyId).trim() : '';
+        if (!rawKey || !Object.prototype.hasOwnProperty.call(FRACTURE_KEY_DEFS, rawKey)) return null;
+        return isDescent ? (FRACTURE_CUES_DESCENT[rawKey] || null) : (FRACTURE_CUES_OVERWORLD[rawKey] || null);
+      }
+
+      if (kind === 'conduit_progress') {
+        if (isDescent) return null;
+        const rawCount = Number(ctx.conqueredCount);
+        if (!Number.isFinite(rawCount) || Math.floor(rawCount) <= 0) return null;
+        const count = Math.min(7, Math.max(1, Math.floor(rawCount)));
+        const phase = Math.min(4, Math.max(1, Math.floor(Number(ctx.phase) || 1)));
+        if (count >= 7) {
+          return _freezeCue(
+            `cue_conduit_t3_p${phase}`,
+            'conduit_progress',
+            'ARCHITECT',
+            'Seven Seals Unbound',
+            `All 7 Phase ${phase} seals lock at the conduit core. Hold the ring and face the sovereign vector.`,
+            'overworld',
+            3
+          );
+        }
+        if (count >= 4) {
+          return _freezeCue(
+            `cue_conduit_t2_p${phase}`,
+            'conduit_progress',
+            'BROKER',
+            'Lattice Ring Narrowing',
+            `${count} of 7 seals lock in Phase ${phase}. The harmonic ring closes on the sovereign core.`,
+            'overworld',
+            2
+          );
+        }
+        const t1Lead = count === 1
+          ? `Seal 1 of 7 aligns in Phase ${phase}.`
+          : `${count} of 7 seals align in Phase ${phase}.`;
+        return _freezeCue(
+          `cue_conduit_t1_p${phase}`,
+          'conduit_progress',
+          'ARCHIVIST',
+          'First Seals Aligned',
+          `${t1Lead} Break the remaining citadels to open the spire.`,
+          'overworld',
+          1
+        );
+      }
+
+      if (kind === 'monolith_attuned') {
+        if (isDescent) return null;
+        const el = typeof ctx.element === 'string' ? ctx.element.trim().toLowerCase() : '';
+        return Object.prototype.hasOwnProperty.call(MONOLITH_ATTUNED_CUES, el) ? MONOLITH_ATTUNED_CUES[el] : null;
+      }
+
+      return null;
+    }
+
     return Object.freeze({
       REACTIVE_ECHOES,
-      selectReactiveEcho
+      selectReactiveEcho,
+      resolveSanctumDebrief,
+      resolveWorldStateCue
     });
   })();
 
@@ -5092,6 +5266,39 @@ const NeonSystems = (() => {
       };
     }
 
+    /** Evaluates whether a live snapshot crosses saved PB or Daily PB scores without mutating inputs. */
+    function evaluateLivePace(liveSnap, meta) {
+      const s = (liveSnap && typeof liveSnap === 'object' && !Array.isArray(liveSnap)) ? liveSnap : null;
+      const mState = _readMetaStateNoMutate(meta);
+      const liveScore = s ? _resolveScore(s) : 0;
+
+      const prevBest = (mState && mState.bestRunSummary && typeof mState.bestRunSummary === 'object')
+        ? mState.bestRunSummary
+        : null;
+      const rawTargetPb = prevBest ? _resolveScore(prevBest) : 0;
+      const targetPbScore = rawTargetPb > 0 ? rawTargetPb : 0;
+      const pbDelta = targetPbScore > 0 ? (liveScore - targetPbScore) : null;
+      const crossedPb = targetPbScore > 0 && liveScore > targetPbScore;
+
+      const isDaily = Boolean(s && s.mode === 'daily');
+      const prevDaily = (isDaily && mState && mState.bestDailySummary && typeof mState.bestDailySummary === 'object' && mState.bestDailySummary.mode === 'daily')
+        ? mState.bestDailySummary
+        : null;
+      const rawTargetDaily = prevDaily ? _resolveScore(prevDaily) : 0;
+      const targetDailyScore = rawTargetDaily > 0 ? rawTargetDaily : 0;
+      const dailyDelta = (isDaily && targetDailyScore > 0) ? (liveScore - targetDailyScore) : null;
+      const crossedDaily = isDaily && targetDailyScore > 0 && liveScore > targetDailyScore;
+
+      return {
+        crossedPb,
+        crossedDaily,
+        pbDelta,
+        dailyDelta,
+        targetPbScore,
+        targetDailyScore
+      };
+    }
+
     /** Captures a deterministic, null-safe run summary snapshot. */
     function captureRunSnapshot(game, meta, opts = {}) {
       const g = (game && typeof game === 'object') ? game : null;
@@ -5635,16 +5842,56 @@ const NeonSystems = (() => {
         drawOps += 3;
       }
 
-      // Footer NC2 Code Strip
+      // Footer NC2 Code Strip + PB / Daily Record Stamp
+      let recordStamp = null;
+      if (s.mode === 'daily' && s.isNewDailyBest && s.isNewBest) {
+        recordStamp = { label: 'PB + DAILY RECORD', col: '#ffd700', bg: 'rgba(255, 215, 0, 0.16)' };
+      } else if (s.mode === 'daily' && s.isNewDailyBest) {
+        recordStamp = { label: 'DAILY RECORD', col: '#ffd700', bg: 'rgba(255, 215, 0, 0.16)' };
+      } else if (s.isNewBest) {
+        recordStamp = { label: 'PB RECORD', col: '#00ffaa', bg: 'rgba(0, 255, 170, 0.16)' };
+      } else if (s.mode === 'daily' && typeof s.dailyDelta === 'number' && Number.isFinite(s.dailyDelta)) {
+        const dd = Math.round(s.dailyDelta);
+        recordStamp = {
+          label: dd < 0 ? `DAILY ${dd}` : `DAILY +${dd}`,
+          col: dd < 0 ? '#ff4488' : '#ffaa00',
+          bg: dd < 0 ? 'rgba(255, 68, 136, 0.16)' : 'rgba(255, 170, 0, 0.14)'
+        };
+      } else if (s.mode === 'daily') {
+        recordStamp = { label: 'DAILY RECORD CARD', col: '#ffaa00', bg: 'rgba(255, 170, 0, 0.14)' };
+      } else if (typeof s.pbDelta === 'number' && Number.isFinite(s.pbDelta)) {
+        const pd = Math.round(s.pbDelta);
+        recordStamp = { label: pd < 0 ? `PB ${pd}` : `PB +${pd}`, col: '#ff4488', bg: 'rgba(255, 68, 136, 0.16)' };
+      }
+
+      const stampW = 166;
+      const stampH = 24;
+      const stampX = 34 + 732 - 8 - stampW;
+      const stampY = 366;
       ctx.fillStyle = 'rgba(6, 14, 34, 0.96)';
       ctx.fillRect(34, 360, 732, 36);
       ctx.strokeStyle = accent;
       ctx.lineWidth = 1.2;
       ctx.strokeRect(34, 360, 732, 36);
+      ctx.textAlign = 'left';
       ctx.fillStyle = accent;
       ctx.font = 'bold 13px monospace';
-      ctx.fillText(`BUILD SIGNAL: ${buildCode}`, 48, 383, 704);
+      ctx.fillText(`BUILD SIGNAL: ${buildCode}`, 48, 383, recordStamp ? (704 - stampW - 16) : 704);
       drawOps += 3;
+
+      if (recordStamp) {
+        ctx.fillStyle = recordStamp.bg;
+        ctx.fillRect(stampX, stampY, stampW, stampH);
+        ctx.strokeStyle = recordStamp.col;
+        ctx.lineWidth = 1.2;
+        ctx.strokeRect(stampX, stampY, stampW, stampH);
+        ctx.textAlign = 'center';
+        ctx.fillStyle = recordStamp.col;
+        ctx.font = 'bold 11px monospace';
+        ctx.fillText(recordStamp.label, stampX + stampW * 0.5, stampY + 16, stampW - 12);
+        ctx.textAlign = 'left';
+        drawOps += 3;
+      }
 
       if (typeof ctx.restore === 'function') ctx.restore();
 
@@ -5670,6 +5917,7 @@ const NeonSystems = (() => {
       _computeDpsAndEhp,
       deriveBuildArchetype,
       compareAgainstRecords,
+      evaluateLivePace,
       collectBuildPillars,
       formatRivalBadge,
       captureRunSnapshot,
@@ -5678,6 +5926,377 @@ const NeonSystems = (() => {
       decodeBuildCode,
       formatShareText,
       renderSummaryCardPng
+    };
+  })();
+
+  const SignalDirectives = (() => {
+    const KEYSTONE_FEAT_MAP = Object.freeze({
+      build_keystone_overclocked: 'glass_cannon',
+      build_keystone_architect: 'ancestral_bond',
+      build_keystone_ignition: 'avatar_of_fire',
+      build_keystone_singularity: 'chaos_inoculation',
+      build_keystone_hemorrhage: 'crimson_dance'
+    });
+
+    function _resolveMode(context = {}) {
+      if (context && context.mode === 'descent') return 'descent';
+      if (context && context.isDescentMode === true) return 'descent';
+      return 'overworld';
+    }
+
+    function _getLiveProgress(def, state, globalState, context = {}) {
+      const ach = (state && state.achievements && typeof state.achievements === 'object') ? state.achievements : null;
+      const existing = (ach && ach.progress && Number.isFinite(Number(ach.progress[def.id])))
+        ? Math.max(0, Math.floor(Number(ach.progress[def.id])))
+        : 0;
+      const lt = (state && state.lifetimeStats && typeof state.lifetimeStats === 'object') ? state.lifetimeStats : {};
+      let raw = existing;
+
+      switch (def.id) {
+        case 'combat_purge_500': {
+          let codexSum = 0;
+          if (state && state.codexKills && typeof state.codexKills === 'object') {
+            for (const v of Object.values(state.codexKills)) {
+              codexSum += Math.max(0, Math.floor(Number(v) || 0));
+            }
+          }
+          raw = Math.max(existing, codexSum, Math.max(0, Math.floor(Number(context.enemiesKilled) || 0)));
+          break;
+        }
+        case 'combat_streak_35':
+          raw = Math.max(
+            existing,
+            Math.max(0, Math.floor(Number(lt.bestKillStreak) || 0)),
+            Math.max(0, Math.floor(Number(context.killStreak) || 0)),
+            Math.max(0, Math.floor(Number(context.bestKillStreak) || 0))
+          );
+          break;
+        case 'biomes_sectors_all': {
+          const secSet = new Set();
+          if (state && Array.isArray(state.discoveredSectors)) {
+            for (const s of state.discoveredSectors) {
+              const norm = _normalizeSectorElement(s);
+              if (norm) secSet.add(norm);
+            }
+          }
+          raw = Math.max(existing, secSet.size);
+          break;
+        }
+        case 'biomes_citadel_triad':
+        case 'biomes_citadel_all': {
+          const conqSet = new Set();
+          if (state && Array.isArray(state.conqueredSectors)) {
+            for (const s of state.conqueredSectors) {
+              const norm = _normalizeSectorElement(s);
+              if (norm) conqSet.add(norm);
+            }
+          }
+          raw = Math.max(existing, conqSet.size);
+          break;
+        }
+        case 'descent_depth_5':
+        case 'descent_depth_10': {
+          const bestD = state ? Math.max(0, Math.floor(Number(state.bestDescentDepth) || 0)) : 0;
+          const ctxD = _resolveMode(context) === 'descent' ? Math.max(0, Math.floor(Number(context.descentDepth) || 0)) : 0;
+          raw = Math.max(existing, bestD, ctxD);
+          break;
+        }
+        case 'descent_warden_1':
+        case 'descent_warden_3':
+          raw = Math.max(existing, Math.max(0, Math.floor(Number(lt.crucibleWardensSlain) || 0)));
+          break;
+        case 'challenge_daily_60': {
+          const bestDaily = globalState ? Math.max(0, Math.floor(Number(globalState.bestDailySurvivalSec) || 0)) : 0;
+          const curDaily = context.isDailyRun ? Math.max(0, Math.floor(Number(context.runTime) || 0)) : 0;
+          raw = Math.max(existing, bestDaily, curDaily);
+          break;
+        }
+        case 'secrets_triple_threat': {
+          const combo = (context.runWandererMet ? 1 : 0) + (context.runMythicVault ? 1 : 0) + (context.runNemesisOrCourier ? 1 : 0);
+          raw = Math.max(existing, combo);
+          break;
+        }
+        case 'secrets_lore_decoder': {
+          const loreSet = new Set();
+          if (state && Array.isArray(state.unlockedTransmissions)) {
+            for (const tid of state.unlockedTransmissions) {
+              if (typeof tid === 'string' && getLoreTransmission(tid.trim())) {
+                loreSet.add(tid.trim());
+              }
+            }
+          }
+          raw = Math.max(existing, loreSet.size);
+          break;
+        }
+        default:
+          break;
+      }
+
+      const target = Math.max(1, Math.floor(Number(def.target) || 1));
+      return Math.min(target, Math.max(0, raw));
+    }
+
+    function _isBuildMatch(def, context = {}) {
+      if (!def || typeof def.id !== 'string') return false;
+      const ks = Array.isArray(context.activeKeystoneIds) ? context.activeKeystoneIds : [];
+      const mappedKeystone = KEYSTONE_FEAT_MAP[def.id];
+      if (mappedKeystone && ks.includes(mappedKeystone)) return true;
+      if (def.id === 'build_harmonic_boss' && Boolean(context.hasHarmonicSequence)) return true;
+      if (def.id === 'challenge_fracture_boss' && Boolean(context.hasFractureKey)) return true;
+      return false;
+    }
+
+    function formatFeatStatusTag(def, unlocked, context = {}) {
+      if (unlocked) return 'UNLOCKED';
+      if (!def || typeof def !== 'object') return 'LOCKED';
+      const mode = _resolveMode(context);
+      const scope = def.modeScope || 'any';
+      if (scope === 'descent' && mode !== 'descent') return 'DESCENT ONLY';
+      if (scope === 'overworld' && mode === 'descent') return 'OVERWORLD';
+      if (_isBuildMatch(def, context)) return 'BUILD MATCH';
+      const target = Math.max(1, Math.floor(Number(def.target) || 1));
+      const prog = Math.max(0, Math.floor(Number(context.progress) || 0));
+      if (target > 1 && prog > 0 && (prog / target) >= 0.5) return 'NEAR CLEAR';
+      return 'LOCKED';
+    }
+
+    function getSectorDirectiveSummary(meta, element) {
+      const el = _normalizeSectorElement(element);
+      if (!el) {
+        return {
+          element: null,
+          openContracts: [],
+          readyContracts: [],
+          mastery: null,
+          citadelConquered: false,
+          hasDirective: false,
+          shortTag: '',
+          summaryLine: ''
+        };
+      }
+      const state = (meta && meta.data && typeof meta.data === 'object') ? meta.data : (meta && typeof meta === 'object' ? meta : null);
+      const contracts = (state && Array.isArray(state.activeContracts)) ? state.activeContracts : [];
+      const openContracts = contracts.filter(c => c && !c.completed && c.targetElement === el);
+      const readyContracts = contracts.filter(c => c && c.completed && c.targetElement === el);
+
+      const rawBM = (state && state.biomeMastery && state.biomeMastery[el] && typeof state.biomeMastery[el] === 'object')
+        ? state.biomeMastery[el]
+        : {};
+      const kills = Math.max(0, Math.floor(Number(rawBM.kills) || 0));
+      const m1 = kills >= 150;
+      const m2 = Boolean(rawBM.outpostCleared);
+      const m3 = Boolean(rawBM.bossDefeated);
+      const completed = (m1 ? 1 : 0) + (m2 ? 1 : 0) + (m3 ? 1 : 0);
+      const missingKills = Math.max(0, 150 - kills);
+      const mastery = { kills, killTarget: 150, m1, m2, m3, completed, missingKills, needsMastery: completed < 3 };
+
+      const citadelConquered = Boolean(
+        state && Array.isArray(state.conqueredSectors) && state.conqueredSectors.some(s => _normalizeSectorElement(s) === el)
+      );
+
+      const parts = [];
+      let shortTag = '';
+      if (readyContracts.length > 0) {
+        shortTag = 'CLAIM';
+        parts.push('CONTRACT READY');
+      } else if (openContracts.length > 0) {
+        const c = openContracts[0];
+        const prog = Math.max(0, Math.floor(Number(c.progress) || 0));
+        const tgt = Math.max(1, Math.floor(Number(c.target) || 1));
+        shortTag = 'CONTRACT';
+        parts.push(tgt > 1 ? `CONTRACT ${prog}/${tgt}` : 'CONTRACT OPEN');
+      }
+      if (completed < 3) {
+        if (!shortTag) shortTag = `MASTERY ${completed}/3`;
+        if (!m1 && missingKills > 0) {
+          parts.push(`MASTERY ${completed}/3 (${missingKills} KILLS)`);
+        } else if (!m2) {
+          parts.push(`MASTERY ${completed}/3 (OUTPOST)`);
+        } else {
+          parts.push(`MASTERY ${completed}/3 (CITADEL)`);
+        }
+      } else if (!shortTag) {
+        shortTag = 'MASTERED';
+      }
+
+      return {
+        element: el,
+        openContracts,
+        readyContracts,
+        mastery,
+        citadelConquered,
+        hasDirective: Boolean(openContracts.length > 0 || readyContracts.length > 0 || completed < 3),
+        shortTag,
+        summaryLine: parts.join(' • ')
+      };
+    }
+
+    function selectRunDirectives(meta, context = {}) {
+      const ctx = (context && typeof context === 'object') ? context : {};
+      const modeScope = _resolveMode(ctx);
+      const state = (meta && meta.data && typeof meta.data === 'object') ? meta.data : (meta && typeof meta === 'object' ? meta : null);
+      const globalState = (meta && meta.globalData && typeof meta.globalData === 'object') ? meta.globalData : null;
+      const unlockedMap = (state && state.achievements && state.achievements.unlocked && typeof state.achievements.unlocked === 'object')
+        ? state.achievements.unlocked
+        : {};
+
+      const allContracts = (state && Array.isArray(state.activeContracts)) ? state.activeContracts : [];
+      const completedContractsReady = allContracts.filter(c => c && c.completed);
+      const openContracts = allContracts.filter(c => {
+        if (!c || c.completed) return false;
+        if (modeScope === 'descent') return c.type === 'reach_depth';
+        return c.type !== 'reach_depth';
+      });
+      const openContractTypes = new Set(openContracts.map(c => c.type));
+
+      const masteryGaps = [];
+      if (modeScope === 'overworld' && state && state.biomeMastery && typeof state.biomeMastery === 'object') {
+        for (const el of SHARD_ELEMENTS) {
+          const sum = getSectorDirectiveSummary(meta, el);
+          if (sum.mastery && sum.mastery.needsMastery) {
+            masteryGaps.push({
+              element: el,
+              completed: sum.mastery.completed,
+              missingKills: sum.mastery.missingKills,
+              m1: sum.mastery.m1,
+              m2: sum.mastery.m2,
+              m3: sum.mastery.m3
+            });
+          }
+        }
+      }
+
+      const rankedFeats = [];
+      for (let i = 0; i < ACHIEVEMENT_CATALOG.length; i++) {
+        const def = ACHIEVEMENT_CATALOG[i];
+        if (unlockedMap[def.id]) continue;
+
+        const target = Math.max(1, Math.floor(Number(def.target) || 1));
+        const progress = _getLiveProgress(def, state, globalState, ctx);
+        const pct = Math.min(1, progress / target);
+        const scope = def.modeScope || 'any';
+        const modeEligible = scope === 'any' || scope === modeScope;
+        const buildMatch = modeEligible && _isBuildMatch(def, ctx);
+        const nearClear = modeEligible && target > 1 && progress > 0 && pct >= 0.5;
+
+        let score = modeEligible ? 20 : -100;
+        if (scope === modeScope) score += 8;
+
+        if (buildMatch) {
+          if (KEYSTONE_FEAT_MAP[def.id]) score += 80;
+          else if (def.id === 'build_harmonic_boss') score += 65;
+          else if (def.id === 'challenge_fracture_boss') score += 60;
+        }
+
+        if (modeScope === 'overworld' && ctx.isDailyRun && def.id === 'challenge_daily_60') {
+          score += 70;
+        }
+
+        if (modeScope === 'overworld' && def.id === 'secrets_triple_threat') {
+          const runCombo = (ctx.runWandererMet ? 1 : 0) + (ctx.runMythicVault ? 1 : 0) + (ctx.runNemesisOrCourier ? 1 : 0);
+          if (runCombo > 0) score += 55 + runCombo * 20;
+        }
+
+        if (target > 1) {
+          score += Math.round(pct * 45);
+          if (nearClear) score += 15;
+        }
+
+        if (modeEligible) {
+          if (modeScope === 'descent' && openContractTypes.has('reach_depth') && (def.id === 'descent_depth_5' || def.id === 'descent_depth_10')) {
+            score += 18;
+          }
+          if (modeScope === 'overworld' && openContractTypes.has('defeat_boss') && (def.id === 'biomes_citadel_triad' || def.id === 'biomes_citadel_all' || def.id === 'biomes_architect')) {
+            score += 14;
+          }
+          if (modeScope === 'overworld' && openContractTypes.has('collect_vault') && def.id === 'secrets_mythic_vault') {
+            score += 12;
+          }
+          if (modeScope === 'overworld' && masteryGaps.length > 0 && (def.id === 'biomes_citadel_triad' || def.id === 'biomes_citadel_all')) {
+            score += 6;
+          }
+        }
+
+        const tag = formatFeatStatusTag(def, false, { ...ctx, mode: modeScope, progress });
+        rankedFeats.push({
+          index: i,
+          id: def.id,
+          def,
+          score,
+          progress,
+          target,
+          pct,
+          tag,
+          buildMatch,
+          nearClear,
+          modeEligible
+        });
+      }
+
+      rankedFeats.sort((a, b) => {
+        if (b.score !== a.score) return b.score - a.score;
+        if (b.pct !== a.pct) return b.pct - a.pct;
+        return a.index - b.index;
+      });
+
+      const recommended = rankedFeats.length > 0 ? rankedFeats[0] : null;
+      const curSector = _normalizeSectorElement(ctx.sectorId);
+      let directiveSummary = '';
+      if (modeScope === 'descent') {
+        const readyDepth = completedContractsReady.filter(c => c.type === 'reach_depth');
+        if (readyDepth.length > 0) {
+          directiveSummary = `CONTRACT READY: ${readyDepth.length} CRUCIBLE`;
+        } else {
+          const depthC = openContracts[0];
+          if (depthC) {
+            const tgt = Math.max(1, Math.floor(Number(depthC.target) || 1));
+            const prog = Math.max(0, Math.floor(Number(depthC.progress) || 0));
+            directiveSummary = `CONTRACT: ${depthC.title || 'DESCENT'} (${prog}/${tgt})`;
+          }
+        }
+      } else if (completedContractsReady.length > 0) {
+        directiveSummary = `CONTRACT READY: ${completedContractsReady.length} AT ARCHIVIST`;
+      } else {
+        const sectorContract = curSector ? openContracts.find(c => c.targetElement === curSector) : null;
+        const primaryContract = sectorContract || openContracts[0] || null;
+        if (primaryContract) {
+          const tgt = Math.max(1, Math.floor(Number(primaryContract.target) || 1));
+          const prog = Math.max(0, Math.floor(Number(primaryContract.progress) || 0));
+          directiveSummary = `CONTRACT: ${primaryContract.title || primaryContract.type} (${prog}/${tgt})`;
+        } else if (curSector) {
+          const sSum = getSectorDirectiveSummary(meta, curSector);
+          if (sSum.mastery && sSum.mastery.needsMastery) {
+            directiveSummary = `${curSector.toUpperCase()} ${sSum.summaryLine}`;
+          }
+        } else if (masteryGaps.length > 0) {
+          const bestGap = masteryGaps.slice().sort((a, b) => a.missingKills - b.missingKills || b.completed - a.completed)[0];
+          directiveSummary = bestGap.m1
+            ? `${bestGap.element.toUpperCase()} MASTERY ${bestGap.completed}/3`
+            : `${bestGap.element.toUpperCase()} MASTERY ${bestGap.completed}/3 (${bestGap.missingKills} KILLS)`;
+        }
+      }
+
+      return {
+        modeScope,
+        recommendedFeatIndex: recommended ? recommended.index : 0,
+        recommendedFeat: recommended,
+        rankedFeats,
+        openContracts,
+        completedContractsReady,
+        masteryGaps,
+        directiveSummary
+      };
+    }
+
+    function getRecommendedFeatIndex(meta, context = {}) {
+      return selectRunDirectives(meta, context).recommendedFeatIndex;
+    }
+
+    return {
+      selectRunDirectives,
+      getRecommendedFeatIndex,
+      getSectorDirectiveSummary,
+      formatFeatStatusTag
     };
   })();
 
@@ -5759,7 +6378,8 @@ const NeonSystems = (() => {
     SignalEchoes,
     BOSS_INTERCEPTS,
     getBossIntercept,
-    RunSummary
+    RunSummary,
+    SignalDirectives
   };
 })();
 

@@ -31,6 +31,20 @@ function _pushEntityParticle(activeGame, x, y, color, priority = false, opts = n
   return null;
 }
 
+function _emitEnemyThreatAudio(kind, worldX, worldY, activeGame, maxDist = 850) {
+  if (typeof NeonAudio === 'undefined' || !NeonAudio || typeof NeonAudio.playEnemyThreat !== 'function') return;
+  let pan = 0;
+  if (activeGame && activeGame.player) {
+    if (Number.isFinite(maxDist) && !(Math.hypot(activeGame.player.x - worldX, activeGame.player.y - worldY) <= maxDist)) {
+      return;
+    }
+    if (typeof NeonAudio.computeStereoPan === 'function') {
+      pan = NeonAudio.computeStereoPan(worldX, activeGame.player.x, 600);
+    }
+  }
+  NeonAudio.playEnemyThreat(kind, pan);
+}
+
 class Entity {
   constructor(x, y, radius, color) {
     this.x = x;
@@ -263,6 +277,8 @@ class Player extends Entity {
   }
 }
 
+const _NAV_CANDIDATE_OFFSETS = Object.freeze([0, 0.52, -0.52, 1.05, -1.05, 1.57, -1.57, 2.15, -2.15]);
+
 class Enemy extends Entity {
   constructor(x, y, hp, speed, isBoss = false, isElite = false, type = 'grunt') {
     const rawSpeed = speed;
@@ -393,6 +409,8 @@ class Enemy extends Entity {
     this.hasDirectionalArmor = Boolean(isBoss && ['golem', 'brute', 'sentinel', 'shieldbearer'].includes(type));
     this.hitFlashTimer = 0;
     this._hitPulseTimer = 0;
+    this._hitFlinchTimer = 0;
+    this._hitFlinchMag = 0;
     this._lastHitWasCrit = false;
     this._lastHitAngle = null;
     this._chargeTelegraphProg = 0;
@@ -414,6 +432,8 @@ class Enemy extends Entity {
     this._navStuckTimer = 0;
     this._navLastX = x;
     this._navLastY = y;
+    this._navProbeCd = 0;
+    this._navSteerAng = null;
     this.isNemesis = false;
     this.nemesisCallsign = '';
     this._spawnWarmupTimer = 0;
@@ -616,6 +636,9 @@ class Enemy extends Entity {
         _pushEntityParticle(activeGame, this.x, this.y, blink.color || '#aa66ff', false);
       }
     }
+    if (!this.isBoss) {
+      _emitEnemyThreatAudio('phase_blink', this.x, this.y, activeGame);
+    }
     if (this.type === 'wraith' && activeGame && activeGame.player && activeGame.enemyProjectiles && typeof EnemyProjectile !== 'undefined') {
       const sameSector = !(checkWorldBiome && this.homeSectorId && this.homeSectorId !== 'void' && playerSec && playerSec.id !== this.homeSectorId);
       const clearOfDivider = !(checkWorldBiome && typeof activeGame.world.crossesSectorDivider === 'function' && activeGame.world.crossesSectorDivider(this.x, this.y, activeGame.player.x, activeGame.player.y));
@@ -671,6 +694,8 @@ class Enemy extends Entity {
     this._staggerTimer = 0;
     this._guardBreakVisualTimer = 0;
     this._shieldFlashTimer = 0;
+    this._navProbeCd = 0;
+    this._navSteerAng = null;
     if (this.isBossPylon || this.retreatingForBoss) {
       this._spawnWarmupTimer = 0;
       this._spawnWarmupMax = 0;
@@ -714,6 +739,10 @@ class Enemy extends Entity {
     if (this._hitPulseTimer > 0) {
       this._hitPulseTimer = Math.max(0, this._hitPulseTimer - dt);
       if (this._hitPulseTimer === 0) this._lastHitWasCrit = false;
+    }
+    if (this._hitFlinchTimer > 0) {
+      this._hitFlinchTimer = Math.max(0, this._hitFlinchTimer - dt);
+      if (this._hitFlinchTimer === 0) this._hitFlinchMag = 0;
     }
     if (this._crimsonSiphonCd > 0) {
       this._crimsonSiphonCd = Math.max(0, this._crimsonSiphonCd - dt);
@@ -936,9 +965,18 @@ class Enemy extends Entity {
         }
         if (dot.timer <= 0) this.dots.splice(i, 1);
       }
-      if (this.dots.some(d => d.type === "poison")) this.color = '#00ff66';
-      else if (this.dots.some(d => d.type === "burn")) this.color = '#ff6600';
-      else if (this.dots.some(d => d.type === "bleed")) this.color = '#aa0000';
+      let hasPoison = false;
+      let hasBurn = false;
+      let hasBleed = false;
+      for (let i = 0; i < this.dots.length; i++) {
+        const dtType = this.dots[i].type;
+        if (dtType === 'poison') { hasPoison = true; break; }
+        if (dtType === 'burn') hasBurn = true;
+        else if (dtType === 'bleed') hasBleed = true;
+      }
+      if (hasPoison) this.color = '#00ff66';
+      else if (hasBurn) this.color = '#ff6600';
+      else if (hasBleed) this.color = '#aa0000';
       else this.color = this.baseColor;
       return;
     }
@@ -1328,57 +1366,66 @@ class Enemy extends Entity {
             if (this._navDetourTimer > 0) {
                 this._navDetourTimer = Math.max(0, this._navDetourTimer - dt);
             }
+            this._navProbeCd = Number.isFinite(this._navProbeCd) ? Math.max(0, this._navProbeCd - dt) : 0;
+            if (this._hitWallThisTick) {
+                this._navProbeCd = 0;
+            }
 
             if (aheadBlocked || this._navDetourTimer > 0 || this._navStuckTimer > 0.18) {
-                const candidateOffsets = [0, 0.52, -0.52, 1.05, -1.05, 1.57, -1.57, 2.15, -2.15];
-                let bestAng = baseAng;
-                let bestScore = -999;
-                let bestOff = 0;
-                for (let k = 0; k < candidateOffsets.length; k++) {
-                    const off = candidateOffsets[k];
-                    const testAng = baseAng + off;
-                    const tx = this.x + Math.cos(testAng) * probeD;
-                    const ty = this.y + Math.sin(testAng) * probeD;
-                    if (worldRef.isCircleBlocked(tx, ty, probeR, canCrossChasm)) continue;
-                    const midClear = !worldRef.isCircleBlocked(
-                        this.x + Math.cos(testAng) * (probeD * 0.52),
-                        this.y + Math.sin(testAng) * (probeD * 0.52),
-                        probeR,
-                        canCrossChasm
-                    );
-                    if (!midClear) continue;
-                    const farClear = !worldRef.isCircleBlocked(
-                        this.x + Math.cos(testAng) * (probeD * 1.75),
-                        this.y + Math.sin(testAng) * (probeD * 1.75),
-                        probeR,
-                        canCrossChasm
-                    );
-                    const offSign = off >= 0 ? 1 : -1;
-                    let score = Math.cos(off) + (farClear ? 0.55 : 0);
-                    if (off !== 0 && offSign === this._navDetourSign) score += 0.38;
-                    if (score > bestScore) {
-                        bestScore = score;
-                        bestAng = testAng;
-                        bestOff = off;
+                if (this._navProbeCd <= 0 || this._navSteerAng === null || this._hitWallThisTick) {
+                    let bestAng = baseAng;
+                    let bestScore = -999;
+                    let bestOff = 0;
+                    for (let k = 0; k < _NAV_CANDIDATE_OFFSETS.length; k++) {
+                        const off = _NAV_CANDIDATE_OFFSETS[k];
+                        const testAng = baseAng + off;
+                        const tx = this.x + Math.cos(testAng) * probeD;
+                        const ty = this.y + Math.sin(testAng) * probeD;
+                        if (worldRef.isCircleBlocked(tx, ty, probeR, canCrossChasm)) continue;
+                        const midClear = !worldRef.isCircleBlocked(
+                            this.x + Math.cos(testAng) * (probeD * 0.52),
+                            this.y + Math.sin(testAng) * (probeD * 0.52),
+                            probeR,
+                            canCrossChasm
+                        );
+                        if (!midClear) continue;
+                        const farClear = !worldRef.isCircleBlocked(
+                            this.x + Math.cos(testAng) * (probeD * 1.75),
+                            this.y + Math.sin(testAng) * (probeD * 1.75),
+                            probeR,
+                            canCrossChasm
+                        );
+                        const offSign = off >= 0 ? 1 : -1;
+                        let score = Math.cos(off) + (farClear ? 0.55 : 0);
+                        if (off !== 0 && offSign === this._navDetourSign) score += 0.38;
+                        if (score > bestScore) {
+                            bestScore = score;
+                            bestAng = testAng;
+                            bestOff = off;
+                        }
                     }
+                    if (bestScore > -900) {
+                        this._navSteerAng = bestAng;
+                        if (Math.abs(bestOff) > 0.1) {
+                            this._navDetourSign = bestOff >= 0 ? 1 : -1;
+                            this._navDetourTimer = Math.max(this._navDetourTimer || 0, this._navStuckTimer > 0.25 ? 0.72 : 0.26);
+                        }
+                    } else {
+                        const fallbackAng = baseAng + (this._navDetourSign || 1) * (Math.PI * 0.62);
+                        this._navSteerAng = fallbackAng;
+                        this._navDetourTimer = 0.45;
+                        if (this._navStuckTimer > 1.3) {
+                            this._navDetourSign = -(this._navDetourSign || 1);
+                            this._navStuckTimer = 0.3;
+                        }
+                    }
+                    this._navProbeCd = 0.08;
                 }
-                if (bestScore > -900) {
-                    moveDirX = Math.cos(bestAng);
-                    moveDirY = Math.sin(bestAng);
-                    if (Math.abs(bestOff) > 0.1) {
-                        this._navDetourSign = bestOff >= 0 ? 1 : -1;
-                        this._navDetourTimer = Math.max(this._navDetourTimer || 0, this._navStuckTimer > 0.25 ? 0.72 : 0.26);
-                    }
-                } else {
-                    const fallbackAng = baseAng + (this._navDetourSign || 1) * (Math.PI * 0.62);
-                    moveDirX = Math.cos(fallbackAng);
-                    moveDirY = Math.sin(fallbackAng);
-                    this._navDetourTimer = 0.45;
-                    if (this._navStuckTimer > 1.3) {
-                        this._navDetourSign = -(this._navDetourSign || 1);
-                        this._navStuckTimer = 0.3;
-                    }
-                }
+                moveDirX = Math.cos(this._navSteerAng);
+                moveDirY = Math.sin(this._navSteerAng);
+            } else {
+                this._navSteerAng = null;
+                this._navProbeCd = 0;
             }
         }
 
@@ -1457,7 +1504,7 @@ class Enemy extends Entity {
                     '#ffee44'
                 );
                 ep.biomeInfusion = this.biomeInfusion;
-                ep.sourceSectorId = this.homeSectorId || (checkWorldBiome ? (activeGame.world.getSectorAt(this.x, this.y)?.id || null) : null);
+                ep.sourceSectorId = this.homeSectorId || (checkWorldBiome ? (activeGame.world.getSectorIdAt(this.x, this.y) || null) : null);
                 activeGame.enemyProjectiles.push(ep);
                 this._burstRemaining--;
                 this._burstTimer = 0.13;
@@ -1527,7 +1574,7 @@ class Enemy extends Entity {
                     const fireDirX = Math.cos(finalAngle);
                     const fireDirY = Math.sin(finalAngle);
                     const dmgBuff = this.buffs.damageTimer > 0 ? 1.25 : 1;
-                    const projSourceSectorId = this.homeSectorId || (checkWorldBiome ? (activeGame.world.getSectorAt(this.x, this.y)?.id || null) : null);
+                    const projSourceSectorId = this.homeSectorId || (checkWorldBiome ? (activeGame.world.getSectorIdAt(this.x, this.y) || null) : null);
 
                     if (this.type === 'ranger') {
                         const ep = new EnemyProjectile(
@@ -1589,6 +1636,7 @@ class Enemy extends Entity {
                         ep.biomeInfusion = this.biomeInfusion;
                         ep.sourceSectorId = projSourceSectorId;
                         activeGame.enemyProjectiles.push(ep);
+                        _emitEnemyThreatAudio('mortar_launch', this.x, this.y, activeGame);
                         this.fireTimer = 2.3;
                     } else if (this.type === 'commander') {
                         const ep = new EnemyProjectile(
@@ -1607,6 +1655,7 @@ class Enemy extends Entity {
                         ep.biomeInfusion = this.biomeInfusion;
                         ep.sourceSectorId = projSourceSectorId;
                         activeGame.enemyProjectiles.push(ep);
+                        _emitEnemyThreatAudio('commander_shot', this.x, this.y, activeGame);
                         this.fireTimer = 2.6;
                     }
                     this._resetFireTelegraph();
@@ -1696,6 +1745,7 @@ class Enemy extends Entity {
                 this._novaTimer = 4.0;
                 this._novaTelegraphProg = 0;
                 this._novaPulseVisual = 0.35;
+                _emitEnemyThreatAudio('thermal_nova', this.x, this.y, activeGame);
                 if (activeGame) {
                     if (activeGame.particles) {
                         for (let k = 0; k < 10; k++) _pushEntityParticle(activeGame, this.x, this.y, '#ff5522', false);
@@ -1790,11 +1840,20 @@ class Enemy extends Entity {
         if (dot.timer <= 0) this.dots.splice(i, 1);
     }
     
-    if (this.dots.some(d => d.type === "poison")) {
+    let hasPoison = false;
+    let hasBurn = false;
+    let hasBleed = false;
+    for (let i = 0; i < this.dots.length; i++) {
+        const dtType = this.dots[i].type;
+        if (dtType === 'poison') { hasPoison = true; break; }
+        if (dtType === 'burn') hasBurn = true;
+        else if (dtType === 'bleed') hasBleed = true;
+    }
+    if (hasPoison) {
         this.color = '#00ff66';
-    } else if (this.dots.some(d => d.type === "burn")) {
+    } else if (hasBurn) {
         this.color = '#ff6600';
-    } else if (this.dots.some(d => d.type === "bleed")) {
+    } else if (hasBleed) {
         this.color = '#aa0000';
     } else {
         this.color = this.baseColor;
@@ -1906,8 +1965,22 @@ class Enemy extends Entity {
     // Custom shape drawing based on type
     const staggerRem = (!this.isBoss && Number.isFinite(this._staggerTimer) && this._staggerTimer > 0) ? this._staggerTimer : 0;
     const staggerJitterX = staggerRem > 0 ? Math.sin(staggerRem * 54) * 1.8 : 0;
+    let flinchX = 0;
+    let flinchY = 0;
+    if (
+        Number.isFinite(this._hitFlinchTimer) && this._hitFlinchTimer > 0 &&
+        Number.isFinite(this._hitFlinchMag) && this._hitFlinchMag > 0 &&
+        Number.isFinite(this._lastHitAngle)
+    ) {
+        const flinchFrac = Math.max(0, Math.min(1, this._hitFlinchTimer / 0.09));
+        const flinchDist = this._hitFlinchMag * flinchFrac * flinchFrac;
+        flinchX = Math.cos(this._lastHitAngle) * flinchDist;
+        flinchY = Math.sin(this._lastHitAngle) * flinchDist;
+    }
+    const drawX = this.x + staggerJitterX + flinchX;
+    const drawY = this.y + flinchY;
     ctx.save();
-    ctx.translate(this.x + staggerJitterX, this.y);
+    ctx.translate(drawX, drawY);
     ctx.rotate(this.facingAngle);
     let hitPulseFrac = 0;
     if (this._hitPulseTimer > 0) {
@@ -2118,7 +2191,7 @@ class Enemy extends Entity {
         ctx.lineWidth = 2.0;
         ctx.globalAlpha = 0.85 * hitPulseFrac;
         ctx.beginPath();
-        ctx.arc(this.x, this.y, this.radius * (1 + 0.14 * hitPulseFrac) + 4, 0, Math.PI * 2);
+        ctx.arc(drawX, drawY, this.radius * (1 + 0.14 * hitPulseFrac) + 4, 0, Math.PI * 2);
         ctx.stroke();
         ctx.restore();
     }
@@ -2126,7 +2199,7 @@ class Enemy extends Entity {
     // Draw buff indicator
     if (this.buffs.damageTimer > 0) {
         ctx.beginPath();
-        ctx.arc(this.x, this.y, this.radius + 4, 0, Math.PI * 2);
+        ctx.arc(drawX, drawY, this.radius + 4, 0, Math.PI * 2);
         ctx.strokeStyle = '#ff00ff';
         ctx.lineWidth = 2;
         ctx.stroke();
@@ -2137,7 +2210,7 @@ class Enemy extends Entity {
         const pct = Math.max(0.15, Math.min(1, this.matrixShield / this.maxMatrixShield));
         ctx.save();
         ctx.beginPath();
-        ctx.arc(this.x, this.y, this.radius + 6, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * pct);
+        ctx.arc(drawX, drawY, this.radius + 6, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * pct);
         ctx.strokeStyle = '#00ddff';
         ctx.globalAlpha = 0.24;
         ctx.lineWidth = 6;
@@ -2157,7 +2230,7 @@ class Enemy extends Entity {
         ctx.save();
         ctx.shadowBlur = 0;
         ctx.beginPath();
-        ctx.arc(this.x, this.y, flashR, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * pct);
+        ctx.arc(drawX, drawY, flashR, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * pct);
         ctx.strokeStyle = '#99f8ff';
         ctx.globalAlpha = 0.48 + 0.52 * sFrac;
         ctx.lineWidth = 4.0;
@@ -2175,8 +2248,8 @@ class Enemy extends Entity {
         const frac = Math.max(0, Math.min(1, staggerRem / 0.38));
         const safeR = Math.max(6, Number.isFinite(this.radius) ? this.radius : 12);
         const fR = safeR + 7;
-        const fx = this.x + staggerJitterX;
-        const fy = this.y;
+        const fx = drawX;
+        const fy = drawY;
         const rotOff = (1 - frac) * 0.45;
         ctx.save();
         ctx.shadowBlur = 0;
@@ -2231,10 +2304,10 @@ class Enemy extends Entity {
         ctx.lineWidth = 3.2 * (0.4 + 0.6 * gbFrac);
         ctx.globalAlpha = 0.35 + 0.65 * gbFrac;
         ctx.beginPath();
-        ctx.arc(this.x, this.y, burstR, baseAng - baseSpread - wingOut, baseAng - gap);
+        ctx.arc(drawX, drawY, burstR, baseAng - baseSpread - wingOut, baseAng - gap);
         ctx.stroke();
         ctx.beginPath();
-        ctx.arc(this.x, this.y, burstR, baseAng + gap, baseAng + baseSpread + wingOut);
+        ctx.arc(drawX, drawY, burstR, baseAng + gap, baseAng + baseSpread + wingOut);
         ctx.stroke();
 
         ctx.strokeStyle = '#ffffff';
@@ -2242,10 +2315,10 @@ class Enemy extends Entity {
         ctx.globalAlpha = 0.45 + 0.55 * gbFrac;
         if (ctx.setLineDash) ctx.setLineDash([4, 4]);
         ctx.beginPath();
-        ctx.arc(this.x, this.y, burstR, baseAng - baseSpread - wingOut, baseAng - gap);
+        ctx.arc(drawX, drawY, burstR, baseAng - baseSpread - wingOut, baseAng - gap);
         ctx.stroke();
         ctx.beginPath();
-        ctx.arc(this.x, this.y, burstR, baseAng + gap, baseAng + baseSpread + wingOut);
+        ctx.arc(drawX, drawY, burstR, baseAng + gap, baseAng + baseSpread + wingOut);
         ctx.stroke();
         if (ctx.setLineDash) ctx.setLineDash([]);
         ctx.restore();
@@ -2809,6 +2882,11 @@ class Enemy extends Entity {
 
     this._guardBreakVisualTimer = Math.max(this._guardBreakVisualTimer || 0, isAegis ? 0.45 : 0.36);
 
+    if (activeGame && typeof activeGame.triggerImpactImpulse === 'function') {
+      const impStr = this.isBoss ? 250 : ((this.isElite || isAegis) ? 165 : 115);
+      activeGame.triggerImpactImpulse(hitAng, impStr);
+    }
+
     const swColor = isAegis ? '#6688ff' : '#00eeff';
     const baseR = Number.isFinite(this.radius) ? this.radius : 12;
     const swMaxR = baseR + (this.isBoss ? 120 : ((this.isElite || isAegis) ? 78 : 54));
@@ -2894,10 +2972,17 @@ class Enemy extends Entity {
     if (amount > 0 && !(options && options.isDot)) {
         const wasPulsing = this._hitPulseTimer > 0;
         this._hitPulseTimer = 0.09;
-        this._lastHitWasCrit = Boolean(options && options.isCrit) || (wasPulsing && this._lastHitWasCrit);
+        const isCrit = Boolean(options && options.isCrit);
+        this._lastHitWasCrit = isCrit || (wasPulsing && this._lastHitWasCrit);
         if (options && Number.isFinite(options.hitAngle)) {
             this._lastHitAngle = options.hitAngle;
         }
+        const wasFlinching = Number.isFinite(this._hitFlinchTimer) && this._hitFlinchTimer > 0;
+        this._hitFlinchTimer = 0.09;
+        const baseFlinch = this.isBoss ? 2.4 : (this.isElite ? 3.8 : 4.8);
+        const targetMag = isCrit ? baseFlinch * 1.45 : baseFlinch;
+        const curMag = Number.isFinite(this._hitFlinchMag) ? this._hitFlinchMag : 0;
+        this._hitFlinchMag = wasFlinching ? Math.max(curMag, targetMag) : targetMag;
     }
 
     const preMatrix = this.matrixShield;
@@ -3129,6 +3214,7 @@ class EnemyExplosion extends Entity {
         this.life -= dt;
         if (!this.hasDamaged && this.life <= 0.12) {
             this.hasDamaged = true;
+            _emitEnemyThreatAudio('blast', this.x, this.y, game);
             // Damage player
             const dist = Math.hypot(game.player.x - this.x, game.player.y - this.y);
             if (dist < this.radius + game.player.radius) {
@@ -4253,6 +4339,23 @@ function closestPointOnWallSegment(px, py, x1, y1, x2, y2) {
     return { x: x1 + t * vx, y: y1 + t * vy };
 }
 
+function _closestPointOnSegInto(px, py, x1, y1, x2, y2, out) {
+    const vx = x2 - x1;
+    const vy = y2 - y1;
+    const lenSq = vx * vx + vy * vy;
+    if (lenSq === 0) {
+        out.x = x1;
+        out.y = y1;
+        return out;
+    }
+    let t = ((px - x1) * vx + (py - y1) * vy) / lenSq;
+    if (t < 0) t = 0;
+    else if (t > 1) t = 1;
+    out.x = x1 + t * vx;
+    out.y = y1 + t * vy;
+    return out;
+}
+
 function _pointToSegDistSq(px, py, x1, y1, x2, y2) {
     const vx = x2 - x1;
     const vy = y2 - y1;
@@ -4285,6 +4388,9 @@ class VoidWorld {
         this.wallGrid = Array.from({ length: this.gridCols * this.gridCols }, () => []);
         this._queryStamp = 1;
         this._wallScratch = [];
+        this._chasmScratch = [];
+        this._closestOut = { x: 0, y: 0 };
+        this._frameGateCacheActive = false;
         this._transientWalls = [];
         this.chasms = [];
         this.chasmGrid = Array.from({ length: this.gridCols * this.gridCols }, () => []);
@@ -4688,13 +4794,17 @@ class VoidWorld {
         return chasm;
     }
 
-    getChasmsInRect(minX, minY, maxX, maxY) {
+    getChasmsInRect(minX, minY, maxX, maxY, out = null) {
         const cMin = Math.max(0, Math.floor(minX / this.cellSize));
         const cMax = Math.min(this.gridCols - 1, Math.floor(maxX / this.cellSize));
         const rMin = Math.max(0, Math.floor(minY / this.cellSize));
         const rMax = Math.min(this.gridCols - 1, Math.floor(maxY / this.cellSize));
         const stamp = ++this._chasmStamp;
-        const out = [];
+        if (out) {
+            out.length = 0;
+        } else {
+            out = [];
+        }
         for (let gy = rMin; gy <= rMax; gy++) {
             const rowOffset = gy * this.gridCols;
             for (let gx = cMin; gx <= cMax; gx++) {
@@ -4817,22 +4927,61 @@ class VoidWorld {
         return false;
     }
 
+    _evalForceGateOpenLive(gate) {
+        if (!gate) return true;
+        if (typeof Meta !== 'undefined' && Meta) {
+            if (typeof Meta.isSectorConqueredInPhase === 'function') {
+                if (Meta.isSectorConqueredInPhase(gate.element)) return true;
+            } else if (typeof Meta.isSectorConquered === 'function') {
+                if (Meta.isSectorConquered(gate.element)) return true;
+            }
+        }
+        const monoliths = this.monoliths;
+        if (Array.isArray(monoliths)) {
+            const elem = gate.element;
+            for (let i = 0; i < monoliths.length; i++) {
+                const m = monoliths[i];
+                if (m && m.element === elem && m.state === 'conquered') {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    beginFrameCache() {
+        this._frameGateCacheActive = false;
+        const gates = this.forceGates;
+        if (!Array.isArray(gates) || gates.length === 0) return false;
+        for (let i = 0; i < gates.length; i++) {
+            const g = gates[i];
+            if (g) g._frameOpen = this._evalForceGateOpenLive(g);
+        }
+        this._frameGateCacheActive = true;
+        return true;
+    }
+
+    endFrameCache() {
+        this._frameGateCacheActive = false;
+    }
+
+    invalidateForceGateCache() {
+        this._frameGateCacheActive = false;
+    }
+
     isForceGateOpen(gate) {
         if (!gate) return true;
-        const conqueredFn = (typeof Meta !== 'undefined' && (Meta.isSectorConqueredInPhase || Meta.isSectorConquered))
-            ? (Meta.isSectorConqueredInPhase ? Meta.isSectorConqueredInPhase.bind(Meta) : Meta.isSectorConquered.bind(Meta))
-            : null;
-        if (conqueredFn && conqueredFn(gate.element)) {
-            return true;
+        if (this._frameGateCacheActive === true) {
+            return Boolean(gate._frameOpen);
         }
-        return this.monoliths.some(m => m.element === gate.element && m.state === 'conquered');
+        return this._evalForceGateOpenLive(gate);
     }
 
     resolveCircleChasms(entity, canCross = false) {
         if (canCross) return false;
         const r = entity.radius || 10;
         const pad = 110;
-        const candidates = this.getChasmsInRect(entity.x - r - pad, entity.y - r - pad, entity.x + r + pad, entity.y + r + pad);
+        const candidates = this.getChasmsInRect(entity.x - r - pad, entity.y - r - pad, entity.x + r + pad, entity.y + r + pad, this._chasmScratch);
         let collided = false;
         for (const ch of candidates) {
             if (
@@ -4843,12 +4992,13 @@ class VoidWorld {
             ) {
                 continue;
             }
-            const cp = closestPointOnWallSegment(entity.x, entity.y, ch.x1, ch.y1, ch.x2, ch.y2);
+            const cp = _closestPointOnSegInto(entity.x, entity.y, ch.x1, ch.y1, ch.x2, ch.y2, this._closestOut);
             const dx = entity.x - cp.x;
             const dy = entity.y - cp.y;
-            const dist = Math.hypot(dx, dy);
             const minDist = r + ch.halfWidth;
-            if (dist < minDist) {
+            const distSq = dx * dx + dy * dy;
+            if (distSq < minDist * minDist) {
+                const dist = Math.sqrt(distSq);
                 let nx, ny;
                 if (dist < 0.0001) {
                     const segLen = Math.hypot(ch.x2 - ch.x1, ch.y2 - ch.y1) || 1;
@@ -4876,7 +5026,6 @@ class VoidWorld {
             entity._inwardGateCrossing = false;
         }
         for (const g of this.forceGates) {
-            if (this.isForceGateOpen(g)) continue;
             if (
                 entity.x + r + g.thickness < g.minX ||
                 entity.x - r - g.thickness > g.maxX ||
@@ -4885,12 +5034,14 @@ class VoidWorld {
             ) {
                 continue;
             }
-            const cp = closestPointOnWallSegment(entity.x, entity.y, g.x1, g.y1, g.x2, g.y2);
+            if (this.isForceGateOpen(g)) continue;
+            const cp = _closestPointOnSegInto(entity.x, entity.y, g.x1, g.y1, g.x2, g.y2, this._closestOut);
             const dx = entity.x - cp.x;
             const dy = entity.y - cp.y;
-            const dist = Math.hypot(dx, dy);
             const minDist = r + g.thickness;
-            if (dist < minDist) {
+            const distSq = dx * dx + dy * dy;
+            if (distSq < minDist * minDist) {
+                const dist = Math.sqrt(distSq);
                 if (allowInward) {
                     const gateR = Math.hypot(g.cx - this.center, g.cy - this.center);
                     if (prevR > gateR + 4 || (entity._inwardGateCrossing && curR <= prevR + 6)) {
@@ -4924,20 +5075,20 @@ class VoidWorld {
         const walls = this._getCandidateWalls(x - clearance - 25, y - clearance - 25, x + clearance + 25, y + clearance + 25, this._wallScratch);
         for (const w of walls) {
             if (x + clearance < w.minX || x - clearance > w.maxX || y + clearance < w.minY || y - clearance > w.maxY) continue;
-            const cp = closestPointOnWallSegment(x, y, w.x1, w.y1, w.x2, w.y2);
-            if (Math.hypot(x - cp.x, y - cp.y) < clearance + w.thickness) return false;
+            const minD = clearance + w.thickness;
+            if (_pointToSegDistSq(x, y, w.x1, w.y1, w.x2, w.y2) < minD * minD) return false;
         }
-        const chasms = this.getChasmsInRect(x - clearance - 110, y - clearance - 110, x + clearance + 110, y + clearance + 110);
+        const chasms = this.getChasmsInRect(x - clearance - 110, y - clearance - 110, x + clearance + 110, y + clearance + 110, this._chasmScratch);
         for (const ch of chasms) {
             if (x + clearance < ch.minX || x - clearance > ch.maxX || y + clearance < ch.minY || y - clearance > ch.maxY) continue;
-            const cp = closestPointOnWallSegment(x, y, ch.x1, ch.y1, ch.x2, ch.y2);
-            if (Math.hypot(x - cp.x, y - cp.y) < clearance + ch.halfWidth) return false;
+            const minD = clearance + ch.halfWidth;
+            if (_pointToSegDistSq(x, y, ch.x1, ch.y1, ch.x2, ch.y2) < minD * minD) return false;
         }
         for (const g of this.forceGates) {
-            if (this.isForceGateOpen(g)) continue;
             if (x + clearance < g.minX || x - clearance > g.maxX || y + clearance < g.minY || y - clearance > g.maxY) continue;
-            const cp = closestPointOnWallSegment(x, y, g.x1, g.y1, g.x2, g.y2);
-            if (Math.hypot(x - cp.x, y - cp.y) < clearance + g.thickness) return false;
+            if (this.isForceGateOpen(g)) continue;
+            const minD = clearance + g.thickness;
+            if (_pointToSegDistSq(x, y, g.x1, g.y1, g.x2, g.y2) < minD * minD) return false;
         }
         return true;
     }
@@ -6285,6 +6436,20 @@ class VoidWorld {
         }
     }
 
+    getSectorIdAt(x, y) {
+        if (this.isDescentMap) return 'singularity_descent';
+        const dx = x - this.center;
+        const dy = y - this.center;
+        const sr = this.sanctumRadius || 0;
+        if (dx * dx + dy * dy < sr * sr) return 'void';
+        const count = this.sectorDefs.length;
+        const step = (Math.PI * 2) / count;
+        const rawAngle = Math.atan2(dy, dx);
+        const rel = (((rawAngle + Math.PI / 2 + step / 2) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+        const idx = Math.floor(rel / step) % count;
+        return this.sectorDefs[idx].id;
+    }
+
     getSectorAt(x, y) {
         if (this.isDescentMap) {
             return {
@@ -6378,12 +6543,13 @@ class VoidWorld {
             ) {
                 continue;
             }
-            const cp = closestPointOnWallSegment(entity.x, entity.y, w.x1, w.y1, w.x2, w.y2);
+            const cp = _closestPointOnSegInto(entity.x, entity.y, w.x1, w.y1, w.x2, w.y2, this._closestOut);
             let dx = entity.x - cp.x;
             let dy = entity.y - cp.y;
-            let dist = Math.hypot(dx, dy);
             const minDist = r + w.thickness;
-            if (dist < minDist) {
+            const distSq = dx * dx + dy * dy;
+            if (distSq < minDist * minDist) {
+                let dist = Math.sqrt(distSq);
                 let nx, ny;
                 if (dist < 0.0001) {
                     const segLen = Math.hypot(w.x2 - w.x1, w.y2 - w.y1) || 1;
@@ -6422,8 +6588,8 @@ class VoidWorld {
             ) {
                 continue;
             }
-            const cp = closestPointOnWallSegment(x, y, w.x1, w.y1, w.x2, w.y2);
-            if (Math.hypot(x - cp.x, y - cp.y) < radius + w.thickness) {
+            const minD = radius + w.thickness;
+            if (_pointToSegDistSq(x, y, w.x1, w.y1, w.x2, w.y2) < minD * minD) {
                 return true;
             }
         }
@@ -6449,18 +6615,18 @@ class VoidWorld {
         }
         if (this.hitWall(x, y, radius)) return true;
         if (!canCrossChasms && this.getChasmsInRect) {
-            const chasms = this.getChasmsInRect(x - radius - 120, y - radius - 120, x + radius + 120, y + radius + 120);
+            const chasms = this.getChasmsInRect(x - radius - 120, y - radius - 120, x + radius + 120, y + radius + 120, this._chasmScratch);
             for (const ch of chasms) {
                 if (x + radius < ch.minX || x - radius > ch.maxX || y + radius < ch.minY || y - radius > ch.maxY) continue;
-                const cp = closestPointOnWallSegment(x, y, ch.x1, ch.y1, ch.x2, ch.y2);
-                if (Math.hypot(x - cp.x, y - cp.y) < radius + ch.halfWidth) return true;
+                const minD = radius + ch.halfWidth;
+                if (_pointToSegDistSq(x, y, ch.x1, ch.y1, ch.x2, ch.y2) < minD * minD) return true;
             }
         }
         for (const g of this.forceGates) {
-            if (this.isForceGateOpen(g)) continue;
             if (x + radius + g.thickness < g.minX || x - radius - g.thickness > g.maxX || y + radius + g.thickness < g.minY || y - radius - g.thickness > g.maxY) continue;
-            const cp = closestPointOnWallSegment(x, y, g.x1, g.y1, g.x2, g.y2);
-            if (Math.hypot(x - cp.x, y - cp.y) < radius + g.thickness) return true;
+            if (this.isForceGateOpen(g)) continue;
+            const minD = radius + g.thickness;
+            if (_pointToSegDistSq(x, y, g.x1, g.y1, g.x2, g.y2) < minD * minD) return true;
         }
         return false;
     }
@@ -6477,12 +6643,15 @@ class VoidWorld {
             ) {
                 continue;
             }
-            const cp = closestPointOnWallSegment(proj.x, proj.y, w.x1, w.y1, w.x2, w.y2);
-            let dx = proj.x - cp.x;
-            let dy = proj.y - cp.y;
-            let dist = Math.hypot(dx, dy);
+            const cp = _closestPointOnSegInto(proj.x, proj.y, w.x1, w.y1, w.x2, w.y2, this._closestOut);
+            const cpx = cp.x;
+            const cpy = cp.y;
+            let dx = proj.x - cpx;
+            let dy = proj.y - cpy;
             const minDist = r + w.thickness;
-            if (dist < minDist) {
+            const distSq = dx * dx + dy * dy;
+            if (distSq < minDist * minDist) {
+                let dist = Math.sqrt(distSq);
                 if (proj._lastWallId === w.id) return 'none';
                 if (proj.bounce > 0) {
                     if (dist < 0.0001) {
@@ -6493,8 +6662,8 @@ class VoidWorld {
                     }
                     const nx = dx / dist;
                     const ny = dy / dist;
-                    proj.x = cp.x + nx * (minDist + 1.5);
-                    proj.y = cp.y + ny * (minDist + 1.5);
+                    proj.x = cpx + nx * (minDist + 1.5);
+                    proj.y = cpy + ny * (minDist + 1.5);
                     const dot = proj.vx * nx + proj.vy * ny;
                     if (dot < 0) {
                         proj.vx -= 2 * dot * nx;

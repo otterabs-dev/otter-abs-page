@@ -187,6 +187,23 @@ class Game {
     };
   }
 
+  getCrucibleDepthProfile(depth = this.descentDepth) {
+    const d = Math.max(1, Math.floor(Number(depth) || 1));
+    const fallbackElements = ['fire', 'frost', 'storm', 'toxin', 'blood', 'holy', 'earth'];
+    const elems = (typeof NeonSystems !== 'undefined' && NeonSystems && Array.isArray(NeonSystems.SHARD_ELEMENTS) && NeonSystems.SHARD_ELEMENTS.length > 0)
+      ? NeonSystems.SHARD_ELEMENTS
+      : fallbackElements;
+    const fluxElement = elems[(d - 1) % elems.length];
+    const codes = { fire: 'FIR', frost: 'ICE', storm: 'STM', toxin: 'TOX', earth: 'ERT', blood: 'BLD', holy: 'HLY' };
+    return {
+      depth: d,
+      ringIdx: Math.min(4, Math.floor((d - 1) / 3)),
+      zoneLevel: Math.min(72, d * 3),
+      fluxElement,
+      fluxCode: codes[fluxElement] || String(fluxElement).toUpperCase().slice(0, 3)
+    };
+  }
+
   reset(options = {}) {
     globalThis.game = this;
     if (typeof Input !== 'undefined' && Input && typeof Input.clearWaypoint === 'function') {
@@ -213,6 +230,7 @@ class Game {
     this.descentWaveMaxTimer = 14.0;
     this.descentWaveSpawned = false;
     this._descentWaveCompressed = false;
+    this.crucibleWaveElement = null;
 
     this.activeFractureKeyId = '';
     if (
@@ -233,12 +251,16 @@ class Game {
       }
     }
 
+    if (this.world && typeof this.world.invalidateForceGateCache === 'function') {
+      this.world.invalidateForceGateCache();
+    }
+    this._drawChasmScratch = [];
     this.world = (typeof VoidWorld !== 'undefined')
       ? new VoidWorld(this.worldSize, () => this.rng(), this.isDescentMode ? { mode: 'descent', boundSize: this.descentBoundSize } : null)
       : null;
     const spawnPos = this.world ? this.world.center : (this.canvas.width / 2);
     this.player = new Player(spawnPos, spawnPos);
-    this.camera = { x: this.player.x, y: this.player.y, zoom: 1.0, targetZoom: 1.0, shakeTimer: 0, shakeIntensity: 0 };
+    this.camera = { x: this.player.x, y: this.player.y, zoom: 1.0, targetZoom: 1.0, shakeTimer: 0, shakeIntensity: 0, kickX: 0, kickY: 0, kickVx: 0, kickVy: 0 };
 
     this.enemies = [];
     this.projectiles = [];
@@ -345,6 +367,7 @@ class Game {
     this._shieldHitFeedbackCd = 0;
     this._critShakeCd = 0;
     this._killShakeCd = 0;
+    this._recoilKickCd = 0;
     this._lastShatterTextAt = -10;
     this.lastSanctumReturnAt = -999;
     this.safeExtractBonus = 0;
@@ -492,6 +515,10 @@ class Game {
     this._spokenEchoIds = new Set();
     this._lastEchoId = null;
     this._echoCooldown = 0;
+    this._sanctumGreetedThisRun = {};
+    this._sanctumDebriefCheckedThisRun = false;
+    this._fractureCueFiredThisRun = false;
+    this._conduitCueTierSpokenThisRun = 0;
     this._lastTransmissionRect = null;
     this.mapLogsOpen = false;
     this.mapLogIndex = 0;
@@ -500,6 +527,7 @@ class Game {
     this._cardActionToast = '';
     this._cardActionToastUntil = 0;
     this.mapFeatIndex = 0;
+    this._mapFeatAutoJumpedThisSession = false;
     this._bossFightActive = false;
     this._bossFightHullDamaged = false;
     this._bossFightStartedAt = 0;
@@ -507,6 +535,9 @@ class Game {
     this._runMythicVault = false;
     this._runNemesisOrCourier = false;
     this._daily60Evaluated = false;
+    this._pbPaceNotified = false;
+    this._dailyPaceNotified = false;
+    this._paceCheckAccum = 0;
     this._deathAchievementsEvaluated = false;
     this._pauseMapLoreRect = null;
     this._pauseMapInspectorRect = null;
@@ -1060,6 +1091,7 @@ class Game {
     if (typeof Meta !== 'undefined' && Meta && Meta.data) {
       if (Meta.data.lastRunSummary) sources.push('last');
       if (Meta.data.bestRunSummary) sources.push('best');
+      if (Meta.data.bestDailySummary && Meta.data.bestDailySummary.mode === 'daily') sources.push('daily');
     }
     return sources;
   }
@@ -1082,6 +1114,9 @@ class Game {
     }
     if (src === 'best' && typeof Meta !== 'undefined' && Meta && Meta.data && Meta.data.bestRunSummary) {
       return Meta.data.bestRunSummary;
+    }
+    if (src === 'daily' && typeof Meta !== 'undefined' && Meta && Meta.data && Meta.data.bestDailySummary && Meta.data.bestDailySummary.mode === 'daily') {
+      return Meta.data.bestDailySummary;
     }
     if (
       typeof NeonSystems !== 'undefined' &&
@@ -1121,44 +1156,210 @@ class Game {
     return true;
   }
 
+  _dataUrlToPngBlob(dataUrl) {
+    if (typeof dataUrl !== 'string' || !dataUrl.startsWith('data:image/png;base64,') || typeof Blob !== 'function') {
+      return null;
+    }
+    try {
+      const b64 = dataUrl.slice('data:image/png;base64,'.length);
+      let bin = '';
+      if (typeof atob === 'function') {
+        bin = atob(b64);
+      } else if (typeof Buffer !== 'undefined' && Buffer && typeof Buffer.from === 'function') {
+        bin = Buffer.from(b64, 'base64').toString('binary');
+      } else {
+        return null;
+      }
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) {
+        bytes[i] = bin.charCodeAt(i);
+      }
+      return new Blob([bytes], { type: 'image/png' });
+    } catch {
+      return null;
+    }
+  }
+
+  _downloadRunSummaryCardDataUrl(dataUrl, seed) {
+    if (
+      !dataUrl ||
+      typeof document === 'undefined' ||
+      !document ||
+      typeof document.createElement !== 'function'
+    ) {
+      return false;
+    }
+    try {
+      const link = document.createElement('a');
+      if (!link) return false;
+      link.href = dataUrl;
+      link.download = `neoncore-${seed || 'run'}.png`;
+      if (document.body && typeof document.body.appendChild === 'function' && typeof document.body.removeChild === 'function') {
+        document.body.appendChild(link);
+        if (typeof link.click === 'function') link.click();
+        document.body.removeChild(link);
+      } else if (typeof link.click === 'function') {
+        link.click();
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   _exportRunSummaryCardPng() {
     const snap = this._getActivePauseMapCardSnapshot();
     if (!snap || typeof NeonSystems === 'undefined' || !NeonSystems || !NeonSystems.RunSummary) return null;
     const res = NeonSystems.RunSummary.renderSummaryCardPng(snap);
     this._lastExportedRunCard = res;
+    const finalizeToast = (msg) => {
+      this._cardActionToast = msg;
+      this._cardActionToastUntil = Date.now() + 2600;
+      this._pauseMapDirty = true;
+    };
+
+    let handledByShare = false;
     if (
       res &&
       res.ok &&
       res.dataUrl &&
-      typeof document !== 'undefined' &&
-      document &&
-      typeof document.createElement === 'function'
+      typeof navigator !== 'undefined' &&
+      navigator &&
+      typeof navigator.share === 'function' &&
+      typeof navigator.canShare === 'function' &&
+      typeof File === 'function'
     ) {
-      try {
-        const link = document.createElement('a');
-        if (link) {
-          link.href = res.dataUrl;
-          link.download = `neoncore-${snap.seed || 'run'}.png`;
-          if (document.body && typeof document.body.appendChild === 'function' && typeof document.body.removeChild === 'function') {
-            document.body.appendChild(link);
-            if (typeof link.click === 'function') link.click();
-            document.body.removeChild(link);
-          } else if (typeof link.click === 'function') {
-            link.click();
+      const blob = this._dataUrlToPngBlob(res.dataUrl);
+      if (blob) {
+        try {
+          const file = new File([blob], 'neoncore-run.png', { type: 'image/png' });
+          if (navigator.canShare({ files: [file] })) {
+            handledByShare = true;
+            const sharePayload = { files: [file], text: res.shareText || '' };
+            const shareResult = navigator.share(sharePayload);
+            if (shareResult && typeof shareResult.then === 'function') {
+              finalizeToast('SHARING CARD');
+              shareResult.then(() => {
+                finalizeToast('CARD SHARED');
+              }).catch((err) => {
+                if (err && (err.name === 'AbortError' || err.name === 'InvalidStateError')) {
+                  finalizeToast('CARD READY');
+                  return;
+                }
+                const downloaded = this._downloadRunSummaryCardDataUrl(res.dataUrl, snap.seed);
+                finalizeToast(downloaded ? 'PNG EXPORTED' : 'CARD READY');
+              });
+            } else {
+              finalizeToast('CARD SHARED');
+            }
+          }
+        } catch (err) {
+          if (err && (err.name === 'AbortError' || err.name === 'InvalidStateError')) {
+            handledByShare = true;
+            finalizeToast('CARD READY');
+          } else {
+            handledByShare = false;
           }
         }
-        this._cardActionToast = 'PNG EXPORTED';
-      } catch {
-        this._cardActionToast = 'CARD READY';
       }
-    } else {
-      this._cardActionToast = (res && res.ok) ? 'CARD READY' : 'CODE READY';
     }
-    this._cardActionToastUntil = Date.now() + 2600;
+
+    if (!handledByShare) {
+      if (res && res.ok && res.dataUrl) {
+        const downloaded = this._downloadRunSummaryCardDataUrl(res.dataUrl, snap.seed);
+        finalizeToast(downloaded ? 'PNG EXPORTED' : 'CARD READY');
+      } else {
+        finalizeToast((res && res.ok) ? 'CARD READY' : 'CODE READY');
+      }
+    }
+
     if (typeof NeonAudio !== 'undefined' && NeonAudio && typeof NeonAudio.playSignatureDrop === 'function') {
       NeonAudio.playSignatureDrop('harmonic');
     }
     return res;
+  }
+
+  _checkLivePaceSignal(dt, activeStats = null) {
+    if (this._pbPaceNotified && (!this.isDailyRun || this._dailyPaceNotified)) return false;
+    if (this.runTime < 20) return false;
+    if (!(this.enemiesKilled > 0)) return false;
+    if (this.bossPrelude || this.activeBossArena || this.architectArena) return false;
+    const rs = (typeof NeonSystems !== 'undefined' && NeonSystems && NeonSystems.RunSummary) ? NeonSystems.RunSummary : null;
+    if (!rs || typeof rs.evaluateLivePace !== 'function' || typeof rs.captureRunSnapshot !== 'function') return false;
+    const meta = (typeof Meta !== 'undefined' && Meta && Meta.data) ? Meta : null;
+    if (!meta) return false;
+    const hasPbTarget = Boolean(!this._pbPaceNotified && meta.data.bestRunSummary && typeof meta.data.bestRunSummary === 'object');
+    const hasDailyTarget = Boolean(this.isDailyRun && !this._dailyPaceNotified && meta.data.bestDailySummary && typeof meta.data.bestDailySummary === 'object' && meta.data.bestDailySummary.mode === 'daily');
+    if (!hasPbTarget && !hasDailyTarget) return false;
+
+    this._paceCheckAccum = (Number.isFinite(this._paceCheckAccum) ? this._paceCheckAccum : 0) + (Number.isFinite(dt) && dt > 0 ? dt : 0);
+    if (this._paceCheckAccum < 2.0) return false;
+    this._paceCheckAccum = 0;
+
+    const liveSnap = rs.captureRunSnapshot(this, meta, activeStats ? { stats: activeStats } : undefined);
+    const pace = rs.evaluateLivePace(liveSnap, meta);
+    let triggered = false;
+
+    if (this.isDailyRun && !this._dailyPaceNotified && pace.crossedDaily) {
+      this._dailyPaceNotified = true;
+      const dDelta = Math.max(0, Math.round(pace.dailyDelta || 0));
+      this._enqueuePrioritySignal({
+        id: `pace_daily_${this.dailySeed || this.runSeed || 'run'}`,
+        kind: 'pace',
+        speaker: 'PACE SIGNAL',
+        channelTag: '[DAILY]',
+        color: '#ffaa00',
+        title: 'DAILY RECORD PACE',
+        text: dDelta > 0
+          ? `Run score leads saved daily record by +${dDelta} (target ${pace.targetDailyScore}).`
+          : `Run score passed saved daily record (${pace.targetDailyScore}).`,
+        modeScope: 'overworld',
+        timer: 4.5,
+        maxTimer: 4.5
+      });
+      triggered = true;
+    }
+
+    if (!this._pbPaceNotified && pace.crossedPb) {
+      this._pbPaceNotified = true;
+      const pDelta = Math.max(0, Math.round(pace.pbDelta || 0));
+      this._enqueuePrioritySignal({
+        id: `pace_pb_${this.runSeed || 'run'}`,
+        kind: 'pace',
+        speaker: 'PACE SIGNAL',
+        channelTag: '[RECORD]',
+        color: '#00ffaa',
+        title: 'PERSONAL BEST PACE',
+        text: pDelta > 0
+          ? `Run score leads saved personal best by +${pDelta} (target ${pace.targetPbScore}).`
+          : `Run score passed saved personal best (${pace.targetPbScore}).`,
+        modeScope: this.isDescentMode ? 'descent' : 'overworld',
+        timer: 4.5,
+        maxTimer: 4.5
+      });
+      triggered = true;
+    }
+
+    return triggered;
+  }
+
+  _enqueuePrioritySignal(payload) {
+    if (!payload || !payload.id) return false;
+    if (!Array.isArray(this._transmissionQueue)) this._transmissionQueue = [];
+    if (
+      (this.activeTransmission && this.activeTransmission.id === payload.id) ||
+      this._transmissionQueue.some(q => q && q.id === payload.id)
+    ) {
+      return false;
+    }
+    const preludeBlocks = Boolean(this.bossPrelude && !this.isDescentMode);
+    if (!this.activeTransmission && !preludeBlocks) {
+      this.activeTransmission = payload;
+      this._playAudio('playSignatureDrop', 'harmonic');
+    } else {
+      this._transmissionQueue.push(payload);
+    }
+    return true;
   }
 
   _queueAchievementSignal(def) {
@@ -1171,7 +1372,7 @@ class Game {
     const rewardPrefix = (typeof NeonSystems !== 'undefined' && NeonSystems && typeof NeonSystems.formatAchievementReward === 'function')
       ? NeonSystems.formatAchievementReward(def.reward)
       : '';
-    const payload = {
+    return this._enqueuePrioritySignal({
       id: `feat_${def.id}`,
       kind: 'achievement',
       speaker: 'FEAT UNLOCKED',
@@ -1182,24 +1383,100 @@ class Game {
       modeScope: this.isDescentMode ? 'descent' : 'overworld',
       timer: 4.8,
       maxTimer: 4.8
-    };
-    if (!Array.isArray(this._transmissionQueue)) this._transmissionQueue = [];
+    });
+  }
+
+  _queueContractSignal(contract) {
+    if (!contract || !contract.id) return false;
+    const rewardParts = [];
+    if (contract.rewardMatter > 0) rewardParts.push(`+${Math.floor(contract.rewardMatter)} MATTER`);
+    if (contract.rewardAttrPoints > 0) rewardParts.push(`+${Math.floor(contract.rewardAttrPoints)} ATTR PT`);
+    if (contract.rewardKeyId) rewardParts.push('+1 KEY');
+    const rewardStr = rewardParts.join(', ');
+    return this._enqueuePrioritySignal({
+      id: `contract_${contract.id}`,
+      kind: 'contract',
+      speaker: 'CONTRACT READY',
+      channelTag: '[ARCHIVIST]',
+      color: '#00ffaa',
+      title: contract.title || 'Archivist Contract',
+      text: rewardStr ? `Claim at Archivist: ${rewardStr}.` : 'Return to the Archivist to claim rewards.',
+      modeScope: this.isDescentMode ? 'descent' : 'overworld',
+      timer: 4.5,
+      maxTimer: 4.5
+    });
+  }
+
+  _queueBiomeMasterySignal(element, milestoneKind) {
+    if (!element || typeof element !== 'string') return false;
+    const el = element.trim().toLowerCase();
+    if (!el) return false;
+    const elUpper = el.toUpperCase();
+    let title = `${elUpper} MASTERY`;
+    let text = `Biome mastery milestone reached in ${elUpper}.`;
+    if (milestoneKind === 'kills') {
+      title = `${elUpper} MASTERY I`;
+      text = `150 ${elUpper} hostiles cleared — permanent +6% ${elUpper} DMG unlocked.`;
+    } else if (milestoneKind === 'outpost') {
+      title = `${elUpper} MASTERY II`;
+      text = `Outpost secured — permanent +4% Elemental Pen unlocked.`;
+    } else if (milestoneKind === 'boss') {
+      title = `${elUpper} MASTERY III`;
+      text = `Citadel Guardian cleared — permanent +10% ${elUpper} DMG & +3% Pen.`;
+    }
+    return this._enqueuePrioritySignal({
+      id: `mastery_${el}_${milestoneKind}`,
+      kind: 'mastery',
+      speaker: 'BIOME MASTERY',
+      channelTag: `[${elUpper}]`,
+      color: '#ffd700',
+      title,
+      text,
+      modeScope: this.isDescentMode ? 'descent' : 'overworld',
+      timer: 4.5,
+      maxTimer: 4.5
+    });
+  }
+
+  _recordContractProgress(type, payload = {}, deferSignal = false) {
     if (
-      (this.activeTransmission && this.activeTransmission.id === payload.id) ||
-      this._transmissionQueue.some(q => q && q.id === payload.id)
+      typeof NeonSystems === 'undefined' || !NeonSystems ||
+      typeof NeonSystems.recordContractEvent !== 'function' ||
+      typeof Meta === 'undefined' || !Meta
     ) {
-      return false;
+      return [];
     }
-    const preludeBlocks = Boolean(this.bossPrelude && !this.isDescentMode);
-    if (!this.activeTransmission && !preludeBlocks) {
-      this.activeTransmission = payload;
-    } else {
-      this._transmissionQueue.push(payload);
+    const newlyCompleted = NeonSystems.recordContractEvent(Meta, type, payload);
+    if (Array.isArray(newlyCompleted) && newlyCompleted.length > 0) {
+      if (!deferSignal) {
+        for (let i = 0; i < newlyCompleted.length; i++) {
+          this._queueContractSignal(newlyCompleted[i]);
+        }
+      }
+      return newlyCompleted;
     }
-    if (typeof NeonAudio !== 'undefined' && typeof NeonAudio.playSignatureDrop === 'function') {
-      NeonAudio.playSignatureDrop('harmonic');
-    }
-    return true;
+    return [];
+  }
+
+  _getSignalDirectiveContext(activeStats = null) {
+    const stats = activeStats || (this.statManager ? this.statManager.getCurrentStats() : null);
+    return {
+      mode: this.isDescentMode ? 'descent' : 'overworld',
+      isDescentMode: Boolean(this.isDescentMode),
+      isDailyRun: Boolean(this.isDailyRun),
+      activeKeystoneIds: this._getActiveKeystoneIds(stats),
+      hasHarmonicSequence: Boolean(stats && Array.isArray(stats.harmonicSequences) && stats.harmonicSequences.length > 0),
+      hasFractureKey: Boolean(this.activeFractureKeyId || (typeof this.getActiveFractureKeyDef === 'function' && this.getActiveFractureKeyDef())),
+      runTime: this.runTime || 0,
+      enemiesKilled: this.enemiesKilled || 0,
+      killStreak: this.killStreak || 0,
+      bestKillStreak: this.bestKillStreak || 0,
+      descentDepth: this.descentDepth || 1,
+      runWandererMet: Boolean(this._runWandererMet),
+      runMythicVault: Boolean(this._runMythicVault),
+      runNemesisOrCourier: Boolean(this._runNemesisOrCourier),
+      sectorId: this.currentSectorId || 'void'
+    };
   }
 
   _getActiveKeystoneIds(activeStats = null) {
@@ -1213,6 +1490,26 @@ class Game {
     if (fx.chaosInoculation || perksList.some(p => p && p.id === 'chaos_inoculation')) activeKeystoneIds.push('chaos_inoculation');
     if (fx.crimsonDance || perksList.some(p => p && p.id === 'crimson_dance')) activeKeystoneIds.push('crimson_dance');
     return activeKeystoneIds;
+  }
+
+  /** Activates a resolved SignalEchoes world-state cue on the idle ticker without displacing queued lore. */
+  _activateWorldStateCue(cue) {
+    if (!cue || this.activeTransmission) return false;
+    if (Array.isArray(this._transmissionQueue) && this._transmissionQueue.length > 0) return false;
+    this.activeTransmission = {
+      id: cue.id,
+      kind: cue.kind,
+      speaker: cue.speaker,
+      channelTag: cue.channelTag,
+      color: cue.color,
+      title: cue.title,
+      text: cue.text,
+      modeScope: cue.modeScope,
+      timer: 4.6,
+      maxTimer: 4.6
+    };
+    this._echoCooldown = 8.0;
+    return true;
   }
 
   /** Opportunistically pushes a reactive Signal Echo onto the idle ticker without displacing Lore/Feats. */
@@ -2301,6 +2598,29 @@ class Game {
         this._pushEntitiesOutOfArenaWalls(arena, true);
         this._playAudio('playEventCue', 'arena_layout_lock', this._getAudioPan(arena.cx));
         this.triggerShake(6.0, 0.24);
+        const lockColor = nextLayout.color || '#00eeff';
+        this._pushShockwave({
+          x: arena.cx,
+          y: arena.cy,
+          r: 22,
+          maxR: 320,
+          color: lockColor,
+          life: 0.42,
+          maxLife: 0.42
+        }, true);
+        this._pushShockwave({
+          x: arena.cx,
+          y: arena.cy,
+          r: 14,
+          maxR: 460,
+          color: '#ffffff',
+          life: 0.54,
+          maxLife: 0.54
+        }, true);
+        const hasActivePhaseCut = Boolean(this.signalCut && (this.signalCut.timer || 0) > 0 && this.signalCut.kind === 'phase');
+        if (!this.bossPrelude && !hasActivePhaseCut) {
+          this.triggerSignalCut('phase', lockColor, 0.26, 'LATTICE RECONFIGURED');
+        }
       }
     }
 
@@ -2498,6 +2818,98 @@ class Game {
       this.camera.shakeIntensity = intensity;
     }
     this.camera.shakeTimer = Math.max(this.camera.shakeTimer || 0, duration);
+  }
+
+  triggerImpactImpulse(angle, strength = 0) {
+    const cam = this.camera;
+    if (!cam || !Number.isFinite(angle) || !Number.isFinite(strength) || strength <= 0) return;
+    const clampedStrength = Math.min(strength, 560);
+    const curVx = Number.isFinite(cam.kickVx) ? cam.kickVx : 0;
+    const curVy = Number.isFinite(cam.kickVy) ? cam.kickVy : 0;
+    let nvx = curVx + Math.cos(angle) * clampedStrength;
+    let nvy = curVy + Math.sin(angle) * clampedStrength;
+    const maxV = 620;
+    const spd = Math.hypot(nvx, nvy);
+    if (spd > maxV && spd > 0) {
+      const s = maxV / spd;
+      nvx *= s;
+      nvy *= s;
+    }
+    cam.kickVx = nvx;
+    cam.kickVy = nvy;
+    const kx = Number.isFinite(cam.kickX) ? cam.kickX : 0;
+    const ky = Number.isFinite(cam.kickY) ? cam.kickY : 0;
+    const km = Math.hypot(kx, ky);
+    if (km > 14 && km > 0) {
+      const s = 14 / km;
+      cam.kickX = kx * s;
+      cam.kickY = ky * s;
+    } else {
+      cam.kickX = kx;
+      cam.kickY = ky;
+    }
+  }
+
+  _stepCameraImpulse(dt) {
+    const cam = this.camera;
+    if (!cam) return;
+    let kx = Number.isFinite(cam.kickX) ? cam.kickX : 0;
+    let ky = Number.isFinite(cam.kickY) ? cam.kickY : 0;
+    let kvx = Number.isFinite(cam.kickVx) ? cam.kickVx : 0;
+    let kvy = Number.isFinite(cam.kickVy) ? cam.kickVy : 0;
+
+    let rem = (Number.isFinite(dt) && dt > 0) ? Math.min(dt, 0.25) : 0;
+    const stiffness = 260;
+    const damping = 28;
+    const maxStep = 1 / 120;
+    const maxRadius = 14;
+    while (rem > 0) {
+      const h = rem > maxStep ? maxStep : rem;
+      rem -= h;
+      const ax = -stiffness * kx - damping * kvx;
+      const ay = -stiffness * ky - damping * kvy;
+      kvx += ax * h;
+      kvy += ay * h;
+      kx += kvx * h;
+      ky += kvy * h;
+      const km = Math.hypot(kx, ky);
+      if (km > maxRadius && km > 0) {
+        const nx = kx / km;
+        const ny = ky / km;
+        kx = nx * maxRadius;
+        ky = ny * maxRadius;
+        const vRad = kvx * nx + kvy * ny;
+        if (vRad > 0) {
+          kvx -= vRad * nx;
+          kvy -= vRad * ny;
+        }
+      }
+    }
+
+    const finalDist = Math.hypot(kx, ky);
+    if (finalDist > maxRadius && finalDist > 0) {
+      const s = maxRadius / finalDist;
+      kx *= s;
+      ky *= s;
+    }
+    if (!Number.isFinite(kx) || !Number.isFinite(ky) || !Number.isFinite(kvx) || !Number.isFinite(kvy)) {
+      cam.kickX = 0;
+      cam.kickY = 0;
+      cam.kickVx = 0;
+      cam.kickVy = 0;
+      return;
+    }
+    if (Math.hypot(kx, ky) < 0.01 && Math.hypot(kvx, kvy) < 0.1) {
+      cam.kickX = 0;
+      cam.kickY = 0;
+      cam.kickVx = 0;
+      cam.kickVy = 0;
+      return;
+    }
+    cam.kickX = kx;
+    cam.kickY = ky;
+    cam.kickVx = kvx;
+    cam.kickVy = kvy;
   }
 
   activateDailyRift() {
@@ -2776,6 +3188,9 @@ class Game {
           this._damageFlashTimer = 0.22;
           this._damageFlashColor = shieldBroken ? '#00eeff' : '#ff2244';
           this._damageSourceAngle = resolveDamageSourceAngle();
+          if (Number.isFinite(this._damageSourceAngle)) {
+              this.triggerImpactImpulse(this._damageSourceAngle, shieldBroken ? 250 : 185);
+          }
           if (shieldBroken && this.player) {
               this.player._shieldHitTimer = 0.14;
               this.player._shieldHitAngle = this._damageSourceAngle;
@@ -2822,11 +3237,33 @@ class Game {
               const seSec = this.world ? this.world.getSectorAt(se.x || this.player.x, se.y || this.player.y) : null;
               this.lastDamageSource = {
                   type: se.type || 'brute',
+                  isHazard: false,
                   isElite: Boolean(se.isElite),
                   isBoss: Boolean(se.isBoss),
+                  isArchitectBoss: Boolean(se.isArchitectBoss),
+                  isNemesis: Boolean(se.isNemesis),
+                  nemesisCallsign: typeof se.nemesisCallsign === 'string' ? se.nemesisCallsign : '',
+                  monolithElement: typeof se.monolithElement === 'string' ? se.monolithElement : '',
+                  isCrucibleWarden: Boolean(se.isCrucibleWarden),
                   color: se.baseColor || se.color || (seSec ? seSec.color : '#ff3366'),
                   sectorId: seSec ? seSec.id : (this.currentSectorId || 'void'),
                   zoneLevel: seSec ? (seSec.zoneLevel || 1) : 1
+              };
+          } else if (meta && meta.isHazard) {
+              const pSec = this.world ? this.world.getSectorAt(this.player.x, this.player.y) : null;
+              this.lastDamageSource = {
+                  type: 'hazard',
+                  isHazard: true,
+                  isElite: false,
+                  isBoss: false,
+                  isArchitectBoss: false,
+                  isNemesis: false,
+                  nemesisCallsign: '',
+                  monolithElement: '',
+                  isCrucibleWarden: false,
+                  color: (typeof meta.color === 'string' && meta.color) || pSec?.color || '#ff3366',
+                  sectorId: pSec?.id || this.currentSectorId || 'void',
+                  zoneLevel: pSec?.zoneLevel || 1
               };
           }
           if (dmg >= 4 && (this.killStreak || 0) > 0) {
@@ -3440,6 +3877,9 @@ class Game {
     }
     this._inUpdateLoop = true;
     try {
+    if (this.world && typeof this.world.beginFrameCache === 'function') {
+      this.world.beginFrameCache();
+    }
     if (this._broadphase) {
       this._broadphase.rebuild(this.enemies);
     }
@@ -3493,6 +3933,7 @@ class Game {
     if (this.alertFlashTimer > 0) this.alertFlashTimer = Math.max(0, this.alertFlashTimer - dt);
     if (this._critShakeCd > 0) this._critShakeCd = Math.max(0, this._critShakeCd - dt);
     if (this._killShakeCd > 0) this._killShakeCd = Math.max(0, this._killShakeCd - dt);
+    if (this._recoilKickCd > 0) this._recoilKickCd = Math.max(0, this._recoilKickCd - dt);
     if (this._shieldHitFeedbackCd > 0) this._shieldHitFeedbackCd = Math.max(0, this._shieldHitFeedbackCd - dt);
     if (this.player) {
       if (this.player._muzzleFlashTimer > 0) {
@@ -3521,6 +3962,10 @@ class Game {
       if (this.warpArrivalPulse.timer <= 0) {
         this.warpArrivalPulse = null;
       }
+    }
+    if (this.activeBossArena && (this.activeBossArena.sealTimer || 0) > 0) {
+      const curSeal = Number.isFinite(this.activeBossArena.sealTimer) ? this.activeBossArena.sealTimer : 0;
+      this.activeBossArena.sealTimer = Math.max(0, curSeal - dt);
     }
     if (this.bossShatter) {
       this.bossShatter.timer = Math.max(0, (Number.isFinite(this.bossShatter.timer) ? this.bossShatter.timer : 0) - dt);
@@ -3611,9 +4056,14 @@ class Game {
         }
       }
       if (!this.activeTransmission && Array.isArray(this._transmissionQueue) && this._transmissionQueue.length > 0) {
-        this.activeTransmission = this._transmissionQueue.shift();
+        const nextTr = this._transmissionQueue.shift();
+        this.activeTransmission = nextTr;
+        if (nextTr && (nextTr.kind === 'achievement' || nextTr.kind === 'contract' || nextTr.kind === 'mastery' || nextTr.kind === 'pace')) {
+          this._playAudio('playSignatureDrop', 'harmonic');
+        }
       }
     }
+    this._checkLivePaceSignal(dt, stats);
     if (this.isDailyRun && !this._daily60Evaluated && this.runTime >= 60) {
       this._daily60Evaluated = true;
       this._evaluateRunAchievements({ isDailyRun: true, runTime: this.runTime, forceEvent: true });
@@ -3841,6 +4291,7 @@ class Game {
           this.camera.shakeIntensity = 0;
         }
       }
+      this._stepCameraImpulse(dt);
       const targetZoom = this.getTargetCameraZoom(stats);
       this.camera.targetZoom = targetZoom;
       const curZoom = Number.isFinite(this.camera.zoom) ? this.camera.zoom : 1.0;
@@ -4499,6 +4950,9 @@ class Game {
     this._syncMusicContext(dt);
     return this.player.hp > 0;
     } finally {
+      if (this.world && typeof this.world.endFrameCache === 'function') {
+        this.world.endFrameCache();
+      }
       this._inUpdateLoop = false;
     }
   }
@@ -4581,12 +5035,162 @@ class Game {
         this._activePortalId = null;
       }
 
-      // 1b. Sanctum Echo Entities & Architect Conduit
+      // 1b. Sanctum Echo Entities, Post-Run Debrief & Architect Conduit
+      const sanctumTickerIdle = (
+        !this.isDescentMode &&
+        !this.bossPrelude &&
+        !this.activeBossEncounter &&
+        !this.activeBossArena &&
+        !this.activeTransmission &&
+        !(Array.isArray(this._transmissionQueue) && this._transmissionQueue.length > 0)
+      );
+      let debriefFiredThisTick = false;
+      const pendingMem = (typeof Meta !== 'undefined' && Meta && Meta.data) ? Meta.data.lastRunMemory : null;
+      const hasPendingDebrief = Boolean(
+        !this._sanctumDebriefCheckedThisRun &&
+        pendingMem &&
+        typeof pendingMem === 'object' &&
+        !Array.isArray(pendingMem) &&
+        pendingMem.acknowledged === false
+      );
+      if (
+        !hideSanctumGround &&
+        !architectArenaClean &&
+        sanctumTickerIdle &&
+        !this._sanctumDebriefCheckedThisRun &&
+        (this.runTime || 0) >= 0.45 &&
+        this.currentSectorId === 'void'
+      ) {
+        const movedFromCenter = Boolean(this.world && Math.hypot(this.player.x - this.world.center, this.player.y - this.world.center) >= 80);
+        const nearSanctumEntity = Boolean(
+          Array.isArray(this.world.sanctumEntities) &&
+          this.world.sanctumEntities.some(e => e && Math.hypot(this.player.x - e.x, this.player.y - e.y) <= (e.radius || 0) + this.player.radius + 115)
+        );
+        if (movedFromCenter || nearSanctumEntity) {
+          if (hasPendingDebrief) {
+            const resolved = (
+              typeof NeonSystems !== 'undefined' &&
+              NeonSystems &&
+              NeonSystems.SignalEchoes &&
+              typeof NeonSystems.SignalEchoes.resolveSanctumDebrief === 'function'
+            )
+              ? NeonSystems.SignalEchoes.resolveSanctumDebrief(pendingMem, {
+                  phase: phaseCfg.phase,
+                  streak: Meta.data.extractionStreak,
+                  depth: this.descentDepth
+                })
+              : null;
+            if (resolved) {
+              this.activeTransmission = {
+                id: resolved.id,
+                kind: 'debrief',
+                speaker: resolved.speaker,
+                channelTag: resolved.channelTag,
+                color: resolved.color,
+                title: resolved.title,
+                text: resolved.text,
+                modeScope: resolved.modeScope,
+                timer: 4.6,
+                maxTimer: 4.6
+              };
+              this._echoCooldown = 8.0;
+              if (typeof Meta.acknowledgeRunDebrief === 'function') {
+                Meta.acknowledgeRunDebrief();
+              }
+              debriefFiredThisTick = true;
+            }
+          }
+          this._sanctumDebriefCheckedThisRun = true;
+        }
+      }
+
+      let worldCueFiredThisTick = false;
+      const resolveWorldCue = (
+        typeof NeonSystems !== 'undefined' &&
+        NeonSystems &&
+        NeonSystems.SignalEchoes &&
+        typeof NeonSystems.SignalEchoes.resolveWorldStateCue === 'function'
+      ) ? NeonSystems.SignalEchoes.resolveWorldStateCue : null;
+      if (
+        resolveWorldCue &&
+        !hideSanctumGround &&
+        !architectArenaClean &&
+        !debriefFiredThisTick &&
+        sanctumTickerIdle &&
+        !hasPendingDebrief &&
+        this._sanctumDebriefCheckedThisRun &&
+        Boolean(this.activeFractureKeyId) &&
+        !this._fractureCueFiredThisRun
+      ) {
+        const fCue = resolveWorldCue('fracture_entry', {
+          fractureKeyId: this.activeFractureKeyId,
+          phase: phaseCfg.phase,
+          mode: 'overworld'
+        });
+        if (fCue && this._activateWorldStateCue(fCue)) {
+          this._fractureCueFiredThisRun = true;
+          worldCueFiredThisTick = true;
+        }
+      }
+
       if (!hideSanctumGround && this.world.sanctumEntities) {
         for (const ent of this.world.sanctumEntities) {
           if (ent.cooldown > 0) ent.cooldown = Math.max(0, ent.cooldown - dt);
           if (ent.hintCooldown > 0) ent.hintCooldown = Math.max(0, ent.hintCooldown - dt);
           const dist = Math.hypot(this.player.x - ent.x, this.player.y - ent.y);
+          if (
+            !debriefFiredThisTick &&
+            !worldCueFiredThisTick &&
+            !hasPendingDebrief &&
+            !architectArenaClean &&
+            sanctumTickerIdle &&
+            (ent.id === 'archivist' || ent.id === 'artificer' || ent.id === 'broker') &&
+            dist <= (ent.radius || 0) + this.player.radius + 115
+          ) {
+            this._sanctumGreetedThisRun = this._sanctumGreetedThisRun || {};
+            if (!this._sanctumGreetedThisRun[ent.id]) {
+              const greetRescued = (typeof Meta !== 'undefined' && Meta && Meta.isEntityRescued)
+                ? (Meta.isEntityRescued(ent.id) || ent.id === 'archivist')
+                : (ent.id === 'archivist');
+              const greetUnlocked = Boolean(
+                typeof Meta !== 'undefined' &&
+                Meta &&
+                typeof Meta.isTransmissionUnlocked === 'function' &&
+                Meta.isTransmissionUnlocked(`entity_${ent.id}`)
+              );
+              if (greetRescued && greetUnlocked && this.queueSignalEcho('sanctum_entity', { entityId: ent.id, stats })) {
+                this._sanctumGreetedThisRun[ent.id] = true;
+              }
+            }
+          }
+          if (
+            resolveWorldCue &&
+            ent.id === 'architectConduit' &&
+            !ent.summonedThisRun &&
+            !debriefFiredThisTick &&
+            !worldCueFiredThisTick &&
+            !hasPendingDebrief &&
+            !architectArenaClean &&
+            sanctumTickerIdle &&
+            dist <= (ent.radius || 0) + this.player.radius + 115
+          ) {
+            const cCount = (typeof Meta !== 'undefined' && typeof Meta.getConqueredSectorsForPhase === 'function')
+              ? Meta.getConqueredSectorsForPhase(phaseCfg.phase, phaseCfg.singularityLevel).length
+              : ((typeof Meta !== 'undefined' && Meta.data && Array.isArray(Meta.data.conqueredSectors))
+                  ? Meta.data.conqueredSectors.length
+                  : this.world.monoliths.filter(m => m.state === 'conquered').length);
+            if (cCount > 0) {
+              const cCue = resolveWorldCue('conduit_progress', {
+                conqueredCount: cCount,
+                phase: phaseCfg.phase,
+                mode: 'overworld'
+              });
+              if (cCue && (cCue.tier || 0) > (this._conduitCueTierSpokenThisRun || 0) && this._activateWorldStateCue(cCue)) {
+                this._conduitCueTierSpokenThisRun = cCue.tier || 0;
+                worldCueFiredThisTick = true;
+              }
+            }
+          }
           if (dist <= ent.radius + this.player.radius) {
             if (ent.id === 'architectConduit') {
               if (ent.summonedThisRun) continue;
@@ -4714,7 +5318,9 @@ class Game {
                   Meta.markSectorDiscovered(`outpost_${b.element}`);
                 }
                 if (typeof Meta !== 'undefined' && Meta.markBiomeOutpost) {
-                  Meta.markBiomeOutpost(b.element);
+                  if (Meta.markBiomeOutpost(b.element)) {
+                    this._queueBiomeMasterySignal(b.element, 'outpost');
+                  }
                 }
                 this.currencyCollected += Math.round(15 * (stats.matterMult || 1));
                 b._postUnlockDelay = 2.8;
@@ -4767,9 +5373,7 @@ class Game {
                 if (typeof Meta !== 'undefined' && Meta.unlockDeepBeacon && Meta.unlockDeepBeacon(b.element)) {
                   this.currencyCollected += Math.round(25 * (stats.matterMult || 1));
                 }
-                if (typeof NeonSystems !== 'undefined' && NeonSystems && typeof NeonSystems.recordContractEvent === 'function' && typeof Meta !== 'undefined') {
-                  NeonSystems.recordContractEvent(Meta, 'collect_vault', { count: 1 });
-                }
+                this._recordContractProgress('collect_vault', { count: 1 });
                 b._postUnlockDelay = 2.8;
                 if (typeof NeonAudio !== 'undefined') NeonAudio.playRelicOrShrine();
                 if (typeof FloatingText !== 'undefined') {
@@ -4822,7 +5426,12 @@ class Game {
       for (const m of this.world.monoliths) {
         const isConquered = m.state === 'conquered' || this._isSectorConqueredActivePhase(m.element);
         if (isConquered) {
-          m.state = 'conquered';
+          if (m.state !== 'conquered') {
+            m.state = 'conquered';
+            if (this.world && typeof this.world.invalidateForceGateCache === 'function') {
+              this.world.invalidateForceGateCache();
+            }
+          }
           const portalBusy = Boolean(this._activePortalId);
           const recentConquest = ((this.runTime || 0) - (m._conqueredAt || -999)) < 3.5;
           if ((this.warpArrivalCooldown || 0) <= 0 && !portalBusy && !recentConquest) {
@@ -4856,6 +5465,9 @@ class Game {
         if (m.state === 'guardian_active') {
           if (!m.guardianRef || m.guardianRef.markedForDeletion) {
             m.state = 'conquered';
+            if (this.world && typeof this.world.invalidateForceGateCache === 'function') {
+              this.world.invalidateForceGateCache();
+            }
           }
           continue;
         }
@@ -4874,6 +5486,7 @@ class Game {
               y: m.y,
               title: m.bossTitle || `${m.name} GUARDIAN`,
               sub: `${m.name} • CITADEL GUARDIAN`,
+              epithet: m.whisper || '',
               color: m.color
             });
           }
@@ -4906,9 +5519,7 @@ class Game {
             } else {
               this.frenzyTimer = s.isMega ? 25.0 : 20.0;
               this.triggerShake(6, 0.3);
-              if (typeof NeonSystems !== 'undefined' && NeonSystems && typeof NeonSystems.recordContractEvent === 'function' && typeof Meta !== 'undefined') {
-                NeonSystems.recordContractEvent(Meta, 'clear_shrines', { count: 1 });
-              }
+              this._recordContractProgress('clear_shrines', { count: 1 });
               if (typeof SupplyDrop !== 'undefined') {
                 this.supplyDrops.push(new SupplyDrop(s.x - 45, s.y, 'matter_cache', Math.round((s.isMega ? 75 : 35) * matterMult)));
                 this.supplyDrops.push(new SupplyDrop(s.x + 45, s.y, 'overcharge', 1));
@@ -4974,9 +5585,7 @@ class Game {
               } else {
                 this.currencyCollected += Math.round(25 * bonusMult * (stats.matterMult || 1));
               }
-              if (typeof NeonSystems !== 'undefined' && NeonSystems && typeof NeonSystems.recordContractEvent === 'function' && typeof Meta !== 'undefined') {
-                NeonSystems.recordContractEvent(Meta, 'collect_vault', { count: 1 });
-              }
+              const vaultContractsCompleted = this._recordContractProgress('collect_vault', { count: 1 }, true);
               if (typeof PerkPool !== 'undefined') {
                 const perkObj = PerkPool.find(p => p.id === v.perkId);
                 if (perkObj) {
@@ -5011,6 +5620,9 @@ class Game {
                   activeKeystoneIds: v.isKeystone ? [v.perkId] : [],
                   stats
                 });
+              }
+              for (let ci = 0; ci < vaultContractsCompleted.length; ci++) {
+                this._queueContractSignal(vaultContractsCompleted[ci]);
               }
             }
           } else if (v.progress > 0) {
@@ -5377,9 +5989,7 @@ class Game {
                 }
                 bannerMsg = `MYTHIC CACHE +${matterGain} MATTER & +1 CRYSTAL`;
               }
-              if (typeof NeonSystems !== 'undefined' && NeonSystems && typeof NeonSystems.recordContractEvent === 'function' && typeof Meta !== 'undefined') {
-                NeonSystems.recordContractEvent(Meta, 'collect_vault', { count: 1 });
-              }
+              const mythicVaultContracts = this._recordContractProgress('collect_vault', { count: 1 }, true);
               this.triggerShake(9, 0.4);
               if (typeof NeonAudio !== 'undefined') {
                 if (typeof NeonAudio.playSignatureDrop === 'function') {
@@ -5392,6 +6002,9 @@ class Game {
                 this.floatingTexts.push(new FloatingText(mv.x, mv.y - 46, bannerMsg, '#ffcc33', 1.3, 2.5));
               }
               this._evaluateRunAchievements({ stats, forceEvent: true });
+              for (let ci = 0; ci < mythicVaultContracts.length; ci++) {
+                this._queueContractSignal(mythicVaultContracts[ci]);
+              }
             }
           } else if (mv.progress > 0) {
             mv.progress = Math.max(0, mv.progress - dt * 1.1);
@@ -5491,6 +6104,23 @@ class Game {
             aa.progress = Math.max(0, aa.progress - dt * 1.1);
           }
         }
+      }
+    } else if (
+      Boolean(this.activeFractureKeyId) &&
+      !this._fractureCueFiredThisRun &&
+      !this.activeTransmission &&
+      !(Array.isArray(this._transmissionQueue) && this._transmissionQueue.length > 0) &&
+      typeof NeonSystems !== 'undefined' &&
+      NeonSystems &&
+      NeonSystems.SignalEchoes &&
+      typeof NeonSystems.SignalEchoes.resolveWorldStateCue === 'function'
+    ) {
+      const dCue = NeonSystems.SignalEchoes.resolveWorldStateCue('fracture_entry', {
+        fractureKeyId: this.activeFractureKeyId,
+        mode: 'descent'
+      });
+      if (dCue && this._activateWorldStateCue(dCue)) {
+        this._fractureCueFiredThisRun = true;
       }
     }
 
@@ -5768,6 +6398,7 @@ class Game {
       this.applyPhaseAndModifiersToEnemy(courier, 1);
       this.enemies.push(courier);
       this.signalCourier = courier;
+      this._queueBossIntercept(courier, 'courier_spotted');
       this._playAudio('playEventCue', 'courier_spawn', this._getAudioPan(courier.x));
       this.setBanner('SIGNAL COURIER SPOTTED!', 'INTERCEPT WITHIN 22s FOR BONUS CACHE', '#ffd700', 3.4, 2, false);
     }
@@ -5916,7 +6547,7 @@ class Game {
     const ab = this.getActiveArenaBounds();
     const bx = Math.max(ab.minX + 80, Math.min(ab.maxX - 80, spec.x ?? (this.player.x + 420)));
     const by = Math.max(ab.minY + 80, Math.min(ab.maxY - 80, spec.y ?? this.player.y));
-    const queued = { ...spec, x: bx, y: by };
+    const queued = { ...spec, x: bx, y: by, isArchitect: Boolean(spec.isArchitect || spec.kind === 'architect') };
 
     if (this.isDescentMode) {
       this.bossPrelude = { ...queued, timer: 0, maxTimer: 0.1 };
@@ -5931,6 +6562,16 @@ class Game {
     }
 
     this.bossPrelude = { ...queued, timer: 2.6, maxTimer: 2.6 };
+    if (Array.isArray(this.bossTelegraphs)) this.bossTelegraphs.length = 0;
+    if (Array.isArray(this.enemyProjectiles) && this.player && Number.isFinite(this.player.x) && Number.isFinite(this.player.y)) {
+      for (let i = this.enemyProjectiles.length - 1; i >= 0; i--) {
+        const ep = this.enemyProjectiles[i];
+        if (!ep || !Number.isFinite(ep.x) || !Number.isFinite(ep.y)) continue;
+        if (Math.hypot(ep.x - this.player.x, ep.y - this.player.y) <= 900) {
+          this.enemyProjectiles.splice(i, 1);
+        }
+      }
+    }
     this.phasingTimer = Math.max(this.phasingTimer || 0, 0.35);
     this.swarmMode = 'HUNT';
     this.swarmTimer = 0;
@@ -6006,16 +6647,23 @@ class Game {
         cx: m.x,
         cy: m.y,
         radius: arenaR,
-        bossRef: boss
+        bossRef: boss,
+        sealTimer: 0.65,
+        sealMaxTimer: 0.65
       };
       this.player.x = Math.max(ab.minX + 80, Math.min(ab.maxX - 80, m.x - 240));
       this.player.y = Math.max(ab.minY + 80, Math.min(ab.maxY - 80, m.y));
+      if (this.camera) {
+        this.camera.x = this.player.x;
+        this.camera.y = this.player.y;
+      }
       if (typeof Input !== 'undefined' && Input && typeof Input.clearWaypoint === 'function') {
         Input.clearWaypoint();
       }
       if (this.enemyAcidPools) this.enemyAcidPools.length = 0;
       if (this.enemyProjectiles) this.enemyProjectiles.length = 0;
       if (this.enemyExplosions) this.enemyExplosions.length = 0;
+      if (Array.isArray(this.bossTelegraphs)) this.bossTelegraphs.length = 0;
       for (const oe of this.enemies) {
         if (oe !== boss && !oe.isBoss && !oe.isBossRetinue && Math.hypot(oe.x - m.x, oe.y - m.y) <= 1600) {
           oe.markedForDeletion = true;
@@ -6023,6 +6671,27 @@ class Game {
       }
       bx = spawnBossX;
       by = spawnBossY;
+      const sealColor = m.color || '#ffd700';
+      this._pushShockwave({
+        x: m.x,
+        y: m.y,
+        r: 24,
+        maxR: arenaR,
+        color: sealColor,
+        life: 0.55,
+        maxLife: 0.55
+      }, true);
+      this.warpArrivalPulse = {
+        x: this.player.x,
+        y: this.player.y,
+        color: sealColor,
+        timer: 0.95,
+        maxTimer: 0.95,
+        isThreat: true,
+        targetX: bx,
+        targetY: by
+      };
+      this.triggerSignalCut('arena_seal', sealColor, 0.34, `${m.name} ARENA SEALED`);
 
       if (keyDef && keyDef.id === 'twin_wardens') {
         const twin = new Enemy(Math.max(ab.minX + 60, m.x + 170), m.y - 140, hpScaling * 0.75, scale.speedScaling * 0.88, false, true, m.guardianType);
@@ -6088,9 +6757,35 @@ class Game {
           cx,
           cy,
           radius: 1050,
-          bossRef: boss
+          bossRef: boss,
+          sealTimer: 0.65,
+          sealMaxTimer: 0.65
         };
         this.teleportPlayerTo(cx, cy + 560, 'ARCHITECT SUB-SPACE ARENA', '#ffd700');
+        this._pushShockwave({
+          x: bx,
+          y: by,
+          r: Math.max(24, boss.radius || 50),
+          maxR: 280,
+          color: '#ffd700',
+          life: 0.52,
+          maxLife: 0.52
+        }, true);
+        this._pushShockwave({
+          x: cx,
+          y: cy,
+          r: 24,
+          maxR: 1050,
+          color: '#ffd700',
+          life: 0.58,
+          maxLife: 0.58
+        }, true);
+        this.triggerSignalCut('arena_seal', '#ffd700', 0.36, 'ARCHITECT ARENA SEALED');
+        if (this.warpArrivalPulse) {
+          this.warpArrivalPulse.isThreat = true;
+          this.warpArrivalPulse.targetX = bx;
+          this.warpArrivalPulse.targetY = by;
+        }
       }
       retinuePool = ['sentinel', 'rogue', 'shieldbearer', 'commander'];
       retinueCount = 4;
@@ -6146,6 +6841,9 @@ class Game {
       }
     }
 
+    if (boss && !this.isDescentMode && bp.kind !== 'architect') {
+      this._applySpawnMaterialize(boss, 0.38);
+    }
     this.phasingTimer = Math.max(this.phasingTimer || 0, 1.4);
     this.activeBossEncounter = { bossRef: boss, kind: bp.kind, color: bp.color || (boss ? boss.color : '#ffd700') };
     if (boss) {
@@ -6171,12 +6869,21 @@ class Game {
 
   spawnArchitectBoss(x, y) {
     const phaseCfg = this.getActivePhaseConfig();
+    const archPhase = Math.max(1, Math.min(4, Math.floor(Number(phaseCfg && phaseCfg.phase) || 1)));
+    const archEpithets = {
+      1: 'PRIMORDIAL LATTICE SOVEREIGN',
+      2: 'OVERCLOCKED GEOMETRY ARBITER',
+      3: 'BREACHED HORIZON WARDEN',
+      4: 'SINGULARITY APEX ARCHITECT'
+    };
     this.queueBossEncounter({
       kind: 'architect',
+      isArchitect: true,
       x,
       y,
       title: 'THE ARCHITECT AWAKENS',
       sub: `${phaseCfg.name.toUpperCase()} • WORLD BOSS`,
+      epithet: archEpithets[archPhase] || archEpithets[1],
       color: '#ffd700'
     });
   }
@@ -6338,6 +7045,10 @@ class Game {
           this.player._muzzleFlashTimer = 0.08;
           this.player._muzzleAngle = this.aimAngle;
           this.player._muzzleColor = muzzleCol;
+        }
+        if ((this._recoilKickCd || 0) <= 0) {
+          this._recoilKickCd = 0.085;
+          this.triggerImpactImpulse(this.aimAngle + Math.PI, 48);
         }
         if (this.particles && this.particles.length < 180) {
           const muzR = (this.player ? this.player.radius : 15) + 4;
@@ -7094,6 +7805,7 @@ class Game {
   _grantCrucibleWaveClearRewards(phaseCfg, keyDef) {
     const stats = this.statManager ? this.statManager.getCurrentStats() : { matterMult: 1, discoveryMult: 1 };
     const clearedDepth = this.descentDepth;
+    const clearedProfile = this.getCrucibleDepthProfile(clearedDepth);
     const keyMatterMult = 1 + (keyDef?.matterBonus || 0);
     let tempoBonusMult = 1.0;
     let tempoSurged = false;
@@ -7112,9 +7824,7 @@ class Game {
     if (typeof Meta !== 'undefined' && typeof Meta.updateBestDescentDepth === 'function') {
       Meta.updateBestDescentDepth(clearedDepth);
     }
-    if (typeof NeonSystems !== 'undefined' && NeonSystems && typeof NeonSystems.recordContractEvent === 'function' && typeof Meta !== 'undefined') {
-      NeonSystems.recordContractEvent(Meta, 'reach_depth', { depth: clearedDepth });
-    }
+    this._recordContractProgress('reach_depth', { depth: clearedDepth });
 
     if (typeof ModuleDrop !== 'undefined' && this.moduleDrops && typeof NeonSystems !== 'undefined' && NeonSystems) {
       const itemTier = Math.min(4, 1 + Math.floor(clearedDepth / 3));
@@ -7123,7 +7833,7 @@ class Game {
       if (qRoll > 0.90 || clearedDepth % 5 === 0) quality = 'signature';
       else if (qRoll > 0.60) quality = 'harmonic';
       if (this.moduleDrops.length < 24) {
-        const mod = NeonSystems.generateModule({ itemTier, quality, rng: () => this.rng() });
+        const mod = NeonSystems.generateModule({ itemTier, quality, zoneLevel: clearedProfile.zoneLevel, rng: () => this.rng() });
         const rawDropX = this.player.x + (this.rng() - 0.5) * 90;
         const rawDropY = this.player.y + (this.rng() - 0.5) * 90;
         const dropPt = (this.world && this.world.findClearPoint) ? this.world.findClearPoint(rawDropX, rawDropY, 42) : { x: rawDropX, y: rawDropY };
@@ -7131,23 +7841,39 @@ class Game {
       }
       if (clearedDepth % 5 === 0 && keyDef?.guaranteedBossHarmonic && this.moduleDrops.length < 24) {
         const bonusQuality = this.rng() < 0.25 ? 'signature' : 'harmonic';
-        const bonusMod = NeonSystems.generateModule({ itemTier, quality: bonusQuality, rng: () => this.rng() });
+        const bonusMod = NeonSystems.generateModule({ itemTier, quality: bonusQuality, zoneLevel: clearedProfile.zoneLevel, rng: () => this.rng() });
         const rawBonusX = this.player.x + (this.rng() - 0.5) * 90;
         const rawBonusY = this.player.y + (this.rng() - 0.5) * 90;
         const bonusPt = (this.world && this.world.findClearPoint) ? this.world.findClearPoint(rawBonusX, rawBonusY, 42) : { x: rawBonusX, y: rawBonusY };
         this.moduleDrops.push(new ModuleDrop(bonusPt.x, bonusPt.y, bonusMod));
       }
       if (clearedDepth % 2 === 0 && NeonSystems.SHARD_ELEMENTS && this.moduleDrops.length < 28) {
-        const el = NeonSystems.SHARD_ELEMENTS[Math.floor(this.rng() * NeonSystems.SHARD_ELEMENTS.length)];
+        const el = clearedProfile.fluxElement;
         const shardPt = (this.world && this.world.findClearPoint) ? this.world.findClearPoint(this.player.x + 48, this.player.y, 42) : { x: this.player.x + 48, y: this.player.y };
         this.moduleDrops.push(new ModuleDrop(shardPt.x, shardPt.y, null, el, clearedDepth >= 8 ? 2 : 1));
       }
+    }
+
+    let wardenRecovered = 0;
+    if (clearedDepth % 5 === 0) {
+      this.pendingBonusLevelUps = (this.pendingBonusLevelUps || 0) + 1;
+      const basePool = typeof this._getSustainBasePool === 'function'
+        ? this._getSustainBasePool(stats)
+        : ((stats && stats.maxHp) || (this.player ? this.player.maxHp : 0) || 100);
+      wardenRecovered = typeof this._applySustainHeal === 'function'
+        ? this._applySustainHeal(basePool * 0.20, stats)
+        : 0;
     }
 
     if (typeof FloatingText !== 'undefined' && this.floatingTexts) {
       this.floatingTexts.push(new FloatingText(this.player.x, this.player.y - 44, `DEPTH ${clearedDepth} CLEARED! +${matterReward} MATTER`, '#ff00ff', 1.25, 1.9));
       if (tempoSurged) {
         this.floatingTexts.push(new FloatingText(this.player.x, this.player.y - 68, 'TEMPO SURGE!', '#00ffff', 1.15, 1.5));
+      }
+      if (clearedDepth % 5 === 0) {
+        const sustainLabel = (stats && stats.specialEffects && stats.specialEffects.chaosInoculation) ? 'SHIELD' : 'HP';
+        const sustainMsg = wardenRecovered > 0 ? ` +${Math.round(wardenRecovered)} ${sustainLabel}` : '';
+        this.floatingTexts.push(new FloatingText(this.player.x, this.player.y - 92, `WARDEN MILESTONE! +1 PERK${sustainMsg}`, '#ffd700', 1.2, 2.2));
       }
     }
     this.descentDepth += 1;
@@ -7239,6 +7965,8 @@ class Game {
       this.descentWaveTimer = waveWindow;
       this.descentWaveMaxTimer = waveWindow;
       const depth = this.descentDepth;
+      const depthProfile = this.getCrucibleDepthProfile(depth);
+      this.crucibleWaveElement = depthProfile.fluxElement;
       if (descentAdvanced) {
         this._playAudio('playDescentWaveCue', depth, depth % 5 === 0);
       }
@@ -7290,6 +8018,9 @@ class Game {
           this._bossFightStartedAt = this.runTime || 0;
           spawnedWarden = en;
         }
+        if (en.bossKit !== 'architect') {
+          en.biomeElement = depthProfile.fluxElement;
+        }
       }
 
       if (spawnedWarden) {
@@ -7316,7 +8047,7 @@ class Game {
         if (keyDef?.id === 'twin_wardens' && depth % 5 === 0) {
           const twinAng = Math.atan2(spawnedWarden.y - this.player.y, spawnedWarden.x - this.player.x) + Math.PI * 0.65;
           const twinDist = (520 + this.rng() * 300) / camZoom;
-          this._spawnCrucibleEnemy(
+          const twinEn = this._spawnCrucibleEnemy(
             this.player.x + Math.cos(twinAng) * twinDist,
             this.player.y + Math.sin(twinAng) * twinDist,
             ab,
@@ -7333,6 +8064,9 @@ class Game {
               forceEliteMods: Math.max(1, phaseCfg.eliteMods || 1)
             }
           );
+          if (twinEn && twinEn.bossKit !== 'architect') {
+            twinEn.biomeElement = depthProfile.fluxElement;
+          }
         }
       }
 
@@ -7340,9 +8074,14 @@ class Game {
         this._spawnCrucibleVolatileFluxPools(depth, phaseCfg, ab);
       }
 
+      const fluxAff = this.getBiomeAffinityText(depthProfile.fluxElement);
+      const bannerSubBase = depth % 5 === 0 ? 'WARDEN WAVE INBOUND' : 'ELIMINATE ALL HOSTILES';
+      const bannerSub = fluxAff
+        ? `${bannerSubBase} • FLUX ${depthProfile.fluxCode} • WEAK ${fluxAff.weak}`
+        : `${bannerSubBase} • FLUX ${depthProfile.fluxCode}`;
       this.setBanner(
         `SINGULARITY DEPTH ${depth}`,
-        depth % 5 === 0 ? 'WARDEN WAVE INBOUND' : 'ELIMINATE ALL HOSTILES',
+        bannerSub,
         '#ff00ff',
         3.8,
         2,
@@ -7707,7 +8446,10 @@ class Game {
     }
 
     const haltDur = Math.max(0.35, Math.min(0.45, Number(spec.haltDur) || 0.38));
+    const fxCol = spec.cutColor || spec.recolor || boss.baseColor || '#ff3366';
     boss._phaseShiftTimer = Math.max(boss._phaseShiftTimer || 0, haltDur);
+    boss._phaseShiftMaxTimer = haltDur;
+    boss._phaseShiftColor = fxCol;
     boss._isDashing = false;
     boss._bossDash = null;
     boss._activeDashMeta = null;
@@ -7738,7 +8480,6 @@ class Game {
 
     this.phasingTimer = Math.max(this.phasingTimer || 0, 0.50);
 
-    const fxCol = spec.cutColor || spec.recolor || boss.baseColor || '#ff3366';
     const baseR = Math.max(20, boss.radius || 28);
     this._pushShockwave({
       x: boss.x,
@@ -7929,6 +8670,11 @@ class Game {
         this.world.resolveCircleChasms(e, false);
       }
       if (slammedWall) {
+        const slamVx = Number.isFinite(e._bossDash.vx) ? e._bossDash.vx : 0;
+        const slamVy = Number.isFinite(e._bossDash.vy) ? e._bossDash.vy : 0;
+        const slamAngle = (Math.abs(slamVx) > 1e-4 || Math.abs(slamVy) > 1e-4)
+          ? Math.atan2(slamVy, slamVx)
+          : (Number.isFinite(e.facingAngle) ? e.facingAngle : 0);
         e._isDashing = false;
         e._bossDash = null;
         e._activeDashMeta = null;
@@ -7943,6 +8689,7 @@ class Game {
           }
           this._playAudio('playBossTelegraph', 'slam', this._getAudioPan(e.x));
           this.triggerShake(3.5, 0.14);
+          this.triggerImpactImpulse(slamAngle, 145);
           if (this.particles) {
             for (let k = 0; k < 8; k++) this._pushParticle(e.x, e.y, '#00eeff', false);
           }
@@ -7952,7 +8699,7 @@ class Game {
           e._lastBarrierSlamAt = nowT;
         }
         const slamDmg = Math.max(20, e.maxHp * 0.08);
-        e.takeDamage(slamDmg, { bypassPylonShield: true });
+        e.takeDamage(slamDmg, { bypassPylonShield: true, hitAngle: slamAngle });
         e.exposedTimer = Math.max(e.exposedTimer || 0, 3.0);
         if (typeof FloatingText !== 'undefined' && this.floatingTexts) {
           this.floatingTexts.push(new FloatingText(e.x, e.y - 48, 'WALL SLAM! -8% HP • EXPOSED!', '#00ffaa', 1.3, 1.9));
@@ -7960,6 +8707,7 @@ class Game {
         this._emitCounterplayShockwave(e, 210, 0.44);
         if (typeof NeonAudio !== 'undefined' && NeonAudio.playBossTelegraph) NeonAudio.playBossTelegraph('slam', this._getAudioPan(e.x));
         this.triggerShake(8, 0.25);
+        this.triggerImpactImpulse(slamAngle, 340);
         if (this.particles) {
           for (let k = 0; k < 14; k++) this._pushParticle(e.x, e.y, '#00ffaa', false);
         }
@@ -10011,7 +10759,7 @@ class Game {
     const vh = this.canvas.height;
     ctx.clearRect(0, 0, vw, vh);
 
-    const cam = this.camera || { x: this.player.x, y: this.player.y, zoom: 1.0, shakeTimer: 0, shakeIntensity: 0 };
+    const cam = this.camera || { x: this.player.x, y: this.player.y, zoom: 1.0, shakeTimer: 0, shakeIntensity: 0, kickX: 0, kickY: 0 };
     const camZoom = Math.max(0.70, Math.min(1.0, Number.isFinite(cam.zoom) ? cam.zoom : 1.0));
     let shakeX = 0;
     let shakeY = 0;
@@ -10019,6 +10767,8 @@ class Game {
       shakeX = (Math.random() - 0.5) * cam.shakeIntensity * 2;
       shakeY = (Math.random() - 0.5) * cam.shakeIntensity * 2;
     }
+    shakeX += Number.isFinite(cam.kickX) ? cam.kickX : 0;
+    shakeY += Number.isFinite(cam.kickY) ? cam.kickY : 0;
 
     const halfViewW = (vw * 0.5) / camZoom;
     const halfViewH = (vh * 0.5) / camZoom;
@@ -10084,7 +10834,7 @@ class Game {
 
       // Void Chasms (projectiles & wraiths pass freely, ground units detour over Bridges)
       if (this.world.getChasmsInRect) {
-        const visibleChasms = this.world.getChasmsInRect(viewMinX - 120, viewMinY - 120, viewMaxX + 120, viewMaxY + 120);
+        const visibleChasms = this.world.getChasmsInRect(viewMinX - 120, viewMinY - 120, viewMaxX + 120, viewMaxY + 120, this._drawChasmScratch);
         for (const ch of visibleChasms) {
           ctx.save();
           ctx.lineCap = 'round';
@@ -10349,7 +11099,21 @@ class Game {
           ctx.restore();
           if (m.whisper) {
             const distPx = this.player ? Math.hypot(this.player.x - m.x, this.player.y - m.y) : Infinity;
-            this._drawWorldWhisper(ctx, m.whisper, m.x, m.y + 38, isConquered ? '#00ffff' : m.color, distPx);
+            let whisperTxt = m.whisper;
+            if (isConquered && distPx <= 540) {
+              if (
+                m._attunedWhisper === undefined &&
+                typeof NeonSystems !== 'undefined' &&
+                NeonSystems &&
+                NeonSystems.SignalEchoes &&
+                typeof NeonSystems.SignalEchoes.resolveWorldStateCue === 'function'
+              ) {
+                const attunedCue = NeonSystems.SignalEchoes.resolveWorldStateCue('monolith_attuned', { element: m.element });
+                m._attunedWhisper = (attunedCue && attunedCue.text) ? attunedCue.text : '';
+              }
+              if (m._attunedWhisper) whisperTxt = m._attunedWhisper;
+            }
+            this._drawWorldWhisper(ctx, whisperTxt, m.x, m.y + 38, isConquered ? '#00ffff' : m.color, distPx);
           }
         }
       }
@@ -10493,8 +11257,9 @@ class Game {
       // Sanctum Echo Entity Pads & Architect Conduit (cleared during Architect fight)
       if (!this.isDescentMode && !hideSanctumGround && this.world.sanctumEntities) {
         for (const ent of this.world.sanctumEntities) {
-          if (ent.x + 120 < viewMinX || ent.x - 120 > viewMaxX || ent.y + 120 < viewMinY || ent.y - 120 > viewMaxY) continue;
           const isConduit = ent.id === 'architectConduit';
+          const cullPad = isConduit ? 130 : 120;
+          if (ent.x + cullPad < viewMinX || ent.x - cullPad > viewMaxX || ent.y + cullPad < viewMinY || ent.y - cullPad > viewMaxY) continue;
           const rescued = isConduit || ent.id === 'arsenalConduit' || (typeof Meta !== 'undefined' && Meta.isEntityRescued ? Meta.isEntityRescued(ent.id) : ent.id === 'archivist');
           ctx.save();
           ctx.strokeStyle = ent.color;
@@ -10505,6 +11270,13 @@ class Game {
           ctx.arc(ent.x, ent.y, ent.radius, 0, Math.PI * 2);
           ctx.stroke();
 
+          if (isConduit) {
+            this._drawArchitectConduitSeals(ctx, ent, this.runTime || 0);
+          }
+
+          ctx.strokeStyle = ent.color;
+          ctx.fillStyle = ent.color;
+          ctx.globalAlpha = rescued ? 0.85 : 0.25;
           ctx.beginPath();
           for (let k = 0; k < 6; k++) {
             const a = (k * Math.PI) / 3 + this.runTime * 0.6;
@@ -10527,7 +11299,7 @@ class Game {
           const lbl = isConduit
             ? (ent.summonedThisRun ? 'CONDUIT SPENT' : 'ARCHITECT CONDUIT')
             : (rescued ? ent.label : `${ent.label} [LOCKED]`);
-          this._drawWorldLabel(ctx, lbl, ent.x, ent.y - ent.radius - 10, ent.color);
+          this._drawWorldLabel(ctx, lbl, ent.x, ent.y - ent.radius - (isConduit ? 40 : 10), ent.color);
           ctx.restore();
         }
       }
@@ -10603,6 +11375,7 @@ class Game {
       // The Wanderer
       if (!this.isDescentMode && this.wanderer && !this.wanderer.visited) {
         const w = this.wanderer;
+        const wRad = w.radius || 55;
         if (w.x + 80 >= viewMinX && w.x - 80 <= viewMaxX && w.y + 80 >= viewMinY && w.y - 80 <= viewMaxY) {
           ctx.save();
           ctx.strokeStyle = w.color;
@@ -10610,7 +11383,7 @@ class Game {
           ctx.globalAlpha = 0.85;
           ctx.lineWidth = 2;
           ctx.beginPath();
-          ctx.arc(w.x, w.y, w.radius + Math.sin(w.pulse || 0) * 4, 0, Math.PI * 2);
+          ctx.arc(w.x, w.y, wRad + Math.sin(w.pulse || 0) * 4, 0, Math.PI * 2);
           ctx.stroke();
           ctx.beginPath();
           ctx.arc(w.x, w.y, 14, 0, Math.PI * 2);
@@ -10619,6 +11392,18 @@ class Game {
           ctx.textAlign = 'center';
           ctx.fillText('THE WANDERER', w.x, w.y - 28);
           ctx.restore();
+        }
+        if (
+          !this.bossPrelude &&
+          !this.activeBossEncounter &&
+          !(this._bossIntercept && this._bossIntercept.timer > 0) &&
+          w.x + 190 >= viewMinX &&
+          w.x - 190 <= viewMaxX &&
+          w.y + wRad + 32 >= viewMinY &&
+          w.y + wRad - 16 <= viewMaxY
+        ) {
+          const distPx = this.player ? Math.hypot(this.player.x - w.x, this.player.y - w.y) : Infinity;
+          this._drawWorldWhisper(ctx, 'Drift true; the quiet rim remembers.', w.x, w.y + wRad + 20, w.color, distPx);
         }
       }
 
@@ -11004,6 +11789,27 @@ class Game {
         ctx.arc(arena.cx, arena.cy, arena.radius - 14, 0, Math.PI * 2);
         ctx.stroke();
         if (ctx.setLineDash) ctx.setLineDash([]);
+        if (Number.isFinite(arena.sealTimer) && arena.sealTimer > 0) {
+          const sealMax = (Number.isFinite(arena.sealMaxTimer) && arena.sealMaxTimer > 0) ? arena.sealMaxTimer : 0.65;
+          const sealFrac = Math.max(0, Math.min(1, arena.sealTimer / sealMax));
+          const sealProg = 1 - sealFrac;
+          const sealBaseR = Math.max(4, Number.isFinite(arena.radius) ? arena.radius : 740);
+          const sealRingR = Math.max(4, sealBaseR + (1 - sealProg) * 44);
+          ctx.strokeStyle = arena.color || '#00ffff';
+          ctx.globalAlpha = 0.72 * sealFrac;
+          ctx.lineWidth = 4;
+          ctx.beginPath();
+          ctx.arc(arena.cx, arena.cy, sealRingR, 0, Math.PI * 2);
+          ctx.stroke();
+
+          ctx.strokeStyle = '#ffffff';
+          ctx.globalAlpha = 0.65 * sealFrac;
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(arena.cx, arena.cy, Math.max(4, sealBaseR - 4 * sealProg), 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.globalAlpha = 1;
+        }
         const arenaWorldLabel = arena.kind === 'architect'
           ? 'ARCHITECT SUB-SPACE ARENA // COVER & TURRETS ACTIVE'
           : 'CITADEL BOSS ARENA // GROUND HAZARDS SUSPENDED';
@@ -11148,8 +11954,8 @@ class Game {
         let targetY = null;
         let chevCol = wpCol;
         if (wp.isThreat) {
-          targetX = wp.x;
-          targetY = wp.y;
+          targetX = Number.isFinite(wp.targetX) ? wp.targetX : wp.x;
+          targetY = Number.isFinite(wp.targetY) ? wp.targetY : wp.y;
         } else {
           const obj = this.getNearestObjective();
           if (obj && Number.isFinite(obj.x) && Number.isFinite(obj.y)) {
@@ -11840,16 +12646,135 @@ class Game {
     }
   }
 
+  /** Draws the diegetic 7-seal citadel ring around the Architect Conduit using minCtx-safe vector calls and zero shadowBlur. */
+  _drawArchitectConduitSeals(ctx, ent, t) {
+    if (!ctx || !ent || !this.world || !Array.isArray(this.world.sectorDefs)) return;
+    const secs = this.world.sectorDefs;
+    const count = secs.length;
+    if (count === 0) return;
+
+    const sealR = ent.radius + 22;
+    const coreR = 18;
+    const tt = Number.isFinite(t) ? t : 0;
+    const step = (Math.PI * 2) / count;
+    let conqueredCount = 0;
+
+    ctx.save();
+    // Subtle socket ring linking the 7 sector positions
+    ctx.strokeStyle = '#6688aa';
+    ctx.globalAlpha = 0.18;
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.arc(ent.x, ent.y, sealR, 0, Math.PI * 2);
+    ctx.stroke();
+
+    for (let i = 0; i < count; i++) {
+      const sec = secs[i];
+      if (!sec) continue;
+      const ang = (typeof sec.angle === 'number' && Number.isFinite(sec.angle))
+        ? sec.angle
+        : (i * step - Math.PI / 2);
+      const cosA = Math.cos(ang);
+      const sinA = Math.sin(ang);
+      const sx = ent.x + cosA * sealR;
+      const sy = ent.y + sinA * sealR;
+      const conquered = this._isSectorConqueredActivePhase(sec.id);
+      const secCol = sec.color || '#00ffff';
+
+      if (conquered) {
+        conqueredCount++;
+        const pulse = 0.5 + 0.5 * Math.sin(tt * 3.0 + i * 0.9);
+        ctx.strokeStyle = secCol;
+        ctx.globalAlpha = 0.68 + 0.20 * pulse;
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.moveTo(sx - cosA * 6, sy - sinA * 6);
+        ctx.lineTo(ent.x + cosA * coreR, ent.y + sinA * coreR);
+        ctx.stroke();
+
+        ctx.fillStyle = secCol;
+        ctx.globalAlpha = 0.92;
+        ctx.beginPath();
+        ctx.arc(sx, sy, 5.5, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.strokeStyle = '#00ffff';
+        ctx.globalAlpha = 0.58 + 0.24 * pulse;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(sx, sy, 9, 0, Math.PI * 2);
+        ctx.stroke();
+      } else {
+        // Dimmed locked glyph & short broken stub pointing inward
+        ctx.strokeStyle = secCol;
+        ctx.globalAlpha = 0.22;
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(sx - cosA * 6, sy - sinA * 6);
+        ctx.lineTo(sx - cosA * 12, sy - sinA * 12);
+        ctx.stroke();
+
+        ctx.globalAlpha = 0.30;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(sx, sy, 6, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.globalAlpha = 0.26;
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(sx - 3, sy - 3);
+        ctx.lineTo(sx + 3, sy + 3);
+        ctx.moveTo(sx + 3, sy - 3);
+        ctx.lineTo(sx - 3, sy + 3);
+        ctx.stroke();
+      }
+    }
+
+    // Closed harmonic heptagon ring once all 7 citadels are conquered
+    if (conqueredCount === count && count >= 3) {
+      const ringPulse = 0.5 + 0.5 * Math.sin(tt * 2.8);
+      ctx.strokeStyle = '#00ffff';
+      ctx.globalAlpha = 0.62 + 0.20 * ringPulse;
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      for (let i = 0; i < count; i++) {
+        const sec = secs[i];
+        const ang = (sec && typeof sec.angle === 'number' && Number.isFinite(sec.angle))
+          ? sec.angle
+          : (i * step - Math.PI / 2);
+        const hx = ent.x + Math.cos(ang) * sealR;
+        const hy = ent.y + Math.sin(ang) * sealR;
+        if (i === 0) ctx.moveTo(hx, hy);
+        else ctx.lineTo(hx, hy);
+      }
+      ctx.closePath();
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   _drawStoryVignettes(ctx, viewMinX, viewMaxX, viewMinY, viewMaxY, t) {
     if (!this.world || !this.world.storyVignettes) return;
     const list = this.world.storyVignettes;
-    const dim = this._getWorldAtmosphereState().arenaDim;
+    const atmo = this._getWorldAtmosphereState();
+    const dim = atmo.arenaDim;
+    const phase = atmo.phase || 1;
+    const tt = Number.isFinite(t) ? t : 0;
+    const hasPlayer = Boolean(this.player && Number.isFinite(this.player.x) && Number.isFinite(this.player.y));
+    const px = hasPlayer ? this.player.x : 0;
+    const py = hasPlayer ? this.player.y : 0;
 
     for (let i = 0; i < list.length; i++) {
       const v = list[i];
       if (!v || v.x + 140 < viewMinX || v.x - 140 > viewMaxX || v.y + 140 < viewMinY || v.y - 140 > viewMaxY) continue;
-      const col = v.color || '#00eeff';
+      const conquered = v.element ? this._isSectorConqueredActivePhase(v.element) : false;
+      const col = conquered ? '#00ffff' : (v.color || '#00eeff');
       const sc = v.scale || 1.0;
+      const dist = hasPlayer ? Math.hypot(px - v.x, py - v.y) : Infinity;
+      const nearFrac = dist <= 340 ? Math.max(0, 1 - dist / 340) : 0;
+      const calmPulse = 0.5 + 0.5 * Math.sin(tt * 1.4 + v.x * 0.01);
+      const staticFlicker = 0.34 + 0.14 * Math.sin(tt * 5.2 + v.x);
 
       ctx.save();
       ctx.translate(v.x, v.y);
@@ -11859,7 +12784,7 @@ class Game {
       if (v.kind === 'wrecked_sentinel') {
         // Shattered Sentinel chassis + severed energy cables + faint residual core flicker
         ctx.fillStyle = '#070b14';
-        ctx.strokeStyle = '#334455';
+        ctx.strokeStyle = conquered ? '#225566' : '#334455';
         ctx.globalAlpha = 0.78 * dim;
         ctx.lineWidth = 2.0;
         ctx.beginPath();
@@ -11873,7 +12798,7 @@ class Game {
         ctx.stroke();
 
         ctx.strokeStyle = col;
-        ctx.globalAlpha = (0.34 + 0.14 * Math.sin((t || 0) * 5.2 + v.x)) * dim;
+        ctx.globalAlpha = (conquered ? (0.34 + 0.06 * calmPulse) : staticFlicker) * dim;
         ctx.lineWidth = 1.6;
         ctx.beginPath();
         ctx.moveTo(-24, 6);
@@ -11885,7 +12810,7 @@ class Game {
         ctx.stroke();
 
         ctx.fillStyle = col;
-        ctx.globalAlpha = 0.28 * dim;
+        ctx.globalAlpha = (conquered ? 0.34 : 0.28) * dim;
         ctx.beginPath();
         ctx.arc(2, 0, 5, 0, Math.PI * 2);
         ctx.fill();
@@ -11893,14 +12818,14 @@ class Game {
         // Charred radial crater rim + melted blast fractures
         ctx.fillStyle = '#0a0404';
         ctx.strokeStyle = col;
-        ctx.globalAlpha = 0.30 * dim;
+        ctx.globalAlpha = (conquered ? (0.30 + 0.06 * calmPulse) : 0.30) * dim;
         ctx.lineWidth = 2.0;
         ctx.beginPath();
         ctx.arc(0, 0, 42, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
 
-        ctx.globalAlpha = 0.24 * dim;
+        ctx.globalAlpha = (conquered ? 0.28 : 0.24) * dim;
         ctx.lineWidth = 1.5;
         ctx.beginPath();
         for (let k = 0; k < 7; k++) {
@@ -11912,7 +12837,7 @@ class Game {
       } else if (v.kind === 'ritual_scar') {
         // Cracked occult sigil & severed ritual arc
         ctx.strokeStyle = col;
-        ctx.globalAlpha = 0.28 * dim;
+        ctx.globalAlpha = (conquered ? (0.30 + 0.06 * calmPulse) : 0.28) * dim;
         ctx.lineWidth = 1.8;
         ctx.beginPath();
         ctx.arc(0, 0, 46, 0.25, Math.PI * 1.78);
@@ -11922,8 +12847,8 @@ class Game {
         ctx.closePath();
         ctx.stroke();
 
-        ctx.strokeStyle = '#ffffff';
-        ctx.globalAlpha = 0.16 * dim;
+        ctx.strokeStyle = conquered ? '#00ffff' : '#ffffff';
+        ctx.globalAlpha = (conquered ? 0.20 : 0.16) * dim;
         ctx.beginPath();
         ctx.moveTo(-48, -16);
         ctx.lineTo(52, 20);
@@ -11934,7 +12859,7 @@ class Game {
         ctx.globalAlpha = 0.80 * dim;
         ctx.fillRect(-34, -8, 72, 22);
         ctx.strokeStyle = col;
-        ctx.globalAlpha = 0.42 * dim;
+        ctx.globalAlpha = (conquered ? (0.40 + 0.06 * calmPulse) : 0.42) * dim;
         ctx.lineWidth = 2.0;
         ctx.strokeRect(-38, -14, 70, 20);
         ctx.beginPath();
@@ -11944,7 +12869,7 @@ class Game {
       } else {
         // severed_conduit: broken bus node & dual severed cables
         ctx.strokeStyle = col;
-        ctx.globalAlpha = 0.34 * dim;
+        ctx.globalAlpha = (conquered ? (0.36 + 0.06 * calmPulse) : 0.34) * dim;
         ctx.lineWidth = 2.2;
         ctx.beginPath();
         ctx.moveTo(-54, -10);
@@ -11955,6 +12880,45 @@ class Game {
         ctx.stroke();
 
         ctx.strokeRect(-14, -14, 28, 28);
+      }
+
+      // Phase III-IV compression ticks on unconquered anomalies
+      if (!conquered && phase >= 3) {
+        const tickCount = phase >= 4 ? 8 : 4;
+        const tickPulse = 0.5 + 0.5 * Math.sin(tt * (phase >= 4 ? 6.4 : 4.0) + v.y * 0.01);
+        ctx.strokeStyle = atmo.phaseAccent || '#ff66aa';
+        ctx.globalAlpha = (0.16 + 0.14 * tickPulse) * dim;
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        for (let k = 0; k < tickCount; k++) {
+          const a = (k * Math.PI * 2) / tickCount;
+          const c = Math.cos(a);
+          const s = Math.sin(a);
+          ctx.moveTo(c * 66, s * 66);
+          ctx.lineTo(c * (56 - 4 * tickPulse), s * (56 - 4 * tickPulse));
+        }
+        ctx.stroke();
+      }
+
+      // Proximity vector scan ring (<= 340px)
+      if (nearFrac > 0) {
+        const scanR = 56 + 14 * (0.5 + 0.5 * Math.sin(tt * (conquered ? 1.8 : 4.2) + i));
+        ctx.strokeStyle = col;
+        ctx.globalAlpha = (0.14 + 0.24 * nearFrac) * dim;
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.arc(0, 0, scanR, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.beginPath();
+        for (let k = 0; k < 4; k++) {
+          const a = (k * Math.PI) / 2;
+          const c = Math.cos(a);
+          const s = Math.sin(a);
+          ctx.moveTo(c * (scanR - 5), s * (scanR - 5));
+          ctx.lineTo(c * (scanR + 5), s * (scanR + 5));
+        }
+        ctx.stroke();
       }
 
       ctx.restore();
@@ -14549,44 +15513,88 @@ class Game {
   }
 
   _drawPhaseFractureEffects(ctx) {
-    if (!ctx || !Array.isArray(this._phaseFractureEffects)) return;
-    for (let i = 0; i < this._phaseFractureEffects.length; i++) {
-      const pf = this._phaseFractureEffects[i];
-      if (!pf || !pf.active || !(pf.timer > 0)) continue;
-      const maxT = Math.max(0.05, pf.maxTimer || 0.65);
-      const frac = Math.max(0, Math.min(1, pf.timer / maxT));
-      const prog = 1 - frac;
-      const hexR = 32 + 128 * prog;
-      const spokeInner = 16 + 22 * prog;
-      const spokeOuter = 44 + 148 * prog;
-      const rot = prog * 0.42;
+    if (!ctx) return;
+    if (Array.isArray(this._phaseFractureEffects)) {
+      for (let i = 0; i < this._phaseFractureEffects.length; i++) {
+        const pf = this._phaseFractureEffects[i];
+        if (!pf || !pf.active || !(pf.timer > 0)) continue;
+        const maxT = Math.max(0.05, pf.maxTimer || 0.65);
+        const frac = Math.max(0, Math.min(1, pf.timer / maxT));
+        const prog = 1 - frac;
+        const hexR = 32 + 128 * prog;
+        const spokeInner = 16 + 22 * prog;
+        const spokeOuter = 44 + 148 * prog;
+        const rot = prog * 0.42;
 
-      ctx.save();
-      ctx.strokeStyle = pf.color || '#ff3366';
-      ctx.globalAlpha = 0.85 * frac;
-      ctx.lineWidth = 2.6;
-      ctx.beginPath();
-      for (let k = 0; k < 6; k++) {
-        const a = rot + (Math.PI / 3) * k;
-        const vx = pf.x + Math.cos(a) * hexR;
-        const vy = pf.y + Math.sin(a) * hexR;
-        if (k === 0) ctx.moveTo(vx, vy);
-        else ctx.lineTo(vx, vy);
-      }
-      if (typeof ctx.closePath === 'function') ctx.closePath();
-      ctx.stroke();
+        ctx.save();
+        ctx.strokeStyle = pf.color || '#ff3366';
+        ctx.globalAlpha = 0.85 * frac;
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        for (let k = 0; k < 6; k++) {
+          const a = rot + (Math.PI / 3) * k;
+          const vx = pf.x + Math.cos(a) * hexR;
+          const vy = pf.y + Math.sin(a) * hexR;
+          if (k === 0) ctx.moveTo(vx, vy);
+          else ctx.lineTo(vx, vy);
+        }
+        if (typeof ctx.closePath === 'function') ctx.closePath();
+        ctx.stroke();
 
-      ctx.strokeStyle = '#ffffff';
-      ctx.globalAlpha = 0.70 * frac;
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      for (let k = 0; k < 6; k++) {
-        const a = rot + (Math.PI / 3) * k;
-        ctx.moveTo(pf.x + Math.cos(a) * spokeInner, pf.y + Math.sin(a) * spokeInner);
-        ctx.lineTo(pf.x + Math.cos(a) * spokeOuter, pf.y + Math.sin(a) * spokeOuter);
+        ctx.strokeStyle = '#ffffff';
+        ctx.globalAlpha = 0.70 * frac;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        for (let k = 0; k < 6; k++) {
+          const a = rot + (Math.PI / 3) * k;
+          ctx.moveTo(pf.x + Math.cos(a) * spokeInner, pf.y + Math.sin(a) * spokeInner);
+          ctx.lineTo(pf.x + Math.cos(a) * spokeOuter, pf.y + Math.sin(a) * spokeOuter);
+        }
+        ctx.stroke();
+        ctx.restore();
       }
-      ctx.stroke();
-      ctx.restore();
+    }
+
+    if (Array.isArray(this.enemies)) {
+      for (let i = 0; i < this.enemies.length; i++) {
+        const e = this.enemies[i];
+        if (!e || e.markedForDeletion || !(e.hp > 0) || !e.isBoss || !((e._phaseShiftTimer || 0) > 0)) continue;
+        if (!Number.isFinite(e.x) || !Number.isFinite(e.y)) continue;
+        const maxT = Math.max(0.05, Number(e._phaseShiftMaxTimer) || 0.38);
+        const frac = Math.max(0, Math.min(1, e._phaseShiftTimer / maxT));
+        const prog = 1 - frac;
+        const baseR = Math.max(20, Number(e.radius) || 28);
+        const lockR = baseR + 6 + 52 * frac;
+        const spokeInner = lockR - 8;
+        const spokeOuter = lockR + 12;
+        const coreR = baseR + 6;
+        const rot = -prog * 0.65;
+        const lockCol = e._phaseShiftColor || e.baseColor || e.color || '#ff3366';
+
+        ctx.save();
+        ctx.strokeStyle = lockCol;
+        ctx.globalAlpha = 0.45 + 0.45 * frac;
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.arc(e.x, e.y, lockR, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.beginPath();
+        for (let k = 0; k < 8; k++) {
+          const a = rot + (Math.PI / 4) * k;
+          ctx.moveTo(e.x + Math.cos(a) * spokeInner, e.y + Math.sin(a) * spokeInner);
+          ctx.lineTo(e.x + Math.cos(a) * spokeOuter, e.y + Math.sin(a) * spokeOuter);
+        }
+        ctx.stroke();
+
+        ctx.strokeStyle = '#ffffff';
+        ctx.globalAlpha = 0.35 + 0.50 * frac;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(e.x, e.y, coreR, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
     }
   }
 
@@ -15311,7 +16319,10 @@ class Game {
     }
     const phaseCfg = this.getActivePhaseConfig();
     if (this.isDescentMode) {
-      badges.push({ label: `DESCENT ${this.descentDepth} • ${Math.max(0, this.descentWaveTimer).toFixed(1)}s`, color: '#ff00ff' });
+      const fluxProfile = this.getCrucibleDepthProfile(this.descentDepth);
+      const fluxAff = this.getBiomeAffinityText(fluxProfile.fluxElement);
+      const fluxSuffix = fluxAff ? ` • ${fluxProfile.fluxCode} • WEAK ${fluxAff.weak}` : ` • ${fluxProfile.fluxCode}`;
+      badges.push({ label: `DESCENT ${this.descentDepth}${fluxSuffix} • ${Math.max(0, this.descentWaveTimer).toFixed(1)}s`, color: '#ff00ff' });
     }
     if ((this.overdriveChain || 0) > 0) {
       badges.push({ label: `OVERDRIVE x${this.overdriveChain} (+${this.overdriveChain * 50}% LOOT)`, color: '#ff44ff' });
@@ -15757,7 +16768,7 @@ class Game {
       const bandCount = 5;
       const seed = sc.seed || 1.3;
       const isApertureKind = sc.kind === 'warp' || sc.kind === 'depth' || (sc.kind === 'sector' && Boolean(sc.meta && sc.meta.isSanctumThreshold));
-      const isThreatCutKind = sc.kind === 'phase' || sc.kind === 'warden';
+      const isThreatCutKind = sc.kind === 'phase' || sc.kind === 'warden' || sc.kind === 'arena_seal';
 
       ctx.save();
 
@@ -16393,6 +17404,7 @@ class Game {
     this.mapSelectedPoi = null;
     this.mapLogsOpen = false;
     this.mapCardMode = 'logs';
+    this._mapFeatAutoJumpedThisSession = false;
     this.mapCardSource = 'live';
     this._cardActionToast = '';
     this._cardActionToastUntil = 0;
@@ -16467,9 +17479,23 @@ class Game {
           if (b.id === 'close') return 'close';
           if (b.id === 'toggleLogs') this.mapLogsOpen = !this.mapLogsOpen;
           else if (b.id === 'toggleCardMode' && this.mapLogsOpen) {
-            this.mapCardMode = this.mapCardMode === 'logs'
+            const nextMode = this.mapCardMode === 'logs'
               ? 'feats'
               : (this.mapCardMode === 'feats' ? 'card' : 'logs');
+            this.mapCardMode = nextMode;
+            if (nextMode === 'feats' && !this._mapFeatAutoJumpedThisSession) {
+              this._mapFeatAutoJumpedThisSession = true;
+              if (
+                typeof NeonSystems !== 'undefined' && NeonSystems &&
+                NeonSystems.SignalDirectives &&
+                typeof NeonSystems.SignalDirectives.getRecommendedFeatIndex === 'function'
+              ) {
+                this.mapFeatIndex = NeonSystems.SignalDirectives.getRecommendedFeatIndex(
+                  typeof Meta !== 'undefined' ? Meta : null,
+                  this._getSignalDirectiveContext()
+                );
+              }
+            }
           } else if (b.id === 'cardSource' && this.mapLogsOpen && this.mapCardMode === 'card') {
             this._stepPauseMapCardSource();
           } else if (b.id === 'logsPrev' && this.mapLogsOpen) {
@@ -17046,6 +18072,23 @@ class Game {
       ctx.restore();
     }
 
+    const sdMap = (typeof NeonSystems !== 'undefined' && NeonSystems && NeonSystems.SignalDirectives && typeof NeonSystems.SignalDirectives.getSectorDirectiveSummary === 'function')
+      ? NeonSystems.SignalDirectives
+      : null;
+    const drawDirectiveDiamond = (dx, dy, r, color) => {
+      ctx.save();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(dx, dy - r);
+      ctx.lineTo(dx + r, dy);
+      ctx.lineTo(dx, dy + r);
+      ctx.lineTo(dx - r, dy);
+      ctx.closePath();
+      ctx.stroke();
+      ctx.restore();
+    };
+
     // Outpost Beacons
     if (this.world.outpostBeacons) {
       for (const ob of this.world.outpostBeacons) {
@@ -17056,7 +18099,15 @@ class Game {
         ctx.beginPath();
         ctx.arc(sx, sy, 2.3 * iconScale, 0, Math.PI * 2);
         ctx.fill();
-        recordPoi(`${(ob.element || 'SECTOR').toUpperCase()} OUTPOST`, 'Bidirectional Warp Beacon', sx, sy, ob.x, ob.y, ob.color, ob.element ? `biome_${ob.element}` : null);
+        const dirSum = (sdMap && ob.element) ? sdMap.getSectorDirectiveSummary(typeof Meta !== 'undefined' ? Meta : null, ob.element) : null;
+        if (dirSum && dirSum.hasDirective) {
+          const dCol = dirSum.readyContracts.length > 0 ? '#00ffaa' : (dirSum.openContracts.length > 0 ? '#ffd700' : (ob.color || '#aaddff'));
+          drawDirectiveDiamond(sx + 2.3 * iconScale + 4.5, sy - 2.3 * iconScale - 2, 2.6 * Math.min(1.4, iconScale), dCol);
+        }
+        const obSub = (dirSum && dirSum.summaryLine)
+          ? `Bidirectional Warp Beacon • ${dirSum.summaryLine}`
+          : 'Bidirectional Warp Beacon';
+        recordPoi(`${(ob.element || 'SECTOR').toUpperCase()} OUTPOST`, obSub, sx, sy, ob.x, ob.y, ob.color, ob.element ? `biome_${ob.element}` : null);
       }
     }
 
@@ -17115,7 +18166,14 @@ class Game {
       ctx.lineWidth = 1.2;
       ctx.fillRect(ix - hs, iy - hs, hs * 2, hs * 2);
       if (cleared) ctx.strokeRect(ix - hs, iy - hs, hs * 2, hs * 2);
-      recordPoi(`${m.element.toUpperCase()} CITADEL`, cleared ? 'Conquered • Warp Ready' : 'Citadel Guardian Boss', ix, iy, m.x, m.y, m.color, cleared ? 'citadel_first_clear' : `biome_${m.element}`);
+      const dirSum = (sdMap && m.element) ? sdMap.getSectorDirectiveSummary(typeof Meta !== 'undefined' ? Meta : null, m.element) : null;
+      if (dirSum && dirSum.hasDirective) {
+        const dCol = dirSum.readyContracts.length > 0 ? '#00ffaa' : (dirSum.openContracts.length > 0 ? '#ffd700' : (m.color || '#aaddff'));
+        drawDirectiveDiamond(ix + hs + 5, iy - hs - 2, 3.0 * Math.min(1.4, iconScale), dCol);
+      }
+      const citBaseSub = cleared ? 'Conquered • Warp Ready' : 'Citadel Guardian Boss';
+      const citSub = (dirSum && dirSum.summaryLine) ? `${citBaseSub} • ${dirSum.summaryLine}` : citBaseSub;
+      recordPoi(`${m.element.toUpperCase()} CITADEL`, citSub, ix, iy, m.x, m.y, m.color, cleared ? 'citadel_first_clear' : `biome_${m.element}`);
       if (this.mapZoom >= 2.2 && inRect(ix, iy)) {
         ctx.font = `bold ${isWide ? 12 : 10}px ${mapUiFont}`;
         ctx.fillStyle = '#ffffff';
@@ -17521,13 +18579,17 @@ class Game {
       const modeLabel = snap
         ? (snap.mode === 'daily' ? 'DAILY' : (snap.mode === 'descent' ? 'CRUCIBLE' : 'OVERWORLD'))
         : (this.isDescentMode ? 'CRUCIBLE' : 'OVERWORLD');
-      const srcTag = activeCardSource === 'best' ? 'BEST CARD' : (activeCardSource === 'last' ? 'LAST CARD' : 'LIVE CARD');
+      const srcTag = activeCardSource === 'best'
+        ? 'BEST CARD'
+        : (activeCardSource === 'daily' ? 'DAILY CARD' : (activeCardSource === 'last' ? 'LAST CARD' : 'LIVE CARD'));
       isUnlocked = true;
       cardCol = (snap && snap.outcome === 'ARCHITECT CLEARED')
         ? '#ffd700'
         : ((snap && snap.mode === 'descent')
             ? '#ff22ee'
-            : ((snap && snap.archetypeColor) || accentColor || '#00eeff'));
+            : ((activeCardSource === 'daily' || (snap && snap.mode === 'daily'))
+                ? '#ffaa00'
+                : ((snap && snap.archetypeColor) || accentColor || '#00eeff')));
       speakerLine = snap
         ? `${srcTag} // ${modeLabel} P${snap.phase}·S${snap.singularityLevel}${snap.mode === 'descent' ? ` D${snap.descentDepth}` : ''}`
         : `${srcTag} // ${modeLabel}`;
@@ -17584,12 +18646,37 @@ class Game {
       const rewardStr = (typeof NeonSystems !== 'undefined' && NeonSystems && typeof NeonSystems.formatAchievementReward === 'function')
         ? NeonSystems.formatAchievementReward(curFeat.reward)
         : '';
-      const curProg = snapItem.progress || 0;
-      speakerLine = isUnlocked ? `[${catLabel}] • UNLOCKED` : `[${catLabel}] • LOCKED (${curProg}/${curFeat.target})`;
+      const sd = (typeof NeonSystems !== 'undefined' && NeonSystems && NeonSystems.SignalDirectives) ? NeonSystems.SignalDirectives : null;
+      const dirCtx = this._getSignalDirectiveContext();
+      const dirSnap = (sd && typeof sd.selectRunDirectives === 'function')
+        ? sd.selectRunDirectives(typeof Meta !== 'undefined' ? Meta : null, dirCtx)
+        : null;
+      const liveItem = (dirSnap && Array.isArray(dirSnap.rankedFeats))
+        ? dirSnap.rankedFeats.find(r => r && r.index === idx)
+        : null;
+      const curProg = isUnlocked
+        ? curFeat.target
+        : Math.max(snapItem.progress || 0, liveItem ? (liveItem.progress || 0) : 0);
+      const statusTag = (sd && typeof sd.formatFeatStatusTag === 'function')
+        ? sd.formatFeatStatusTag(curFeat, isUnlocked, { ...dirCtx, progress: curProg })
+        : (isUnlocked ? 'UNLOCKED' : 'LOCKED');
+      const compactCatLabels = {
+        combat: 'CMB',
+        biomes: 'BIO',
+        buildcraft: 'BLD',
+        descent: 'DSC',
+        challenge: 'CHL',
+        secrets: 'SEC'
+      };
+      const shortCat = compactCatLabels[curFeat.category] || catLabel.slice(0, 3);
+      speakerLine = isWideCard
+        ? (isUnlocked ? `[${catLabel}] • ${statusTag}` : `[${catLabel}] • ${statusTag} (${curProg}/${curFeat.target})`)
+        : `[${shortCat}] ${statusTag}`;
       titleLine = curFeat.title;
+      const dirLine = (dirSnap && dirSnap.directiveSummary) ? ` | ${dirSnap.directiveSummary}` : '';
       bodyText = isUnlocked
-        ? (rewardStr ? `UNLOCKED (${rewardStr}) — ${curFeat.hint}` : `UNLOCKED — ${curFeat.hint}`)
-        : `${curFeat.hint} (${curProg}/${curFeat.target}${rewardStr ? ` • ${rewardStr}` : ''})`;
+        ? ((rewardStr ? `UNLOCKED (${rewardStr}) — ${curFeat.hint}` : `UNLOCKED — ${curFeat.hint}`) + dirLine)
+        : `${curFeat.hint} (${curProg}/${curFeat.target}${rewardStr ? ` • ${rewardStr}` : ''})${dirLine}`;
     } else {
       idx = ((Number.isFinite(this.mapLogIndex) ? this.mapLogIndex : 0) % pool.length + pool.length) % pool.length;
       this.mapLogIndex = idx;
@@ -17647,9 +18734,13 @@ class Game {
       const srcX = cardX + cardW - padX - srcW;
       const srcY = toggleY;
       const srcLabel = activeCardSource.toUpperCase();
-      const srcCol = activeCardSource === 'best' ? '#ffd700' : (activeCardSource === 'last' ? '#00eeff' : '#00ffaa');
+      const srcCol = activeCardSource === 'best'
+        ? '#ffd700'
+        : (activeCardSource === 'daily' ? '#ffaa00' : (activeCardSource === 'last' ? '#00eeff' : '#00ffaa'));
       this._pauseMapButtons.push({ id: 'cardSource', x: srcX, y: srcY, w: srcW, h: srcH });
-      ctx.fillStyle = activeCardSource === 'best' ? 'rgba(255, 215, 0, 0.18)' : 'rgba(0, 255, 170, 0.14)';
+      ctx.fillStyle = activeCardSource === 'best'
+        ? 'rgba(255, 215, 0, 0.18)'
+        : (activeCardSource === 'daily' ? 'rgba(255, 170, 0, 0.18)' : 'rgba(0, 255, 170, 0.14)');
       ctx.strokeStyle = srcCol;
       ctx.lineWidth = 1.2;
       ctx.fillRect(srcX, srcY, srcW, srcH);
@@ -17893,15 +18984,23 @@ class Game {
           }
       }
       
+      let shatterAngle = 0;
+      if (Number.isFinite(e._lastHitAngle)) {
+          shatterAngle = e._lastHitAngle;
+      } else if (this.player) {
+          const sdx = e.x - this.player.x;
+          const sdy = e.y - this.player.y;
+          shatterAngle = (Math.abs(sdx) > 1e-4 || Math.abs(sdy) > 1e-4) ? Math.atan2(sdy, sdx) : 0;
+      }
+      if (e.isBoss) {
+          this.triggerImpactImpulse(shatterAngle, 360);
+      } else if (e.isElite || e.isNemesis) {
+          this.triggerImpactImpulse(shatterAngle, 210);
+      } else if (e._lastHitWasCrit && (this._killShakeCd || 0) <= 0) {
+          this.triggerImpactImpulse(shatterAngle, 125);
+      }
+
       if (this.particles && typeof Particle !== 'undefined') {
-          let shatterAngle = 0;
-          if (Number.isFinite(e._lastHitAngle)) {
-              shatterAngle = e._lastHitAngle;
-          } else if (this.player) {
-              const sdx = e.x - this.player.x;
-              const sdy = e.y - this.player.y;
-              shatterAngle = (Math.abs(sdx) > 1e-4 || Math.abs(sdy) > 1e-4) ? Math.atan2(sdy, sdx) : 0;
-          }
           const isTierHigh = Boolean(!e.isBoss && (e.isElite || e.isNemesis));
           const shardCount = e.isBoss ? 16 : (isTierHigh ? 12 : 8);
           const backCount = (e.isBoss || isTierHigh) ? 3 : 2;
@@ -17961,9 +19060,14 @@ class Game {
 
       const RING_LOOT_CURVE = [1.0, 1.18, 1.35, 1.52, 1.70];
       const sec = this.world ? this.world.getSectorAt(e.x, e.y) : null;
-      const ringIdx = sec ? Math.max(0, Math.min(4, sec.ring || 0)) : 0;
+      const crucibleProfile = this.isDescentMode ? this.getCrucibleDepthProfile(this.descentDepth) : null;
+      const ringIdx = crucibleProfile
+        ? crucibleProfile.ringIdx
+        : (sec ? Math.max(0, Math.min(4, sec.ring || 0)) : 0);
       const sectorLootMult = RING_LOOT_CURVE[ringIdx];
-      const z = sec ? Math.max(1, sec.zoneLevel || 1) : 1;
+      const z = crucibleProfile
+        ? crucibleProfile.zoneLevel
+        : (sec ? Math.max(1, sec.zoneLevel || 1) : 1);
       const effZoneLvl = Math.min(z, Math.max(1, (this.player?.level || 1) + (typeof Meta !== 'undefined' && Meta.getGlobalLevel ? Meta.getGlobalLevel() : 1) + 12));
       const zoneXpMult = 1 + (effZoneLvl - 1) * 0.025;
       const zoneMatterMult = 1 + (effZoneLvl - 1) * 0.04;
@@ -18191,14 +19295,25 @@ class Game {
               if (typeof Meta.save === 'function') Meta.save();
           }
       }
-      if (typeof NeonSystems !== 'undefined' && NeonSystems && typeof NeonSystems.recordContractEvent === 'function' && typeof Meta !== 'undefined') {
+      const deferredContracts = [];
+      const deferredMasterySignals = [];
+      if (!this.isDescentMode) {
           if (sec && sec.id && sec.id !== 'void') {
-              NeonSystems.recordContractEvent(Meta, 'kill_sector', { element: sec.id, count: 1 });
+              const killContracts = this._recordContractProgress('kill_sector', { element: sec.id, count: 1 }, true);
+              for (let ci = 0; ci < killContracts.length; ci++) deferredContracts.push(killContracts[ci]);
           }
-      }
-      if (typeof Meta !== 'undefined' && typeof Meta.recordBiomeKill === 'function') {
-          const killEl = (sec && sec.id && sec.id !== 'void') ? sec.id : (e.biomeElement || null);
-          if (killEl) Meta.recordBiomeKill(killEl, 1, true);
+          if (typeof Meta !== 'undefined' && typeof Meta.recordBiomeKill === 'function') {
+              const killEl = (sec && sec.id && sec.id !== 'void') ? sec.id : (e.biomeElement || null);
+              if (killEl) {
+                  const prevKills = (Meta.data && Meta.data.biomeMastery && Meta.data.biomeMastery[killEl])
+                      ? Math.max(0, Math.floor(Number(Meta.data.biomeMastery[killEl].kills) || 0))
+                      : 0;
+                  const nextKills = Meta.recordBiomeKill(killEl, 1, true);
+                  if (prevKills < 150 && nextKills >= 150) {
+                      deferredMasterySignals.push({ element: killEl, kind: 'kills' });
+                  }
+              }
+          }
       }
 
       // Active Sector Bounty progress
@@ -18243,11 +19358,17 @@ class Game {
               mono.state = 'conquered';
               mono._conqueredAt = this.runTime || 0;
               mono.returnProgress = 0;
+              if (this.world && typeof this.world.invalidateForceGateCache === 'function') {
+                  this.world.invalidateForceGateCache();
+              }
           }
           if (this.activeBossArena && this.activeBossArena.element === e.monolithElement) {
               this.activeBossArena = null;
           }
           const firstClear = typeof Meta !== 'undefined' && Meta.markSectorConquered && Meta.markSectorConquered(e.monolithElement, phaseCfg.phase, phaseCfg.singularityLevel);
+          if (this.world && typeof this.world.invalidateForceGateCache === 'function') {
+              this.world.invalidateForceGateCache();
+          }
           this.triggerSignalCut('citadel_clear', (mono && mono.color) || e.baseColor || '#ffd700', 0.42, firstClear ? 'CITADEL ATTUNED' : 'CITADEL CLEARED');
           const crystalReward = firstClear ? 2 : 1;
           if (typeof Meta !== 'undefined' && typeof Meta.addPremium === 'function') {
@@ -18268,11 +19389,12 @@ class Game {
           } else if (typeof FloatingText !== 'undefined' && this.floatingTexts) {
               this.floatingTexts.push(new FloatingText(e.x, e.y - 40, 'GUARDIAN DEFEATED! +1 CRYSTAL', '#ffd700', 1.2, 2.2));
           }
-          if (typeof NeonSystems !== 'undefined' && NeonSystems && typeof NeonSystems.recordContractEvent === 'function' && typeof Meta !== 'undefined') {
-              NeonSystems.recordContractEvent(Meta, 'defeat_boss', { element: e.monolithElement });
-          }
+          const citContracts = this._recordContractProgress('defeat_boss', { element: e.monolithElement }, true);
+          for (let ci = 0; ci < citContracts.length; ci++) deferredContracts.push(citContracts[ci]);
           if (typeof Meta !== 'undefined' && typeof Meta.markBiomeBoss === 'function') {
-              Meta.markBiomeBoss(e.monolithElement);
+              if (Meta.markBiomeBoss(e.monolithElement)) {
+                  deferredMasterySignals.push({ element: e.monolithElement, kind: 'boss' });
+              }
           }
       }
 
@@ -18334,9 +19456,8 @@ class Game {
                   if (typeof Meta.save === 'function') Meta.save();
               }
           }
-          if (typeof NeonSystems !== 'undefined' && NeonSystems && typeof NeonSystems.recordContractEvent === 'function' && typeof Meta !== 'undefined') {
-              NeonSystems.recordContractEvent(Meta, 'defeat_boss', { anyElement: true });
-          }
+          const archContracts = this._recordContractProgress('defeat_boss', { anyElement: true }, true);
+          for (let ci = 0; ci < archContracts.length; ci++) deferredContracts.push(archContracts[ci]);
           if (typeof ModuleDrop !== 'undefined' && this.moduleDrops && typeof NeonSystems !== 'undefined' && NeonSystems) {
               const sigId = this.rng() < 0.5 ? 'sig_architect_prism' : 'sig_architect_relay';
               const aMod = this.rng() < 0.65
@@ -18533,6 +19654,12 @@ class Game {
           } else if (pactFulfilledThisDeath) {
               this.queueSignalEcho('pact_fulfilled', { stats });
           }
+      }
+      for (let ci = 0; ci < deferredContracts.length; ci++) {
+          this._queueContractSignal(deferredContracts[ci]);
+      }
+      for (let mi = 0; mi < deferredMasterySignals.length; mi++) {
+          this._queueBiomeMasterySignal(deferredMasterySignals[mi].element, deferredMasterySignals[mi].kind);
       }
   }
 

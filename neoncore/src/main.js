@@ -661,6 +661,7 @@ const NeonAudio = {
   _bossExecLastTimes: null,
   _turretCueLastTimes: null,
   _eventCueLastTimes: null,
+  _enemyThreatLastTimes: null,
 
   _BOSS_TELEGRAPH_SPECS: {
     teleport:      { duck: 0.32, haptic: 'light',  tones: [[520, 190, 0.22, 'sine', 0.18, 0, 0.025], [920, 340, 0.2, 'triangle', 0.14, 0.05, 0.025]] },
@@ -731,6 +732,14 @@ const NeonAudio = {
     extract_safe:         { bus: 'priority', cd: 350, duck: 0.26, duckDur: 0.55, haptic: 'medium', tones: [[440.0, 440.0, 0.18, 'sine', 0.16, 0, 0.006], [659.25, 659.25, 0.22, 'triangle', 0.16, 0.085, 0.006], [880.0, 1318.51, 0.38, 'sine', 0.19, 0.17, 0.006]] },
     extract_complete:     { bus: 'priority', cd: 350, duck: 0.30, duckDur: 0.45, haptic: 'medium', tones: [[349.23, 523.25, 0.20, 'triangle', 0.15, 0, 0.006], [523.25, 783.99, 0.30, 'sine', 0.16, 0.09, 0.006]] },
     system_failure:       { bus: 'priority', cd: 350, duck: 0.24, duckDur: 0.55, haptic: 'heavy',  noise: ['lowpass', 1600, 180, 1.6, 0.22, 0.14], tones: [[261.63, 130.81, 0.34, 'sawtooth', 0.19, 0, 0.01], [196.0, 73.42, 0.42, 'triangle', 0.17, 0.11, 0.01]] }
+  },
+
+  _ENEMY_THREAT_SPECS: {
+    blast:          { bus: 'combat', cd: 75,  noise: ['bandpass', 1280, 280, 2.2, 0.11, 0.10],  tones: [[118, 38, 0.16, 'sine', 0.19, 0, 0.015]] },
+    thermal_nova:   { bus: 'combat', cd: 110, noise: ['highpass', 2600, 680, 2.4, 0.12, 0.09],  tones: [[210, 78, 0.15, 'sawtooth', 0.13, 0, 0.015]] },
+    phase_blink:    { bus: 'combat', cd: 100, noise: ['highpass', 3400, 1150, 3.6, 0.08, 0.075], tones: [[1380, 520, 0.09, 'triangle', 0.11, 0, 0.015]] },
+    mortar_launch:  { bus: 'combat', cd: 100, noise: ['lowpass', 720, 210, 1.8, 0.075, 0.09],   tones: [[175, 64, 0.11, 'triangle', 0.14, 0, 0.015]] },
+    commander_shot: { bus: 'combat', cd: 95,  noise: ['bandpass', 1950, 640, 2.8, 0.065, 0.085], tones: [[520, 135, 0.10, 'sawtooth', 0.12, 0, 0.015]] }
   },
 
   BIOME_AUDIO_PROFILES: {
@@ -1404,6 +1413,15 @@ const NeonAudio = {
       this._tone(1180, 1680, 0.045, 'sine', 0.095, 0, 'combat', 0.01, pan);
       this._tone(1680, 1680, 0.035, 'triangle', 0.07, 0.032, 'combat', 0.01, pan);
     }
+  },
+
+  playEnemyThreat(kind = 'blast', pan = 0) {
+    if (this._isMuted() || !this._hasCombatHeadroom()) return;
+    const k = typeof kind === 'string' ? kind.trim().toLowerCase() : '';
+    if (!k || !Object.prototype.hasOwnProperty.call(this._ENEMY_THREAT_SPECS, k)) return;
+    const spec = this._ENEMY_THREAT_SPECS[k];
+    if (!this._checkBurstCooldown('_enemyThreatLastTimes', k, spec.cd)) return;
+    this._playLayeredSpec(spec, pan);
   },
 
   playLowHullPulse(hpRatio = 0.2) {

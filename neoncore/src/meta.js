@@ -135,7 +135,8 @@ const defaultSave = {
   },
   lastRunSummary: null,
   bestRunSummary: null,
-  bestDailySummary: null
+  bestDailySummary: null,
+  lastRunMemory: null
 };
 
 const STARTER_PERKS = ["hp_up", "dmg_up", "speed_up", "fire_rate_up", "crit_chance_up", "crit_dmg_up"];
@@ -220,6 +221,46 @@ function sanitizeModuleEntry(mod, expectedSlot = null) {
 
 const VALID_SUMMARY_OUTCOMES = ['ARCHITECT CLEARED', 'SAFE EXTRACTION', 'CRUCIBLE FALL', 'SYSTEM FAILURE'];
 const VALID_SUMMARY_MODES = ['overworld', 'daily', 'descent'];
+const VALID_MEMORY_OUTCOMES = ['architect_cleared', 'safe_extraction', 'extracted', 'defeat'];
+const VALID_MEMORY_KILLER_TYPES = ['architect', 'nemesis', 'citadel', 'crucible_warden', 'hazard', 'enemy', ''];
+
+function sanitizeMemoryCallsign(val) {
+  if (typeof val !== 'string') return '';
+  return val
+    .replace(/[\x00-\x1F\x7F]+/g, ' ')
+    .replace(/[.!?]+/g, ' ')
+    .replace(/[^A-Za-z0-9 _:\-\/#]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 24)
+    .trim();
+}
+
+function sanitizeLastRunMemory(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  if (typeof raw.outcome !== 'string' || !VALID_MEMORY_OUTCOMES.includes(raw.outcome)) return null;
+  if (typeof raw.mode !== 'string' || !VALID_SUMMARY_MODES.includes(raw.mode)) return null;
+
+  const killerType = (typeof raw.killerType === 'string' && VALID_MEMORY_KILLER_TYPES.includes(raw.killerType))
+    ? raw.killerType
+    : '';
+  const sectorId = raw.mode === 'descent'
+    ? ''
+    : ((typeof raw.sectorId === 'string' && (raw.sectorId === 'void' || VALID_SHARD_ELEMENTS.includes(raw.sectorId)))
+        ? raw.sectorId
+        : 'void');
+  return {
+    outcome: raw.outcome,
+    mode: raw.mode,
+    killerType,
+    sectorId,
+    callsign: sanitizeMemoryCallsign(raw.callsign),
+    descentDepth: Math.min(9999, sanitizeNonNegInt(raw.descentDepth, 0)),
+    phase: Math.min(4, Math.max(1, sanitizeNonNegInt(raw.phase, 1))),
+    streak: Math.min(9999, sanitizeNonNegInt(raw.streak, 0)),
+    acknowledged: raw.acknowledged === true
+  };
+}
 const VALID_KEYSTONE_IDS = ['glass_cannon', 'ancestral_bond', 'chaos_inoculation', 'avatar_of_fire', 'crimson_dance'];
 const VALID_SUMMARY_ELEMENT_COLORS = {
   fire: '#ff6b4a',
@@ -834,6 +875,7 @@ const Meta = {
     if (this.data.bestDailySummary && this.data.bestDailySummary.mode !== 'daily') {
       this.data.bestDailySummary = null;
     }
+    this.data.lastRunMemory = sanitizeLastRunMemory(this.data.lastRunMemory);
   },
 
   hardResetSlot(slotIndex) {
@@ -1797,7 +1839,36 @@ const Meta = {
     return clean;
   },
 
-  recordRunOutcome({ extracted = false, safeExtracted = false, killer = null, runTime = 0, enemiesKilled = 0, architectDefeated = false } = {}) {
+  acknowledgeRunDebrief() {
+    if (
+      !this.data ||
+      !this.data.lastRunMemory ||
+      typeof this.data.lastRunMemory !== 'object' ||
+      Array.isArray(this.data.lastRunMemory) ||
+      this.data.lastRunMemory.acknowledged === true
+    ) {
+      return false;
+    }
+    this.data.lastRunMemory = {
+      ...this.data.lastRunMemory,
+      acknowledged: true
+    };
+    this.save();
+    return true;
+  },
+
+  recordRunOutcome({
+    extracted = false,
+    safeExtracted = false,
+    killer = null,
+    runTime = 0,
+    enemiesKilled = 0,
+    architectDefeated = false,
+    mode = null,
+    descentDepth = null,
+    phase = null,
+    streak = null
+  } = {}) {
     if (!this.data) return { newlyUnlocked: [], runSummary: null };
     this.data.runCount = sanitizeNonNegInt(this.data.runCount, 0) + 1;
     if (safeExtracted) {
@@ -1808,7 +1879,7 @@ const Meta = {
       );
     } else if (!extracted) {
       this.data.extractionStreak = 0;
-      if (killer && typeof killer === 'object' && killer.sectorId && killer.sectorId !== 'void') {
+      if (killer && typeof killer === 'object' && !killer.isHazard && killer.type !== 'hazard' && killer.sectorId && killer.sectorId !== 'void') {
         const zLvl = Math.max(1, sanitizeNonNegInt(killer.zoneLevel, 1));
         if (killer.isElite || killer.isBoss || zLvl >= 5) {
           const callsigns = ['VEX-PRIME', 'KRONOS-4', 'PYRO-NULL', 'AETHER-7', 'RAVEN-09', 'TALON-X', 'ORION-8'];
@@ -1830,12 +1901,62 @@ const Meta = {
       : ((typeof globalThis !== 'undefined' && globalThis.game) ? globalThis.game : null);
     const effectiveTime = Math.max(Number(runTime) || 0, activeGameObj ? (Number(activeGameObj.runTime) || 0) : 0);
     const effectiveKills = Math.max(Number(enemiesKilled) || 0, activeGameObj ? (Number(activeGameObj.enemiesKilled) || 0) : 0);
+    const didDefeatArchitect = Boolean(architectDefeated || (activeGameObj && activeGameObj._architectDefeatedThisRun));
     const meaningfulRun = Boolean(extracted || safeExtracted || effectiveTime > 0 || effectiveKills > 0);
     if (meaningfulRun) {
       this.recordLifetimeStat('runsCompleted', 1, 'inc', true);
       if (safeExtracted) {
         this.recordLifetimeStat('safeExtractions', 1, 'inc', true);
       }
+      const memMode = (typeof mode === 'string' && VALID_SUMMARY_MODES.includes(mode))
+        ? mode
+        : ((activeGameObj && activeGameObj.isDescentMode)
+            ? 'descent'
+            : ((activeGameObj && activeGameObj.isDailyRun) ? 'daily' : 'overworld'));
+      const memOutcome = didDefeatArchitect
+        ? 'architect_cleared'
+        : (safeExtracted ? 'safe_extraction' : (extracted ? 'extracted' : 'defeat'));
+      let memKillerType = '';
+      if (memOutcome === 'defeat') {
+        if (killer && typeof killer === 'object') {
+          if (killer.isHazard || killer.type === 'hazard') memKillerType = 'hazard';
+          else if (killer.isArchitectBoss) memKillerType = 'architect';
+          else if (killer.isNemesis) memKillerType = 'nemesis';
+          else if (killer.isCrucibleWarden) memKillerType = 'crucible_warden';
+          else if (killer.monolithElement) memKillerType = 'citadel';
+          else memKillerType = 'enemy';
+        } else {
+          memKillerType = 'enemy';
+        }
+      }
+      const memSectorId = memMode === 'descent'
+        ? ''
+        : ((killer && typeof killer.sectorId === 'string' && (killer.sectorId === 'void' || VALID_SHARD_ELEMENTS.includes(killer.sectorId)))
+            ? killer.sectorId
+            : ((activeGameObj && typeof activeGameObj.currentSectorId === 'string' && (activeGameObj.currentSectorId === 'void' || VALID_SHARD_ELEMENTS.includes(activeGameObj.currentSectorId)))
+                ? activeGameObj.currentSectorId
+                : 'void'));
+      const memCallsign = (memKillerType === 'nemesis' && killer && typeof killer.nemesisCallsign === 'string')
+        ? killer.nemesisCallsign
+        : '';
+      const rawDepth = (descentDepth !== null && descentDepth !== undefined)
+        ? descentDepth
+        : (memMode === 'descent' && activeGameObj ? activeGameObj.descentDepth : 0);
+      const rawPhase = (phase !== null && phase !== undefined)
+        ? phase
+        : ((activeGameObj && typeof activeGameObj.getActivePhaseConfig === 'function' && activeGameObj.getActivePhaseConfig()?.phase) || this.data.selectedPhase || 1);
+      const rawStreak = (streak !== null && streak !== undefined) ? streak : this.data.extractionStreak;
+      this.data.lastRunMemory = sanitizeLastRunMemory({
+        outcome: memOutcome,
+        mode: memMode,
+        killerType: memKillerType,
+        sectorId: memSectorId,
+        callsign: memCallsign,
+        descentDepth: rawDepth,
+        phase: rawPhase,
+        streak: rawStreak,
+        acknowledged: false
+      });
     }
     this.save();
 
@@ -1848,7 +1969,6 @@ const Meta = {
       : [];
     const hasHarmonicSequence = Boolean(activeStats && Array.isArray(activeStats.harmonicSequences) && activeStats.harmonicSequences.length > 0);
     const hasFractureKey = Boolean(activeGameObj && (activeGameObj.activeFractureKeyId || (typeof activeGameObj.getActiveFractureKeyDef === 'function' && activeGameObj.getActiveFractureKeyDef())));
-    const didDefeatArchitect = Boolean(architectDefeated || (activeGameObj && activeGameObj._architectDefeatedThisRun));
 
     if (
       meaningfulRun &&
@@ -1914,10 +2034,12 @@ const Meta = {
     if (!this.data.biomeMastery[element] || typeof this.data.biomeMastery[element] !== 'object') {
       this.data.biomeMastery[element] = { kills: 0, outpostCleared: false, bossDefeated: false };
     }
+    const prevKills = sanitizeNonNegInt(this.data.biomeMastery[element].kills, 0);
     const inc = Math.max(1, sanitizeNonNegInt(count, 1));
-    this.data.biomeMastery[element].kills = sanitizeNonNegInt(this.data.biomeMastery[element].kills, 0) + inc;
-    if (!deferSave) this.save();
-    return this.data.biomeMastery[element].kills;
+    const nextKills = prevKills + inc;
+    this.data.biomeMastery[element].kills = nextKills;
+    if (!deferSave || (prevKills < 150 && nextKills >= 150)) this.save();
+    return nextKills;
   },
 
   markBiomeOutpost(element) {

@@ -114,7 +114,9 @@ const defaultSave = {
   achievements: {
     unlocked: {},
     progress: {},
-    claimed: {}
+    claimed: {},
+    capstones: {},
+    capstoneClaimed: {}
   },
   lifetimeStats: {
     runsCompleted: 0,
@@ -136,6 +138,7 @@ const defaultSave = {
   lastRunSummary: null,
   bestRunSummary: null,
   bestDailySummary: null,
+  bestDescentSummary: null,
   lastRunMemory: null
 };
 
@@ -273,6 +276,7 @@ const VALID_SUMMARY_ELEMENT_COLORS = {
   void: '#00eeff'
 };
 const SUMMARY_BUILD_CODE_RE = /^NC2-[ODC][A-Z0-9]{1,16}-P[1-4]S[1-5]D\d{1,4}-K[0-9A-F]{1,2}-H[0-9A-F]{1,7}-R[0-9A-F]{1,3}-F[0-3]-[0-9A-F]{4}$/;
+const DESCENT_OVERWORLD_LEAK_RE = /\b(VOID SANCTUM|SANCTUM|CITADEL|CITADELS|OUTPOST|WANDERER|ARCHITECT|SECTOR|MONOLITH|MYTHIC VAULT|DAILY RIFT|WARP:LOCKED)\b/i;
 
 function sanitizeSignedDelta(val) {
   if (val === null || val === undefined || val === '') return null;
@@ -352,6 +356,20 @@ function sanitizeRunSummary(raw) {
     buildCode = '';
   }
 
+  const cleanRunHighlights = [];
+  if (Array.isArray(raw.runHighlights)) {
+    const seenHighlights = new Set();
+    for (const tag of raw.runHighlights) {
+      if (typeof tag !== 'string') continue;
+      const cleanTag = tag.replace(/[\r\n]+/g, ' ').trim().toUpperCase().slice(0, 24);
+      if (!cleanTag || seenHighlights.has(cleanTag)) continue;
+      if (raw.mode === 'descent' && DESCENT_OVERWORLD_LEAK_RE.test(cleanTag)) continue;
+      seenHighlights.add(cleanTag);
+      cleanRunHighlights.push(cleanTag);
+      if (cleanRunHighlights.length >= 3) break;
+    }
+  }
+
   const summary = {
     version: 'NC2',
     outcome: raw.outcome,
@@ -370,6 +388,12 @@ function sanitizeRunSummary(raw) {
     dps: sanitizeNonNegInt(raw.dps, 0),
     ehp: sanitizeNonNegInt(raw.ehp, 0),
     shield: sanitizeNonNegInt(raw.shield, 0),
+    totalDamageDealt: sanitizeNonNegInt(raw.totalDamageDealt, 0),
+    peakHit: sanitizeNonNegInt(raw.peakHit, 0),
+    citadelsCleared: raw.mode === 'descent' ? 0 : Math.min(7, sanitizeNonNegInt(raw.citadelsCleared, 0)),
+    capstoneTier: Math.min(4, sanitizeNonNegInt(raw.capstoneTier, 0)),
+    capstoneSeals: Math.min(6, sanitizeNonNegInt(raw.capstoneSeals, 0)),
+    runHighlights: cleanRunHighlights,
     featsUnlocked: sanitizeNonNegInt(raw.featsUnlocked, 0),
     featsTotal: Math.max(1, sanitizeNonNegInt(raw.featsTotal, 28)),
     activeKeystoneIds,
@@ -385,8 +409,10 @@ function sanitizeRunSummary(raw) {
     archetypeColor,
     pbDelta: sanitizeSignedDelta(raw.pbDelta),
     dailyDelta: sanitizeSignedDelta(raw.dailyDelta),
+    descentDelta: raw.mode === 'descent' ? sanitizeSignedDelta(raw.descentDelta) : null,
     isNewBest: Boolean(raw.isNewBest),
     isNewDailyBest: Boolean(raw.isNewDailyBest),
+    isNewDescentBest: raw.mode === 'descent' && Boolean(raw.isNewDescentBest),
     score: sanitizeNonNegInt(raw.score, 0),
     buildCode
   };
@@ -859,10 +885,43 @@ const Meta = {
       }
     }
 
+    const hasCapRegistry = typeof NeonSystems !== 'undefined' && NeonSystems && typeof NeonSystems.getCapstoneDef === 'function';
+    const rawCapstonesMap = (rawAch.capstones && typeof rawAch.capstones === 'object' && !Array.isArray(rawAch.capstones)) ? rawAch.capstones : {};
+    const rawCapClaimedMap = (rawAch.capstoneClaimed && typeof rawAch.capstoneClaimed === 'object' && !Array.isArray(rawAch.capstoneClaimed)) ? rawAch.capstoneClaimed : {};
+
+    const cleanCapstones = {};
+    for (const [rawId, val] of Object.entries(rawCapstonesMap)) {
+      if (typeof rawId !== 'string') continue;
+      const id = rawId.trim();
+      if (!id) continue;
+      if (hasCapRegistry && !NeonSystems.getCapstoneDef(id)) continue;
+      if (val === true || val === 'true') {
+        cleanCapstones[id] = 1;
+      } else {
+        const num = Number(val);
+        if (Number.isFinite(num) && num > 0) {
+          cleanCapstones[id] = Math.floor(num);
+        }
+      }
+    }
+
+    const cleanCapClaimed = {};
+    for (const [rawId, val] of Object.entries(rawCapClaimedMap)) {
+      if (typeof rawId !== 'string') continue;
+      const id = rawId.trim();
+      if (!id) continue;
+      if (hasCapRegistry && !NeonSystems.getCapstoneDef(id)) continue;
+      if (val === true || val === 1 || val === 'true') {
+        cleanCapClaimed[id] = true;
+      }
+    }
+
     this.data.achievements = {
       unlocked: cleanUnlocked,
       progress: cleanProgress,
-      claimed: cleanClaimed
+      claimed: cleanClaimed,
+      capstones: cleanCapstones,
+      capstoneClaimed: cleanCapClaimed
     };
 
     if (typeof NeonSystems !== 'undefined' && NeonSystems && typeof NeonSystems.evaluateAchievements === 'function') {
@@ -874,6 +933,10 @@ const Meta = {
     this.data.bestDailySummary = sanitizeRunSummary(this.data.bestDailySummary);
     if (this.data.bestDailySummary && this.data.bestDailySummary.mode !== 'daily') {
       this.data.bestDailySummary = null;
+    }
+    this.data.bestDescentSummary = sanitizeRunSummary(this.data.bestDescentSummary);
+    if (this.data.bestDescentSummary && this.data.bestDescentSummary.mode !== 'descent') {
+      this.data.bestDescentSummary = null;
     }
     this.data.lastRunMemory = sanitizeLastRunMemory(this.data.lastRunMemory);
   },
@@ -1800,14 +1863,22 @@ const Meta = {
     const prevBest = sanitizeRunSummary(this.data.bestRunSummary);
     const rawPrevDaily = sanitizeRunSummary(this.data.bestDailySummary);
     const prevDaily = (rawPrevDaily && rawPrevDaily.mode === 'daily') ? rawPrevDaily : null;
+    const rawPrevDescent = sanitizeRunSummary(this.data.bestDescentSummary);
+    const prevDescent = (rawPrevDescent && rawPrevDescent.mode === 'descent') ? rawPrevDescent : null;
 
     const rs = (typeof NeonSystems !== 'undefined' && NeonSystems && NeonSystems.RunSummary) ? NeonSystems.RunSummary : null;
     if (rs && typeof rs.compareAgainstRecords === 'function') {
-      const compared = rs.compareAgainstRecords(clean, { bestRunSummary: prevBest, bestDailySummary: prevDaily });
+      const compared = rs.compareAgainstRecords(clean, {
+        bestRunSummary: prevBest,
+        bestDailySummary: prevDaily,
+        bestDescentSummary: prevDescent
+      });
       clean.pbDelta = compared.pbDelta;
       clean.dailyDelta = compared.dailyDelta;
+      clean.descentDelta = clean.mode === 'descent' ? sanitizeSignedDelta(compared.descentDelta) : null;
       clean.isNewBest = compared.isNewBest;
       clean.isNewDailyBest = compared.isNewDailyBest;
+      clean.isNewDescentBest = Boolean(clean.mode === 'descent' && prevDescent && compared.isNewDescentBest);
     } else {
       const isBetterPair = (cand, prev) => (!prev
         || cand.score > prev.score
@@ -1824,6 +1895,13 @@ const Meta = {
         clean.dailyDelta = null;
         clean.isNewDailyBest = false;
       }
+      if (clean.mode === 'descent') {
+        clean.descentDelta = prevDescent ? (clean.score - prevDescent.score) : null;
+        clean.isNewDescentBest = prevDescent ? isBetterPair(clean, prevDescent) : false;
+      } else {
+        clean.descentDelta = null;
+        clean.isNewDescentBest = false;
+      }
     }
 
     this.data.lastRunSummary = clean;
@@ -1832,6 +1910,11 @@ const Meta = {
       this.data.bestDailySummary = clean.isNewDailyBest ? { ...clean } : prevDaily;
     } else {
       this.data.bestDailySummary = prevDaily;
+    }
+    if (clean.mode === 'descent') {
+      this.data.bestDescentSummary = (!prevDescent || clean.isNewDescentBest) ? { ...clean } : prevDescent;
+    } else {
+      this.data.bestDescentSummary = prevDescent;
     }
     if (!opts || !opts.deferSave) {
       this.save();
@@ -1867,9 +1950,10 @@ const Meta = {
     mode = null,
     descentDepth = null,
     phase = null,
-    streak = null
+    streak = null,
+    bestKillStreak = null
   } = {}) {
-    if (!this.data) return { newlyUnlocked: [], runSummary: null };
+    if (!this.data) return { newlyUnlocked: [], newlyUnlockedCapstones: [], runSummary: null };
     this.data.runCount = sanitizeNonNegInt(this.data.runCount, 0) + 1;
     if (safeExtracted) {
       this.data.extractionStreak = sanitizeNonNegInt(this.data.extractionStreak, 0) + 1;
@@ -1901,12 +1985,19 @@ const Meta = {
       : ((typeof globalThis !== 'undefined' && globalThis.game) ? globalThis.game : null);
     const effectiveTime = Math.max(Number(runTime) || 0, activeGameObj ? (Number(activeGameObj.runTime) || 0) : 0);
     const effectiveKills = Math.max(Number(enemiesKilled) || 0, activeGameObj ? (Number(activeGameObj.enemiesKilled) || 0) : 0);
+    const effectiveBestStreak = Math.max(
+      sanitizeNonNegInt(bestKillStreak, 0),
+      activeGameObj ? sanitizeNonNegInt(activeGameObj.bestKillStreak, 0) : 0
+    );
     const didDefeatArchitect = Boolean(architectDefeated || (activeGameObj && activeGameObj._architectDefeatedThisRun));
     const meaningfulRun = Boolean(extracted || safeExtracted || effectiveTime > 0 || effectiveKills > 0);
     if (meaningfulRun) {
       this.recordLifetimeStat('runsCompleted', 1, 'inc', true);
       if (safeExtracted) {
         this.recordLifetimeStat('safeExtractions', 1, 'inc', true);
+      }
+      if (effectiveBestStreak > 0) {
+        this.recordLifetimeStat('bestKillStreak', effectiveBestStreak, 'max', true);
       }
       const memMode = (typeof mode === 'string' && VALID_SUMMARY_MODES.includes(mode))
         ? mode
@@ -1961,6 +2052,7 @@ const Meta = {
     this.save();
 
     let newlyUnlocked = [];
+    let newlyUnlockedCapstones = [];
     const activeStats = (activeGameObj && activeGameObj.statManager && typeof activeGameObj.statManager.getCurrentStats === 'function')
       ? activeGameObj.statManager.getCurrentStats()
       : null;
@@ -1982,7 +2074,7 @@ const Meta = {
         runTime: effectiveTime,
         enemiesKilled: effectiveKills,
         killStreak: activeGameObj ? (Number(activeGameObj.killStreak) || 0) : 0,
-        bestKillStreak: activeGameObj ? (Number(activeGameObj.bestKillStreak) || 0) : 0,
+        bestKillStreak: effectiveBestStreak,
         descentDepth: activeGameObj ? (Number(activeGameObj.descentDepth) || 1) : 1,
         runWandererMet: Boolean(activeGameObj && activeGameObj._runWandererMet),
         runMythicVault: Boolean(activeGameObj && activeGameObj._runMythicVault),
@@ -1998,6 +2090,9 @@ const Meta = {
       });
       if (res && Array.isArray(res.newlyUnlocked)) {
         newlyUnlocked = res.newlyUnlocked;
+      }
+      if (res && Array.isArray(res.newlyUnlockedCapstones)) {
+        newlyUnlockedCapstones = res.newlyUnlockedCapstones;
       }
     }
 
@@ -2019,7 +2114,7 @@ const Meta = {
       runSummary = this.recordRunSummary(snap);
     }
 
-    return { newlyUnlocked, runSummary };
+    return { newlyUnlocked, newlyUnlockedCapstones, runSummary };
   },
 
   clearNemesis() {
@@ -2230,18 +2325,21 @@ const Meta = {
     if (hasAchRegistry && !def) {
       return { unlocked: false, alreadyUnlocked: false, rewardGranted: false, rewards: null };
     }
-    if (!this.data.achievements || typeof this.data.achievements !== 'object') {
-      this.data.achievements = { unlocked: {}, progress: {}, claimed: {} };
+    if (!this.data.achievements || typeof this.data.achievements !== 'object' || Array.isArray(this.data.achievements)) {
+      this.data.achievements = { unlocked: {}, progress: {}, claimed: {}, capstones: {}, capstoneClaimed: {} };
     }
-    if (!this.data.achievements.unlocked || typeof this.data.achievements.unlocked !== 'object') this.data.achievements.unlocked = {};
-    if (!this.data.achievements.progress || typeof this.data.achievements.progress !== 'object') this.data.achievements.progress = {};
-    if (!this.data.achievements.claimed || typeof this.data.achievements.claimed !== 'object') this.data.achievements.claimed = {};
+    if (!this.data.achievements.unlocked || typeof this.data.achievements.unlocked !== 'object' || Array.isArray(this.data.achievements.unlocked)) this.data.achievements.unlocked = {};
+    if (!this.data.achievements.progress || typeof this.data.achievements.progress !== 'object' || Array.isArray(this.data.achievements.progress)) this.data.achievements.progress = {};
+    if (!this.data.achievements.claimed || typeof this.data.achievements.claimed !== 'object' || Array.isArray(this.data.achievements.claimed)) this.data.achievements.claimed = {};
+    if (!this.data.achievements.capstones || typeof this.data.achievements.capstones !== 'object' || Array.isArray(this.data.achievements.capstones)) this.data.achievements.capstones = {};
+    if (!this.data.achievements.capstoneClaimed || typeof this.data.achievements.capstoneClaimed !== 'object' || Array.isArray(this.data.achievements.capstoneClaimed)) this.data.achievements.capstoneClaimed = {};
 
     const ach = this.data.achievements;
     const wasUnlocked = Boolean(ach.unlocked[cleanId]);
     const wasClaimed = Boolean(ach.claimed[cleanId]);
     const silent = Boolean(opts && opts.silent);
     const deferSave = Boolean(opts && opts.deferSave);
+    const skipCapstones = Boolean(opts && opts.skipCapstones);
 
     if (!wasUnlocked) {
       ach.unlocked[cleanId] = Date.now() || 1;
@@ -2252,12 +2350,10 @@ const Meta = {
 
     const reward = (rewardOverride && typeof rewardOverride === 'object') ? rewardOverride : ((def && def.reward) || null);
     let rewardGranted = false;
+    let savedByCurrency = false;
 
     if (silent) {
       if (!wasClaimed) ach.claimed[cleanId] = true;
-      if (!deferSave && (!wasUnlocked || !wasClaimed)) {
-        this.save();
-      }
     } else if (!wasClaimed) {
       ach.claimed[cleanId] = true;
       if (reward && typeof reward === 'object') {
@@ -2285,14 +2381,30 @@ const Meta = {
         }
         if (matter > 0) {
           this.addCurrency(matter);
-        } else if (!deferSave) {
-          this.save();
+          savedByCurrency = true;
         }
         rewardGranted = Boolean(attrPts > 0 || perkPts > 0 || crystals > 0 || matter > 0 || hasValidKey);
-      } else if (!deferSave) {
-        this.save();
       }
-    } else if (!wasUnlocked && !deferSave) {
+    }
+
+    let capRes = { newlyUnlocked: [], updated: false, savedByCurrency: false };
+    let capSavedByCurrency = false;
+    if (
+      !skipCapstones &&
+      !wasUnlocked &&
+      typeof NeonSystems !== 'undefined' &&
+      NeonSystems &&
+      typeof NeonSystems.evaluateCapstones === 'function'
+    ) {
+      const evalRes = NeonSystems.evaluateCapstones(this, { silent, deferSave: true });
+      if (evalRes && typeof evalRes === 'object') {
+        capRes = evalRes;
+        capSavedByCurrency = Boolean(!silent && evalRes.savedByCurrency);
+      }
+    }
+
+    const needsSave = !wasUnlocked || !wasClaimed || capRes.updated;
+    if (!deferSave && needsSave && !capSavedByCurrency && (silent || !savedByCurrency || capRes.updated)) {
       this.save();
     }
 
@@ -2300,7 +2412,8 @@ const Meta = {
       unlocked: !wasUnlocked,
       alreadyUnlocked: wasUnlocked,
       rewardGranted,
-      rewards: rewardGranted ? reward : null
+      rewards: rewardGranted ? reward : null,
+      newlyUnlockedCapstones: Array.isArray(capRes.newlyUnlocked) ? capRes.newlyUnlocked : []
     };
   },
 
@@ -2308,14 +2421,26 @@ const Meta = {
     if (typeof NeonSystems !== 'undefined' && NeonSystems && typeof NeonSystems.getAchievementProgressSnapshot === 'function') {
       return NeonSystems.getAchievementProgressSnapshot(this);
     }
-    const unlockedMap = (this.data && this.data.achievements && this.data.achievements.unlocked) ? this.data.achievements.unlocked : {};
+    const ach = (this.data && this.data.achievements && typeof this.data.achievements === 'object') ? this.data.achievements : {};
+    const unlockedMap = (ach.unlocked && typeof ach.unlocked === 'object') ? ach.unlocked : {};
     const unlockedCount = Object.keys(unlockedMap).length;
     return {
       unlockedCount,
       totalCount: 28,
       pct: Math.round((unlockedCount / 28) * 100),
       byCategory: {},
-      items: []
+      items: [],
+      capstones: {
+        unlockedCount: 0,
+        totalCount: 10,
+        sealsUnlocked: 0,
+        sealsTotal: 6,
+        tiersUnlocked: 0,
+        tiersTotal: 4,
+        categories: [],
+        tiers: [],
+        nextTier: null
+      }
     };
   }
 };

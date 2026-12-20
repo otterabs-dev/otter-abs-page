@@ -32,18 +32,36 @@ function _pushEntityParticle(activeGame, x, y, color, priority = false, opts = n
   return null;
 }
 
+function _resolveEntitySpatialAudio(worldX, worldY, activeGame, maxDist = 920) {
+  if (typeof NeonAudio !== 'undefined' && NeonAudio && activeGame && activeGame.player) {
+    const refX = activeGame.player.x;
+    const refY = activeGame.player.y;
+    if (typeof NeonAudio.computeSpatialMix === 'function') {
+      const mix = NeonAudio.computeSpatialMix(worldX, worldY, refX, refY, 600, maxDist);
+      if (mix && Number.isFinite(mix.pan) && Number.isFinite(mix.gainScale)) {
+        return mix;
+      }
+    }
+    if (typeof NeonAudio.computeStereoPan === 'function') {
+      return { pan: NeonAudio.computeStereoPan(worldX, refX, 600), gainScale: 1.0 };
+    }
+  }
+  return { pan: 0, gainScale: 1.0 };
+}
+
 function _emitEnemyThreatAudio(kind, worldX, worldY, activeGame, maxDist = 850) {
   if (typeof NeonAudio === 'undefined' || !NeonAudio || typeof NeonAudio.playEnemyThreat !== 'function') return;
   let pan = 0;
+  let gainScale = 1.0;
   if (activeGame && activeGame.player) {
     if (Number.isFinite(maxDist) && !(Math.hypot(activeGame.player.x - worldX, activeGame.player.y - worldY) <= maxDist)) {
       return;
     }
-    if (typeof NeonAudio.computeStereoPan === 'function') {
-      pan = NeonAudio.computeStereoPan(worldX, activeGame.player.x, 600);
-    }
+    const spatial = _resolveEntitySpatialAudio(worldX, worldY, activeGame, Number.isFinite(maxDist) ? maxDist : 920);
+    pan = spatial.pan;
+    gainScale = spatial.gainScale;
   }
-  NeonAudio.playEnemyThreat(kind, pan);
+  NeonAudio.playEnemyThreat(kind, pan, gainScale);
 }
 
 class Entity {
@@ -2956,6 +2974,14 @@ class Enemy extends Entity {
     }
 
     const isHighTier = Boolean(this.isElite || this.type === 'shieldbearer' || isAegis);
+    if (!this.isBoss && !this.markedForDeletion && isHighTier && activeGame && typeof activeGame.triggerHitstop === 'function') {
+      activeGame.triggerHitstop(
+        activeGame.isDescentMode ? 0.028 : 0.044,
+        0.12,
+        isAegis ? 'enemy_aegis_shatter' : 'enemy_shield_shatter',
+        { priority: 2, cooldown: 0.28, zoomKick: 0.008 }
+      );
+    }
     const shardCount = this.isBoss ? 10 : (isHighTier ? 8 : 6);
     const baseSpd = this.isBoss ? 250 : (isHighTier ? 215 : 185);
     const shardRad = this.isBoss ? 3.2 : (isHighTier ? 2.7 : 2.3);
@@ -3057,6 +3083,18 @@ class Enemy extends Entity {
         if (finalDamage <= 0) return;
     }
     
+    if (!this.markedForDeletion && this.hp > 0 && Number.isFinite(finalDamage) && finalDamage > 0) {
+        const actualHpDmg = Math.max(0, Math.min(this.hp, finalDamage));
+        if (actualHpDmg > 0 && globalThis.game) {
+            const prevTotal = Number.isFinite(globalThis.game._runTotalDamage) ? globalThis.game._runTotalDamage : 0;
+            globalThis.game._runTotalDamage = prevTotal + actualHpDmg;
+            const prevPeak = Number.isFinite(globalThis.game._runPeakHit) ? globalThis.game._runPeakHit : 0;
+            if (!(options && options.isDot) && actualHpDmg > prevPeak) {
+                globalThis.game._runPeakHit = actualHpDmg;
+            }
+        }
+    }
+
     this.hp -= finalDamage;
     this.hitFlashTimer = 0.08;
     if (this.hp <= 0) {
@@ -3662,9 +3700,37 @@ class Projectile extends Entity {
 }
 
 class XPOrb extends Entity {
-  constructor(x, y, value) {
+  constructor(x, y, value, mergeCount = 1) {
     super(x, y, 6, '#ffff00');
-    this.value = value;
+    this.reset(x, y, value, mergeCount);
+  }
+  _syncVisualTier() {
+    const val = (Number.isFinite(this.value) && this.value > 0) ? this.value : 0;
+    if (val >= 200) {
+      this.color = '#00ffff';
+      this.baseColor = '#00ffff';
+      this.radius = 9.5;
+    } else if (val >= 50) {
+      this.color = '#ffaa22';
+      this.baseColor = '#ffaa22';
+      this.radius = 7.5;
+    } else {
+      this.color = '#ffff00';
+      this.baseColor = '#ffff00';
+      this.radius = 6;
+    }
+    return this;
+  }
+  reset(x, y, value, mergeCount = 1) {
+    this.x = Number.isFinite(x) ? x : 0;
+    this.y = Number.isFinite(y) ? y : 0;
+    this.vx = 0;
+    this.vy = 0;
+    this.markedForDeletion = false;
+    this.value = (Number.isFinite(value) && value >= 0) ? value : 0;
+    this.mergeCount = (Number.isFinite(mergeCount) && mergeCount >= 1) ? Math.floor(mergeCount) : 1;
+    this._syncVisualTier();
+    return this;
   }
 }
 
@@ -3703,8 +3769,18 @@ class BossCoreOrb extends Entity {
 
 class Particle extends Entity {
   constructor(x, y, color, opts = null) {
-    const r = (opts && Number.isFinite(opts.radius)) ? opts.radius : (Math.random() * 3 + 1);
-    super(x, y, r, color);
+    super(x, y, 2, color);
+    this.reset(x, y, color, opts);
+  }
+  reset(x, y, color, opts = null) {
+    const r = (opts && Number.isFinite(opts.radius) && opts.radius >= 0) ? opts.radius : (Math.random() * 3 + 1);
+    const col = (typeof color === 'string' && color.length > 0) ? color : '#ffffff';
+    this.x = Number.isFinite(x) ? x : 0;
+    this.y = Number.isFinite(y) ? y : 0;
+    this.radius = r;
+    this.color = col;
+    this.baseColor = col;
+    this.markedForDeletion = false;
     if (opts && Number.isFinite(opts.vx) && Number.isFinite(opts.vy)) {
       this.vx = opts.vx;
       this.vy = opts.vy;
@@ -3714,7 +3790,8 @@ class Particle extends Entity {
       this.vx = Math.cos(angle) * speed;
       this.vy = Math.sin(angle) * speed;
     }
-    this.life = (opts && Number.isFinite(opts.life)) ? opts.life : 1.0;
+    this.life = (opts && Number.isFinite(opts.life)) ? Math.max(0, opts.life) : 1.0;
+    return this;
   }
   update(dt) {
     super.update(dt);
@@ -3786,12 +3863,40 @@ class Lightning extends Entity {
   }
 }
 
+const _DEFAULT_PROC_OPTS = Object.freeze({
+  radiusMult: 1.0,
+  ignoreShieldAndResist: 0,
+  burnDamageMult: 1.0,
+  statusDurMult: 1.0,
+  stats: null
+});
+
+function _normalizeProcOpts(opts) {
+  if (!opts || typeof opts !== 'object') return _DEFAULT_PROC_OPTS;
+  return {
+    radiusMult: (Number.isFinite(opts.radiusMult) && opts.radiusMult > 0) ? Math.min(2.5, opts.radiusMult) : 1.0,
+    ignoreShieldAndResist: (Number.isFinite(opts.ignoreShieldAndResist) && opts.ignoreShieldAndResist > 0) ? Math.min(0.65, opts.ignoreShieldAndResist) : 0,
+    burnDamageMult: (Number.isFinite(opts.burnDamageMult) && opts.burnDamageMult > 0) ? opts.burnDamageMult : 1.0,
+    statusDurMult: (Number.isFinite(opts.statusDurMult) && opts.statusDurMult > 0) ? opts.statusDurMult : 1.0,
+    stats: opts.stats || null
+  };
+}
+
 class BlackHole extends Entity {
-  constructor(x, y, level, baseDamage = null) {
-    super(x, y, 20 + level * 5, '#000000');
+  constructor(x, y, level, baseDamage = null, opts = null) {
+    const procOpts = _normalizeProcOpts(opts);
+    super(x, y, (20 + level * 5) * procOpts.radiusMult, '#000000');
     this.life = 3.0 + level; 
     this.pullStrength = 100 + level * 50;
     this.damage = Number.isFinite(baseDamage) ? Math.max(20, baseDamage) : 100;
+    this.radiusMult = procOpts.radiusMult;
+    this.ignoreShieldAndResist = procOpts.ignoreShieldAndResist;
+    this.burnDamageMult = procOpts.burnDamageMult;
+    this.statusDurMult = procOpts.statusDurMult;
+    this.stats = procOpts.stats;
+    this._dotDmgOpts = this.ignoreShieldAndResist > 0
+      ? { isDot: true, ignoreShieldAndResist: this.ignoreShieldAndResist }
+      : { isDot: true };
   }
   update(dt, enemiesOrBroadphase, scratchOut = _entityQueryScratch) {
     this.life -= dt;
@@ -3802,17 +3907,25 @@ class BlackHole extends Entity {
     const list = _isBroadphase(enemiesOrBroadphase)
       ? enemiesOrBroadphase.queryRadiusInto(this.x, this.y, this.radius * 5, scratchOut || _entityQueryScratch, false)
       : (enemiesOrBroadphase || []);
+    const activeGame = this.stats
+      ? ((typeof game !== 'undefined' && game) ? game : (typeof globalThis !== 'undefined' ? globalThis.game : null))
+      : null;
     for (const enemy of list) {
-      if (enemy.markedForDeletion) continue;
+      if (!enemy || enemy.markedForDeletion) continue;
       const dx = this.x - enemy.x;
       const dy = this.y - enemy.y;
       const dist = Math.hypot(dx, dy);
-      if (dist > 0 && dist < this.radius * 5) {
-        const bossPull = enemy.isBoss ? ((enemy._bossDash || (enemy._bossLockHeading || 0) > 0) ? 0 : 0.06) : 1.0;
-        enemy.x += (dx / dist) * this.pullStrength * bossPull * dt;
-        enemy.y += (dy / dist) * this.pullStrength * bossPull * dt;
+      if (dist < this.radius * 5) {
+        if (dist > 0) {
+          const bossPull = enemy.isBoss ? ((enemy._bossDash || (enemy._bossLockHeading || 0) > 0) ? 0 : 0.06) : 1.0;
+          enemy.x += (dx / dist) * this.pullStrength * bossPull * dt;
+          enemy.y += (dy / dist) * this.pullStrength * bossPull * dt;
+        }
         if (dist < this.radius) {
-            enemy.takeDamage(this.damage * dt, { isDot: true });
+            const synMult = (this.stats && activeGame && typeof activeGame.getTargetSynergyMult === 'function')
+              ? activeGame.getTargetSynergyMult(enemy, this.stats, { isProc: true })
+              : 1.0;
+            enemy.takeDamage(this.damage * synMult * dt, this._dotDmgOpts);
         }
       }
     }
@@ -3844,15 +3957,24 @@ class BlackHole extends Entity {
 }
 
 class AcidPool extends Entity {
-    constructor(x, y, level, type = "acid", baseDamage = null) {
+    constructor(x, y, level, type = "acid", baseDamage = null, opts = null) {
       let color = 'rgba(0, 255, 0, 0.4)';
       if (type === "fire") color = 'rgba(255, 60, 0, 0.4)'; // Nicer fire color
       if (type === "ice") color = 'rgba(150, 255, 255, 0.1)';
       
+      const procOpts = _normalizeProcOpts(opts);
       super(x, y, type === "fire" ? 15 : 40 + level * 10, color);
       this.life = type === "fire" ? 4.0 : 3.0; // Fire stays much longer now
       this.damage = Number.isFinite(baseDamage) ? Math.max(10 * level, baseDamage) : 10 * level;
       this.type = type;
+      this.radiusMult = procOpts.radiusMult;
+      this.ignoreShieldAndResist = procOpts.ignoreShieldAndResist;
+      this.burnDamageMult = procOpts.burnDamageMult;
+      this.statusDurMult = procOpts.statusDurMult;
+      this.stats = procOpts.stats;
+      this._dotDmgOpts = this.ignoreShieldAndResist > 0
+        ? { isDot: true, ignoreShieldAndResist: this.ignoreShieldAndResist }
+        : { isDot: true };
     }
     update(dt, enemiesOrBroadphase, scratchOut = _entityQueryScratch) {
       this.life -= dt;
@@ -3863,19 +3985,33 @@ class AcidPool extends Entity {
       const list = _isBroadphase(enemiesOrBroadphase)
         ? enemiesOrBroadphase.queryRadiusInto(this.x, this.y, this.radius, scratchOut || _entityQueryScratch, false)
         : (enemiesOrBroadphase || []);
+      const activeGame = this.stats
+        ? ((typeof game !== 'undefined' && game) ? game : (typeof globalThis !== 'undefined' ? globalThis.game : null))
+        : null;
       for (const enemy of list) {
-        if (enemy.markedForDeletion) continue;
+        if (!enemy || enemy.markedForDeletion) continue;
         const dist = Math.hypot(this.x - enemy.x, this.y - enemy.y);
         if (dist < this.radius) {
+            const synMult = (this.stats && activeGame && typeof activeGame.getTargetSynergyMult === 'function')
+              ? activeGame.getTargetSynergyMult(enemy, this.stats, { isProc: true })
+              : 1.0;
             if (this.type === "fire") {
-                enemy.takeDamage(this.damage * 0.6 * dt, { isDot: true });
-                if (!enemy.dots.some(d => d.type === "burn")) {
-                    enemy.applyDot(this.damage, 1.5, "burn");
+                enemy.takeDamage(this.damage * 0.6 * synMult * dt, this._dotDmgOpts);
+                if (Array.isArray(enemy.dots) && !enemy.dots.some(d => d && d.type === "burn")) {
+                    const burnDmg = this.damage * this.burnDamageMult;
+                    const burnDur = 1.5 * this.statusDurMult;
+                    if (activeGame && typeof activeGame._applyScaledDot === 'function') {
+                        activeGame._applyScaledDot(enemy, burnDmg, burnDur, "burn");
+                    } else if (typeof enemy.applyDot === 'function') {
+                        enemy.applyDot(burnDmg, burnDur, "burn");
+                    }
                 }
             } else if (this.type === "ice") {
-                enemy.status.chilled = 0.5;
+                if (enemy.status) {
+                    enemy.status.chilled = Math.max(enemy.status.chilled || 0, 0.5 * this.statusDurMult);
+                }
             } else {
-                enemy.takeDamage(this.damage * dt, { isDot: true });
+                enemy.takeDamage(this.damage * synMult * dt, this._dotDmgOpts);
             }
         }
       }
@@ -3889,11 +4025,20 @@ class AcidPool extends Entity {
 }
 
 class Meteor extends Entity {
-    constructor(x, y, damage) {
-        super(x, y, 90, 'rgba(255, 0, 0, 0.2)'); // Target indicator
+    constructor(x, y, damage, opts = null) {
+        const procOpts = _normalizeProcOpts(opts);
+        super(x, y, 90 * procOpts.radiusMult, 'rgba(255, 0, 0, 0.2)'); // Target indicator
         this.damage = damage;
         this.life = 0.75; // 0.75s delay
         this.exploded = false;
+        this.radiusMult = procOpts.radiusMult;
+        this.ignoreShieldAndResist = procOpts.ignoreShieldAndResist;
+        this.burnDamageMult = procOpts.burnDamageMult;
+        this.statusDurMult = procOpts.statusDurMult;
+        this.stats = procOpts.stats;
+        this._hitDmgOpts = this.ignoreShieldAndResist > 0
+          ? { ignoreShieldAndResist: this.ignoreShieldAndResist }
+          : null;
     }
     update(dt, enemiesOrBroadphase, particles, scratchOut = _entityQueryScratch) {
         this.life -= dt;
@@ -3902,6 +4047,10 @@ class Meteor extends Entity {
             this.markedForDeletion = true;
             
             const activeGame = (typeof game !== 'undefined' && game) ? game : globalThis.game;
+            if (typeof NeonAudio !== 'undefined' && NeonAudio && typeof NeonAudio.playAbilityProc === 'function') {
+                const spatial = _resolveEntitySpatialAudio(this.x, this.y, activeGame, 920);
+                NeonAudio.playAbilityProc('meteor_impact', 'fire', spatial.pan, spatial.gainScale);
+            }
             const pCap = (activeGame && typeof activeGame.getParticleBudget === 'function')
               ? Math.min(250, activeGame.getParticleBudget())
               : 250;
@@ -3917,9 +4066,24 @@ class Meteor extends Entity {
               ? enemiesOrBroadphase.queryRadiusInto(this.x, this.y, this.radius, scratchOut || _entityQueryScratch, false)
               : (enemiesOrBroadphase || []);
             for (const enemy of list) {
+                if (!enemy || enemy.markedForDeletion) continue;
                 if (Math.hypot(this.x - enemy.x, this.y - enemy.y) < this.radius) {
-                    enemy.takeDamage(this.damage);
-                    enemy.applyDot(this.damage * 0.3, 3.0, "burn");
+                    const wasBurning = Array.isArray(enemy.dots) && enemy.dots.some(d => d && d.type === 'burn');
+                    const synMult = (this.stats && activeGame && typeof activeGame.getTargetSynergyMult === 'function')
+                      ? activeGame.getTargetSynergyMult(enemy, this.stats, { isProc: true })
+                      : 1.0;
+                    const hitDmg = this.damage * synMult;
+                    enemy.takeDamage(hitDmg, this._hitDmgOpts);
+                    const burnDmg = hitDmg * 0.3 * this.burnDamageMult;
+                    const burnDur = 3.0 * this.statusDurMult;
+                    if (activeGame && typeof activeGame._applyScaledDot === 'function') {
+                        activeGame._applyScaledDot(enemy, burnDmg, burnDur, "burn");
+                    } else if (typeof enemy.applyDot === 'function') {
+                        enemy.applyDot(burnDmg, burnDur, "burn");
+                    }
+                    if (this.stats && activeGame && typeof activeGame._triggerThermalFlare === 'function') {
+                        activeGame._triggerThermalFlare(enemy, this.stats, wasBurning, this._hitDmgOpts);
+                    }
                 }
             }
         }
@@ -4018,10 +4182,12 @@ class Turret extends Entity {
             const list = bp
               ? bp.queryRadiusInto(this.x, this.y, 780, (game && game._broadphaseEntityScratch) || _entityQueryScratch, false)
               : (game && game.enemies ? game.enemies : []);
+            const hasScorer = Boolean(game && typeof game._scoreAimTarget === 'function');
+            const curAim = game ? (game._aimTarget || null) : null;
             let nearest = null;
-            let minDist = Infinity;
+            let minScore = Infinity;
             let nearestWarmup = null;
-            let minWarmupDist = Infinity;
+            let minWarmupScore = Infinity;
             for (const e of list) {
                 if (!e || e.markedForDeletion || e._sectorSuspended || e.retreatingForBoss || e.x < 0 || e.x > worldW || e.y < 0 || e.y > worldH) continue;
                 if (e.aggroed === false && Math.hypot(e.x - game.player.x, e.y - game.player.y) > (e.aggroRadius || 430) + 25) continue;
@@ -4036,13 +4202,14 @@ class Turret extends Entity {
                 }
                 const dist = Math.hypot(e.x - this.x, e.y - this.y);
                 if (dist <= 780) {
+                    const score = hasScorer ? game._scoreAimTarget(e, dist, curAim) : dist;
                     if ((e._spawnWarmupTimer || 0) > 0) {
-                        if (dist < minWarmupDist) {
-                            minWarmupDist = dist;
+                        if (score < minWarmupScore) {
+                            minWarmupScore = score;
                             nearestWarmup = e;
                         }
-                    } else if (dist < minDist) {
-                        minDist = dist;
+                    } else if (score < minScore) {
+                        minScore = score;
                         nearest = e;
                     }
                 }
@@ -4056,9 +4223,12 @@ class Turret extends Entity {
                     if (at.x < 0 || at.x > worldW || at.y < 0 || at.y > worldH) continue;
                     if (checkDivider && game.world.crossesSectorDivider(this.x, this.y, at.x, at.y)) continue;
                     const dist = Math.hypot(at.x - this.x, at.y - this.y);
-                    if (dist <= 780 && dist < minDist) {
-                        minDist = dist;
-                        nearest = at;
+                    if (dist <= 780) {
+                        const score = hasScorer ? game._scoreAimTarget(at, dist, curAim) : dist;
+                        if (score < minScore) {
+                            minScore = score;
+                            nearest = at;
+                        }
                     }
                 }
             }

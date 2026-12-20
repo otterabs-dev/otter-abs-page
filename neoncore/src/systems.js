@@ -3661,11 +3661,230 @@ const NeonSystems = (() => {
       return null;
     }
 
+    const ARCHITECT_KEYSTONE_PRIORITY = Object.freeze([
+      'avatar_of_fire',
+      'chaos_inoculation',
+      'ancestral_bond',
+      'glass_cannon',
+      'crimson_dance'
+    ]);
+
+    function _freezeBossBark(id, eventKind, speaker, color, text) {
+      return Object.freeze({ id, eventKind, speaker, color, text });
+    }
+
+    const ARCHITECT_ENTRY_BARKS = Object.freeze({
+      avatar_of_fire: _freezeBossBark(
+        'bark_architect_entry_avatar_of_fire',
+        'architect_entry',
+        'THE ARCHITECT',
+        '#ffd700',
+        'Thermal conversion detected; your narrow flame still bends to my grid.'
+      ),
+      chaos_inoculation: _freezeBossBark(
+        'bark_architect_entry_chaos_inoculation',
+        'architect_entry',
+        'THE ARCHITECT',
+        '#ffd700',
+        'One hull point remains; precision alone separates your frame from silence.'
+      ),
+      ancestral_bond: _freezeBossBark(
+        'bark_architect_entry_ancestral_bond',
+        'architect_entry',
+        'THE ARCHITECT',
+        '#ffd700',
+        'Proxies fight in your place; I will measure the builder behind the echo.'
+      ),
+      glass_cannon: _freezeBossBark(
+        'bark_architect_entry_glass_cannon',
+        'architect_entry',
+        'THE ARCHITECT',
+        '#ffd700',
+        'All armor traded for velocity; one clean vector ends this experiment.'
+      ),
+      crimson_dance: _freezeBossBark(
+        'bark_architect_entry_crimson_dance',
+        'architect_entry',
+        'THE ARCHITECT',
+        '#ffd700',
+        'Layered bleed vectors logged; open fractures still obey my containment lattice.'
+      ),
+      harmonic: _freezeBossBark(
+        'bark_architect_entry_harmonic',
+        'architect_entry',
+        'THE ARCHITECT',
+        '#ffd700',
+        'Harmonic resonance active; let us test if melody survives containment.'
+      ),
+      returning: _freezeBossBark(
+        'bark_architect_entry_returning',
+        'architect_entry',
+        'THE ARCHITECT',
+        '#ffd700',
+        'Prior breach logged; the spire remembers every vector you brought.'
+      ),
+      base: _freezeBossBark(
+        'bark_architect_entry_base',
+        'architect_entry',
+        'THE ARCHITECT',
+        '#ffd700',
+        'Step inside the containment grid; show me if your build deserves an answer.'
+      )
+    });
+
+    const ARCHITECT_ENTRY_PHASE_BARKS = Object.freeze({
+      2: _freezeBossBark(
+        'bark_architect_entry_p2',
+        'architect_entry',
+        'THE ARCHITECT',
+        '#ffd700',
+        'Phase 2 lattice online; your last clear bought you tighter geometry.'
+      ),
+      3: _freezeBossBark(
+        'bark_architect_entry_p3',
+        'architect_entry',
+        'THE ARCHITECT',
+        '#ffd700',
+        'Phase 3 horizon armed; every margin you leaned on has been pruned.'
+      ),
+      4: _freezeBossBark(
+        'bark_architect_entry_p4',
+        'architect_entry',
+        'THE ARCHITECT',
+        '#ffd700',
+        'Phase 4 apex sealed; nothing inside this grid leaves unmeasured.'
+      )
+    });
+
+    const TURRET_OVERLOAD_BARKS = Object.freeze({
+      first: _freezeBossBark(
+        'bark_turret_overload_1',
+        'turret_overload_expose',
+        'THE ARCHITECT',
+        '#00ffaa',
+        'Clever deflection; turning my own pylons inward buys you one brief window.'
+      ),
+      repeat: _freezeBossBark(
+        'bark_turret_overload_2',
+        'turret_overload_expose',
+        'THE ARCHITECT',
+        '#00ffaa',
+        'Again with my perimeter nodes—you are rewriting the arena mid-test.'
+      )
+    });
+
+    const WALL_SLAM_BARKS = Object.freeze({
+      architect: _freezeBossBark(
+        'bark_wall_slam_architect',
+        'wall_slam_expose',
+        'THE ARCHITECT',
+        '#ffd700',
+        'A crude wall impact; enjoy that brief fracture while it lasts.'
+      ),
+      crucible_warden: _freezeBossBark(
+        'bark_wall_slam_crucible_warden',
+        'wall_slam_expose',
+        'CRUCIBLE WARDEN',
+        '#ff44ff',
+        'Hull breach logged—resetting vector before the gate drops.'
+      ),
+      fire: _freezeBossBark(
+        'bark_wall_slam_citadel_fire',
+        'wall_slam_expose',
+        'PYRE WARDEN',
+        '#ff5522',
+        'The furnace shakes, never yields—press forward while ash blinds you.'
+      ),
+      frost: _freezeBossBark(
+        'bark_wall_slam_citadel_frost',
+        'wall_slam_expose',
+        'CRYO SENTINEL',
+        '#44ddff',
+        'Rime fractures under impact; still, the cold closes faster.'
+      ),
+      storm: _freezeBossBark(
+        'bark_wall_slam_citadel_storm',
+        'wall_slam_expose',
+        'STORM CONDUIT',
+        '#ffdd00',
+        'That shock broke my rail, not the surge coiled beneath it.'
+      ),
+      toxin: _freezeBossBark(
+        'bark_wall_slam_citadel_toxin',
+        'wall_slam_expose',
+        'BLIGHT KEEPER',
+        '#33ff66',
+        'Crack the shell and breathe what spills from the basin wall.'
+      ),
+      blood: _freezeBossBark(
+        'bark_wall_slam_citadel_blood',
+        'wall_slam_expose',
+        'CRIMSON ALTAR',
+        '#ff0055',
+        'Impact cracked the altar rim; the crimson ledger collects twice back.'
+      ),
+      holy: _freezeBossBark(
+        'bark_wall_slam_citadel_holy',
+        'wall_slam_expose',
+        'ASTRAL CHOIR',
+        '#ffee88',
+        'A jarring chord against the wall, yet the hymn endures.'
+      ),
+      earth: _freezeBossBark(
+        'bark_wall_slam_citadel_earth',
+        'wall_slam_expose',
+        'TECTONIC VAULT',
+        '#cc8844',
+        'Basalt chipped against basalt—only the tremor answers now.'
+      )
+    });
+
+    /** Pure deterministic, RNG-free boss bark resolver for Architect entry, turret overload, and wall-slam exposes. */
+    function resolveBossBark(eventKind, context = {}) {
+      if (typeof eventKind !== 'string' || !eventKind) return null;
+      const ctx = (context && typeof context === 'object' && !Array.isArray(context)) ? context : {};
+
+      if (eventKind === 'architect_entry') {
+        const rawIds = Array.isArray(ctx.activeKeystoneIds) ? ctx.activeKeystoneIds : [];
+        for (let i = 0; i < ARCHITECT_KEYSTONE_PRIORITY.length; i++) {
+          const k = ARCHITECT_KEYSTONE_PRIORITY[i];
+          if (rawIds.indexOf(k) !== -1) return ARCHITECT_ENTRY_BARKS[k];
+        }
+        if (ctx.hasHarmonicSequence === true) return ARCHITECT_ENTRY_BARKS.harmonic;
+        const rawPhase = Number(ctx.phase);
+        const phase = Number.isFinite(rawPhase) ? Math.min(4, Math.max(1, Math.floor(rawPhase))) : 1;
+        const rawDefeated = Number(ctx.architectDefeatedPhase);
+        const defeatedPhase = Number.isFinite(rawDefeated) ? Math.min(4, Math.max(0, Math.floor(rawDefeated))) : 0;
+        if (phase >= 2) return ARCHITECT_ENTRY_PHASE_BARKS[phase] || ARCHITECT_ENTRY_BARKS.returning;
+        if (defeatedPhase >= 1) return ARCHITECT_ENTRY_BARKS.returning;
+        return ARCHITECT_ENTRY_BARKS.base;
+      }
+
+      if (eventKind === 'turret_overload_expose') {
+        const rawCount = Number(ctx.overloadCount);
+        const overloadCount = Number.isFinite(rawCount) ? Math.max(1, Math.floor(rawCount)) : 1;
+        return overloadCount <= 1 ? TURRET_OVERLOAD_BARKS.first : TURRET_OVERLOAD_BARKS.repeat;
+      }
+
+      if (eventKind === 'wall_slam_expose') {
+        if (ctx.isArchitectBoss === true) return WALL_SLAM_BARKS.architect;
+        if (ctx.isCrucibleWarden === true) return WALL_SLAM_BARKS.crucible_warden;
+        const el = typeof ctx.monolithElement === 'string' ? ctx.monolithElement.trim().toLowerCase() : '';
+        if (el && el !== 'architect' && el !== 'crucible_warden' && Object.prototype.hasOwnProperty.call(WALL_SLAM_BARKS, el)) {
+          return WALL_SLAM_BARKS[el];
+        }
+        return null;
+      }
+
+      return null;
+    }
+
     return Object.freeze({
       REACTIVE_ECHOES,
       selectReactiveEcho,
       resolveSanctumDebrief,
-      resolveWorldStateCue
+      resolveWorldStateCue,
+      resolveBossBark
     });
   })();
 
@@ -3694,18 +3913,667 @@ const NeonSystems = (() => {
     return BOSS_INTERCEPTS[clean] || null;
   }
 
-  function compactInPlace(arr, shouldRemoveFn) {
+  function compactInPlace(arr, shouldRemoveFn, onRemoveFn) {
     if (!Array.isArray(arr) || typeof shouldRemoveFn !== 'function') return arr;
+    const hasOnRemove = typeof onRemoveFn === 'function';
     let writeIdx = 0;
     for (let i = 0; i < arr.length; i++) {
       const item = arr[i];
       if (!shouldRemoveFn(item, i, arr)) {
         arr[writeIdx++] = item;
+      } else if (hasOnRemove && item != null) {
+        onRemoveFn(item, i, arr);
       }
     }
     arr.length = writeIdx;
     return arr;
   }
+
+  const createCombatBatchRenderer = (() => {
+    const TWO_PI = Math.PI * 2;
+    const ALPHA_BINS = Object.freeze([0.25, 0.5, 0.75, 1.0]);
+    const MAX_COLOR_BUCKETS = 64;
+    const MAX_ORB_BUCKETS = 16;
+    const CULL_PAD = 120;
+
+    function _createBucket(color, alpha) {
+      return { color, alpha, items: [], count: 0, active: false };
+    }
+
+    function _resetBucket(bucket) {
+      const items = bucket.items;
+      const len = bucket.count;
+      for (let i = 0; i < len; i++) items[i] = null;
+      bucket.count = 0;
+      bucket.active = false;
+    }
+
+    function _clearBucketFully(bucket) {
+      bucket.items.length = 0;
+      bucket.count = 0;
+      bucket.active = false;
+    }
+
+    function _getAlphaBinIndex(life) {
+      if (!Number.isFinite(life) || life <= 0) return -1;
+      if (life <= 0.25) return 0;
+      if (life <= 0.5) return 1;
+      if (life <= 0.75) return 2;
+      return 3;
+    }
+
+    function _drawBatchPassHalo(ctx, items, count) {
+      let any = false;
+      ctx.beginPath();
+      for (let i = 0; i < count; i++) {
+        const it = items[i];
+        if (!it) continue;
+        const r = it.radius;
+        if (!(r > 0) || !Number.isFinite(r)) continue;
+        const haloR = r + Math.min(5, Math.max(2, r * 0.45));
+        ctx.moveTo(it.x + haloR, it.y);
+        ctx.arc(it.x, it.y, haloR, 0, TWO_PI);
+        any = true;
+      }
+      if (any) {
+        ctx.fill();
+        return 1;
+      }
+      return 0;
+    }
+
+    function _drawBatchPassCore(ctx, items, count) {
+      let any = false;
+      ctx.beginPath();
+      for (let i = 0; i < count; i++) {
+        const it = items[i];
+        if (!it) continue;
+        const r = it.radius;
+        if (!(r >= 0) || !Number.isFinite(r)) continue;
+        ctx.moveTo(it.x + r, it.y);
+        ctx.arc(it.x, it.y, r, 0, TWO_PI);
+        any = true;
+      }
+      if (any) {
+        ctx.fill();
+        return 1;
+      }
+      return 0;
+    }
+
+    return function createCombatBatchRenderer() {
+      const _ptColorMap = new Map();
+      const _ptColorEntries = [];
+      const _activePtBuckets = [];
+      const _ptFallback = [];
+
+      const _orbColorMap = new Map();
+      const _orbBuckets = [];
+      const _activeOrbBuckets = [];
+      const _orbFallback = [];
+
+      const stats = {
+        xpDrawn: 0,
+        xpBatched: 0,
+        xpFallback: 0,
+        xpBuckets: 0,
+        xpFillCalls: 0,
+        ptDrawn: 0,
+        ptBatched: 0,
+        ptFallback: 0,
+        ptBuckets: 0,
+        ptFillCalls: 0
+      };
+
+      function _getParticleEntry(color) {
+        let entry = _ptColorMap.get(color);
+        if (entry) return entry;
+        if (_ptColorMap.size >= MAX_COLOR_BUCKETS) return null;
+        entry = {
+          color,
+          bins: [
+            _createBucket(color, ALPHA_BINS[0]),
+            _createBucket(color, ALPHA_BINS[1]),
+            _createBucket(color, ALPHA_BINS[2]),
+            _createBucket(color, ALPHA_BINS[3])
+          ]
+        };
+        _ptColorMap.set(color, entry);
+        _ptColorEntries.push(entry);
+        return entry;
+      }
+
+      function _getOrbBucket(color) {
+        let bucket = _orbColorMap.get(color);
+        if (bucket) return bucket;
+        if (_orbColorMap.size >= MAX_ORB_BUCKETS) return null;
+        bucket = _createBucket(color, 1.0);
+        _orbColorMap.set(color, bucket);
+        _orbBuckets.push(bucket);
+        return bucket;
+      }
+
+      // Pre-seed canonical XPOrb tier buckets
+      _getOrbBucket('#ffff00');
+      _getOrbBucket('#ffaa22');
+      _getOrbBucket('#00ffff');
+
+      function drawXpOrbs(ctx, orbs, viewMinX, viewMaxX, viewMinY, viewMaxY, defaultDrawFn) {
+        stats.xpDrawn = 0;
+        stats.xpBatched = 0;
+        stats.xpFallback = 0;
+        stats.xpBuckets = 0;
+        stats.xpFillCalls = 0;
+        if (!ctx || !Array.isArray(orbs) || orbs.length === 0) return stats;
+
+        const hasBounds = Number.isFinite(viewMinX) && Number.isFinite(viewMaxX) &&
+          Number.isFinite(viewMinY) && Number.isFinite(viewMaxY);
+        const refDraw = (typeof defaultDrawFn === 'function')
+          ? defaultDrawFn
+          : ((typeof XPOrb !== 'undefined' && XPOrb && XPOrb.prototype) ? XPOrb.prototype.draw : null);
+        const canBatch = typeof ctx.moveTo === 'function' && typeof ctx.arc === 'function' &&
+          typeof ctx.beginPath === 'function' && typeof ctx.fill === 'function' && refDraw !== null;
+
+        let activeBucketCount = 0;
+        let fallbackCount = 0;
+
+        for (let i = 0; i < orbs.length; i++) {
+          const orb = orbs[i];
+          if (!orb || !Number.isFinite(orb.x) || !Number.isFinite(orb.y)) continue;
+          if (hasBounds && (
+            orb.x + CULL_PAD < viewMinX || orb.x - CULL_PAD > viewMaxX ||
+            orb.y + CULL_PAD < viewMinY || orb.y - CULL_PAD > viewMaxY
+          )) {
+            continue;
+          }
+          if (!canBatch || orb.draw !== refDraw) {
+            if (typeof orb.draw === 'function') {
+              _orbFallback[fallbackCount++] = orb;
+            }
+            continue;
+          }
+          if (!Number.isFinite(orb.radius) || orb.radius <= 0) continue;
+          const color = (typeof orb.color === 'string' && orb.color.length > 0) ? orb.color : '#ffff00';
+          const bucket = _getOrbBucket(color);
+          if (!bucket) {
+            _orbFallback[fallbackCount++] = orb;
+            continue;
+          }
+          if (!bucket.active) {
+            bucket.active = true;
+            _activeOrbBuckets[activeBucketCount++] = bucket;
+          }
+          bucket.items[bucket.count++] = orb;
+          stats.xpBatched++;
+        }
+
+        const prevAlpha = Number.isFinite(ctx.globalAlpha) ? ctx.globalAlpha : 1;
+        let lastAlpha = prevAlpha;
+
+        if (activeBucketCount > 0) {
+          const haloAlpha = prevAlpha * 0.24;
+          for (let b = 0; b < activeBucketCount; b++) {
+            const bucket = _activeOrbBuckets[b];
+            const count = bucket.count;
+            ctx.fillStyle = bucket.color;
+
+            if (lastAlpha !== haloAlpha) {
+              ctx.globalAlpha = haloAlpha;
+              lastAlpha = haloAlpha;
+            }
+            stats.xpFillCalls += _drawBatchPassHalo(ctx, bucket.items, count);
+
+            if (lastAlpha !== prevAlpha) {
+              ctx.globalAlpha = prevAlpha;
+              lastAlpha = prevAlpha;
+            }
+            stats.xpFillCalls += _drawBatchPassCore(ctx, bucket.items, count);
+
+            _resetBucket(bucket);
+            _activeOrbBuckets[b] = null;
+          }
+          stats.xpBuckets = activeBucketCount;
+        }
+
+        if (lastAlpha !== prevAlpha) {
+          ctx.globalAlpha = prevAlpha;
+        }
+
+        if (fallbackCount > 0) {
+          for (let i = 0; i < fallbackCount; i++) {
+            const orb = _orbFallback[i];
+            _orbFallback[i] = null;
+            if (orb && typeof orb.draw === 'function') {
+              orb.draw(ctx);
+              stats.xpFallback++;
+            }
+          }
+          ctx.globalAlpha = prevAlpha;
+        }
+
+        stats.xpDrawn = stats.xpBatched + stats.xpFallback;
+        return stats;
+      }
+
+      function drawParticles(ctx, particles, viewMinX, viewMaxX, viewMinY, viewMaxY, defaultDrawFn) {
+        stats.ptDrawn = 0;
+        stats.ptBatched = 0;
+        stats.ptFallback = 0;
+        stats.ptBuckets = 0;
+        stats.ptFillCalls = 0;
+        if (!ctx || !Array.isArray(particles) || particles.length === 0) return stats;
+
+        const hasBounds = Number.isFinite(viewMinX) && Number.isFinite(viewMaxX) &&
+          Number.isFinite(viewMinY) && Number.isFinite(viewMaxY);
+        const refDraw = (typeof defaultDrawFn === 'function')
+          ? defaultDrawFn
+          : ((typeof Particle !== 'undefined' && Particle && Particle.prototype) ? Particle.prototype.draw : null);
+        const canBatch = typeof ctx.moveTo === 'function' && typeof ctx.arc === 'function' &&
+          typeof ctx.beginPath === 'function' && typeof ctx.fill === 'function' && refDraw !== null;
+
+        let activeBucketCount = 0;
+        let fallbackCount = 0;
+
+        for (let i = 0; i < particles.length; i++) {
+          const pt = particles[i];
+          if (!pt || !Number.isFinite(pt.x) || !Number.isFinite(pt.y)) continue;
+          if (hasBounds && (
+            pt.x + CULL_PAD < viewMinX || pt.x - CULL_PAD > viewMaxX ||
+            pt.y + CULL_PAD < viewMinY || pt.y - CULL_PAD > viewMaxY
+          )) {
+            continue;
+          }
+          if (!canBatch || pt.draw !== refDraw) {
+            if (typeof pt.draw === 'function') {
+              _ptFallback[fallbackCount++] = pt;
+            }
+            continue;
+          }
+          if (!Number.isFinite(pt.radius) || pt.radius <= 0) continue;
+          const binIdx = _getAlphaBinIndex(pt.life);
+          if (binIdx < 0) continue;
+          const color = (typeof pt.color === 'string' && pt.color.length > 0) ? pt.color : '#ffffff';
+          const entry = _getParticleEntry(color);
+          if (!entry) {
+            _ptFallback[fallbackCount++] = pt;
+            continue;
+          }
+          const bucket = entry.bins[binIdx];
+          if (!bucket.active) {
+            bucket.active = true;
+            _activePtBuckets[activeBucketCount++] = bucket;
+          }
+          bucket.items[bucket.count++] = pt;
+          stats.ptBatched++;
+        }
+
+        const prevAlpha = Number.isFinite(ctx.globalAlpha) ? ctx.globalAlpha : 1;
+        let lastAlpha = prevAlpha;
+
+        if (activeBucketCount > 0) {
+          for (let b = 0; b < activeBucketCount; b++) {
+            const bucket = _activePtBuckets[b];
+            const count = bucket.count;
+            const binAlpha = prevAlpha * bucket.alpha;
+            const haloAlpha = binAlpha * 0.24;
+            ctx.fillStyle = bucket.color;
+
+            if (lastAlpha !== haloAlpha) {
+              ctx.globalAlpha = haloAlpha;
+              lastAlpha = haloAlpha;
+            }
+            stats.ptFillCalls += _drawBatchPassHalo(ctx, bucket.items, count);
+
+            if (lastAlpha !== binAlpha) {
+              ctx.globalAlpha = binAlpha;
+              lastAlpha = binAlpha;
+            }
+            stats.ptFillCalls += _drawBatchPassCore(ctx, bucket.items, count);
+
+            _resetBucket(bucket);
+            _activePtBuckets[b] = null;
+          }
+          stats.ptBuckets = activeBucketCount;
+        }
+
+        if (lastAlpha !== prevAlpha) {
+          ctx.globalAlpha = prevAlpha;
+        }
+
+        if (fallbackCount > 0) {
+          for (let i = 0; i < fallbackCount; i++) {
+            const pt = _ptFallback[i];
+            _ptFallback[i] = null;
+            if (pt && typeof pt.draw === 'function') {
+              pt.draw(ctx);
+              stats.ptFallback++;
+            }
+          }
+          ctx.globalAlpha = prevAlpha;
+        }
+
+        stats.ptDrawn = stats.ptBatched + stats.ptFallback;
+        return stats;
+      }
+
+      function clear() {
+        for (let i = 0; i < _ptColorEntries.length; i++) {
+          const bins = _ptColorEntries[i].bins;
+          for (let j = 0; j < bins.length; j++) _clearBucketFully(bins[j]);
+        }
+        _ptColorMap.clear();
+        _ptColorEntries.length = 0;
+        _activePtBuckets.length = 0;
+        _ptFallback.length = 0;
+
+        for (let i = 0; i < _orbBuckets.length; i++) _clearBucketFully(_orbBuckets[i]);
+        _orbColorMap.clear();
+        _orbBuckets.length = 0;
+        _activeOrbBuckets.length = 0;
+        _orbFallback.length = 0;
+
+        _getOrbBucket('#ffff00');
+        _getOrbBucket('#ffaa22');
+        _getOrbBucket('#00ffff');
+
+        stats.xpDrawn = 0;
+        stats.xpBatched = 0;
+        stats.xpFallback = 0;
+        stats.xpBuckets = 0;
+        stats.xpFillCalls = 0;
+        stats.ptDrawn = 0;
+        stats.ptBatched = 0;
+        stats.ptFallback = 0;
+        stats.ptBuckets = 0;
+        stats.ptFillCalls = 0;
+      }
+
+      return {
+        stats,
+        ALPHA_BINS,
+        drawXpOrbs,
+        drawParticles,
+        clear
+      };
+    };
+  })();
+
+  const createXpOrbClusterer = (() => {
+    const KEY_BIAS = 1048576;
+    const KEY_STRIDE = 2097152;
+    const MAX_CELL_COORD = 1048575;
+    const _isMarked = (orb) => !orb || orb.markedForDeletion;
+
+    function _cellKey(x, y, cellSize) {
+      let cx = Math.floor(x / cellSize);
+      let cy = Math.floor(y / cellSize);
+      if (cx < -MAX_CELL_COORD) cx = -MAX_CELL_COORD;
+      else if (cx > MAX_CELL_COORD) cx = MAX_CELL_COORD;
+      if (cy < -MAX_CELL_COORD) cy = -MAX_CELL_COORD;
+      else if (cy > MAX_CELL_COORD) cy = MAX_CELL_COORD;
+      return (cx + KEY_BIAS) * KEY_STRIDE + (cy + KEY_BIAS);
+    }
+
+    function _mergeValuesInto(target, addX, addY, addVal, addMergeCount) {
+      const prevVal = (Number.isFinite(target.value) && target.value > 0) ? target.value : 0;
+      const nextVal = prevVal + addVal;
+      if (!(nextVal > 0) || !Number.isFinite(nextVal)) return false;
+      const wNew = addVal / nextVal;
+      const nx = (target.x === addX) ? addX : (target.x + (addX - target.x) * wNew);
+      const ny = (target.y === addY) ? addY : (target.y + (addY - target.y) * wNew);
+      if (Number.isFinite(nx) && Number.isFinite(ny)) {
+        target.x = nx;
+        target.y = ny;
+      }
+      target.value = nextVal;
+      const prevCount = (Number.isFinite(target.mergeCount) && target.mergeCount >= 1) ? Math.floor(target.mergeCount) : 1;
+      const incCount = (Number.isFinite(addMergeCount) && addMergeCount >= 1) ? Math.floor(addMergeCount) : 1;
+      target.mergeCount = prevCount + incCount;
+      if (typeof target._syncVisualTier === 'function') target._syncVisualTier();
+      return true;
+    }
+
+    return function createXpOrbClusterer(opts = null) {
+      const cellSize = (opts && Number.isFinite(opts.cellSize) && opts.cellSize >= 16) ? opts.cellSize : 96;
+      const clusterThreshold = (opts && Number.isFinite(opts.clusterThreshold) && opts.clusterThreshold >= 2) ? Math.floor(opts.clusterThreshold) : 48;
+      const maxOrbs = (opts && Number.isFinite(opts.maxOrbs) && opts.maxOrbs >= clusterThreshold) ? Math.floor(opts.maxOrbs) : 140;
+      const offscreenDist = (opts && Number.isFinite(opts.offscreenDist) && opts.offscreenDist >= 200) ? opts.offscreenDist : 900;
+      const offscreenDistSq = offscreenDist * offscreenDist;
+
+      const _cellMap = new Map();
+      const _coarseMap = new Map();
+      const _liveScratch = [];
+      let _indexedRef = null;
+      let _indexedLen = 0;
+      let _dirty = true;
+      let _totalMerges = 0;
+
+      function _rebuildIndex(orbs) {
+        _cellMap.clear();
+        _indexedRef = orbs;
+        _indexedLen = orbs.length;
+        for (let i = 0; i < orbs.length; i++) {
+          const orb = orbs[i];
+          if (!orb || orb.markedForDeletion) continue;
+          if (!Number.isFinite(orb.x) || !Number.isFinite(orb.y) || !Number.isFinite(orb.value) || orb.value <= 0) continue;
+          const key = _cellKey(orb.x, orb.y, cellSize);
+          if (!_cellMap.has(key)) {
+            _cellMap.set(key, orb);
+          }
+        }
+        _dirty = false;
+      }
+
+      function markDirty() {
+        _dirty = true;
+      }
+
+      function needsCluster(orbs) {
+        return Array.isArray(orbs) &&
+          orbs.length >= clusterThreshold &&
+          (_dirty || _indexedRef !== orbs || _indexedLen !== orbs.length || orbs.length > maxOrbs);
+      }
+
+      function registerOrb(orb, orbs) {
+        if (!orb || orb.markedForDeletion || !Array.isArray(orbs)) return;
+        if (!Number.isFinite(orb.x) || !Number.isFinite(orb.y) || !Number.isFinite(orb.value) || orb.value <= 0) return;
+        if (_dirty || _indexedRef !== orbs || _indexedLen !== orbs.length - 1) {
+          _dirty = true;
+          return;
+        }
+        const key = _cellKey(orb.x, orb.y, cellSize);
+        if (!_cellMap.has(key)) {
+          _cellMap.set(key, orb);
+        } else {
+          _dirty = true;
+        }
+        _indexedLen = orbs.length;
+      }
+
+      function _mergePassByCell(orbs, passCellSize, onlyOffscreen, focusX, focusY) {
+        _coarseMap.clear();
+        let merged = 0;
+        const useFocus = onlyOffscreen && Number.isFinite(focusX) && Number.isFinite(focusY);
+        for (let i = 0; i < orbs.length; i++) {
+          const orb = orbs[i];
+          if (!orb || orb.markedForDeletion) continue;
+          if (!Number.isFinite(orb.x) || !Number.isFinite(orb.y) || !Number.isFinite(orb.value) || orb.value <= 0) continue;
+          if (useFocus) {
+            const dx = orb.x - focusX;
+            const dy = orb.y - focusY;
+            if (dx * dx + dy * dy <= offscreenDistSq) continue;
+          }
+          const key = _cellKey(orb.x, orb.y, passCellSize);
+          const rep = _coarseMap.get(key);
+          if (!rep) {
+            _coarseMap.set(key, orb);
+          } else if (rep !== orb && !rep.markedForDeletion) {
+            if (_mergeValuesInto(rep, orb.x, orb.y, orb.value, orb.mergeCount)) {
+              orb.markedForDeletion = true;
+              merged++;
+            }
+          }
+        }
+        _coarseMap.clear();
+        return merged;
+      }
+
+      function cluster(orbs, focusX, focusY, onRemoveFn) {
+        if (!Array.isArray(orbs) || orbs.length < clusterThreshold) return 0;
+
+        let merged = _mergePassByCell(orbs, cellSize, false, focusX, focusY);
+        if (merged > 0) {
+          compactInPlace(orbs, _isMarked, onRemoveFn);
+        }
+
+        if (orbs.length > maxOrbs) {
+          let coarseSize = cellSize * 2;
+          for (let step = 0; step < 4 && orbs.length > maxOrbs; step++) {
+            const m = _mergePassByCell(orbs, coarseSize, true, focusX, focusY);
+            if (m > 0) {
+              merged += m;
+              compactInPlace(orbs, _isMarked, onRemoveFn);
+            }
+            coarseSize *= 2;
+          }
+        }
+
+        if (orbs.length > maxOrbs) {
+          const fx = Number.isFinite(focusX) ? focusX : 0;
+          const fy = Number.isFinite(focusY) ? focusY : 0;
+          _liveScratch.length = 0;
+          for (let i = 0; i < orbs.length; i++) {
+            const orb = orbs[i];
+            if (orb && !orb.markedForDeletion && Number.isFinite(orb.x) && Number.isFinite(orb.y) && Number.isFinite(orb.value) && orb.value > 0) {
+              _liveScratch.push(orb);
+            }
+          }
+          _liveScratch.sort((a, b) => {
+            const da = (a.x - fx) * (a.x - fx) + (a.y - fy) * (a.y - fy);
+            const db = (b.x - fx) * (b.x - fx) + (b.y - fy) * (b.y - fy);
+            return da - db;
+          });
+
+          while (_liveScratch.length > maxOrbs) {
+            const src = _liveScratch.pop();
+            if (!src || src.markedForDeletion) continue;
+            let nearest = null;
+            let bestDistSq = Infinity;
+            for (let j = 0; j < _liveScratch.length; j++) {
+              const cand = _liveScratch[j];
+              if (!cand || cand.markedForDeletion) continue;
+              const dx = cand.x - src.x;
+              const dy = cand.y - src.y;
+              const dSq = dx * dx + dy * dy;
+              if (dSq < bestDistSq) {
+                bestDistSq = dSq;
+                nearest = cand;
+              }
+            }
+            if (!nearest) break;
+            if (_mergeValuesInto(nearest, src.x, src.y, src.value, src.mergeCount)) {
+              src.markedForDeletion = true;
+              merged++;
+            }
+          }
+          _liveScratch.length = 0;
+          if (merged > 0) {
+            compactInPlace(orbs, _isMarked, onRemoveFn);
+          }
+        }
+
+        _totalMerges += merged;
+        _rebuildIndex(orbs);
+        return merged;
+      }
+
+      function tryMergeIncoming(orbs, x, y, value, focusX, focusY, onRemoveFn) {
+        if (!Array.isArray(orbs) || orbs.length < clusterThreshold) return null;
+        if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(value) || value <= 0) return null;
+
+        if (_dirty || _indexedRef !== orbs || _indexedLen !== orbs.length) {
+          _rebuildIndex(orbs);
+        }
+
+        const key = _cellKey(x, y, cellSize);
+        const existing = _cellMap.get(key);
+        if (
+          existing &&
+          !existing.markedForDeletion &&
+          Number.isFinite(existing.x) &&
+          Number.isFinite(existing.y) &&
+          Number.isFinite(existing.value) &&
+          existing.value > 0 &&
+          _cellKey(existing.x, existing.y, cellSize) === key
+        ) {
+          if (_mergeValuesInto(existing, x, y, value, 1)) {
+            _totalMerges++;
+            const newKey = _cellKey(existing.x, existing.y, cellSize);
+            if (newKey !== key) {
+              _cellMap.delete(key);
+              if (!_cellMap.has(newKey)) {
+                _cellMap.set(newKey, existing);
+              } else {
+                _dirty = true;
+              }
+            }
+            return existing;
+          }
+        }
+
+        if (orbs.length >= maxOrbs) {
+          cluster(orbs, focusX, focusY, onRemoveFn);
+          if (orbs.length >= maxOrbs) {
+            let best = null;
+            let bestDistSq = Infinity;
+            for (let i = 0; i < orbs.length; i++) {
+              const cand = orbs[i];
+              if (!cand || cand.markedForDeletion) continue;
+              if (!Number.isFinite(cand.x) || !Number.isFinite(cand.y) || !Number.isFinite(cand.value) || cand.value <= 0) continue;
+              const dx = cand.x - x;
+              const dy = cand.y - y;
+              const dSq = dx * dx + dy * dy;
+              if (dSq < bestDistSq) {
+                bestDistSq = dSq;
+                best = cand;
+              }
+            }
+            if (best && _mergeValuesInto(best, x, y, value, 1)) {
+              _totalMerges++;
+              _dirty = true;
+              return best;
+            }
+          }
+        }
+        return null;
+      }
+
+      function clear() {
+        _cellMap.clear();
+        _coarseMap.clear();
+        _liveScratch.length = 0;
+        _indexedRef = null;
+        _indexedLen = 0;
+        _dirty = true;
+        _totalMerges = 0;
+      }
+
+      return {
+        cellSize,
+        clusterThreshold,
+        maxOrbs,
+        offscreenDist,
+        get totalMerges() { return _totalMerges; },
+        markDirty,
+        needsCluster,
+        registerOrb,
+        tryMergeIncoming,
+        cluster,
+        enforceCap: cluster,
+        clear
+      };
+    };
+  })();
 
   function createCombatBroadphase() {
     const _sorted = [];
@@ -4332,6 +5200,124 @@ const NeonSystems = (() => {
     return _ACHIEVEMENT_BY_ID[id.trim()] || null;
   }
 
+  const FEAT_CAPSTONES = Object.freeze([
+    // Category Seals (6) — Subtotal: 660 Matter, 2 Crystals, 2 PerkPts, 1 AttrPt, 1 Fracture Key
+    {
+      id: 'seal_combat',
+      kind: 'seal',
+      category: 'combat',
+      title: 'COMBAT SEAL',
+      hint: 'Unlock all 5 Combat feats.',
+      color: '#ff4466',
+      target: 5,
+      reward: { matter: 100, crystals: 1 }
+    },
+    {
+      id: 'seal_biomes',
+      kind: 'seal',
+      category: 'biomes',
+      title: 'BIOMES SEAL',
+      hint: 'Unlock all 4 Biomes feats.',
+      color: '#00eeff',
+      target: 4,
+      reward: { matter: 110, perkPoints: 1 }
+    },
+    {
+      id: 'seal_buildcraft',
+      kind: 'seal',
+      category: 'buildcraft',
+      title: 'BUILDCRAFT SEAL',
+      hint: 'Unlock all 6 Buildcraft feats.',
+      color: '#ffd700',
+      target: 6,
+      reward: { matter: 120, attrPoints: 1 }
+    },
+    {
+      id: 'seal_descent',
+      kind: 'seal',
+      category: 'descent',
+      title: 'DESCENT SEAL',
+      hint: 'Unlock all 4 Descent feats.',
+      color: '#ff22ee',
+      target: 4,
+      reward: { matter: 110, crystals: 1 }
+    },
+    {
+      id: 'seal_challenge',
+      kind: 'seal',
+      category: 'challenge',
+      title: 'CHALLENGE SEAL',
+      hint: 'Unlock all 5 Challenge feats.',
+      color: '#ffaa00',
+      target: 5,
+      reward: { matter: 120, fractureKey: 'dense_lattice' }
+    },
+    {
+      id: 'seal_secrets',
+      kind: 'seal',
+      category: 'secrets',
+      title: 'SIGNALS SEAL',
+      hint: 'Unlock all 4 Signals feats.',
+      color: '#00ffaa',
+      target: 4,
+      reward: { matter: 100, perkPoints: 1 }
+    },
+    // Signal Resonance Tiers (4) — Subtotal: 625 Matter, 4 Crystals, 2 PerkPts, 2 AttrPts, 2 Fracture Keys
+    {
+      id: 'tier_resonance_1',
+      kind: 'tier',
+      shortLabel: 'T1',
+      title: 'RESONANCE TIER I',
+      hint: 'Unlock 7 total feats across any categories.',
+      color: '#00eeff',
+      target: 7,
+      reward: { matter: 75, attrPoints: 1 }
+    },
+    {
+      id: 'tier_resonance_2',
+      kind: 'tier',
+      shortLabel: 'T2',
+      title: 'RESONANCE TIER II',
+      hint: 'Unlock 14 total feats across any categories.',
+      color: '#00ffaa',
+      target: 14,
+      reward: { matter: 125, crystals: 1, perkPoints: 1 }
+    },
+    {
+      id: 'tier_resonance_3',
+      kind: 'tier',
+      shortLabel: 'T3',
+      title: 'RESONANCE TIER III',
+      hint: 'Unlock 21 total feats across any categories.',
+      color: '#ffaa00',
+      target: 21,
+      reward: { matter: 175, crystals: 1, fractureKey: 'volatile_flux' }
+    },
+    {
+      id: 'tier_resonance_4',
+      kind: 'tier',
+      shortLabel: 'T4',
+      title: 'RESONANCE TIER IV',
+      hint: 'Unlock all 28 feats across the grid.',
+      color: '#ffd700',
+      target: 28,
+      reward: { matter: 250, crystals: 2, perkPoints: 1, attrPoints: 1, fractureKey: 'twin_wardens' }
+    }
+  ].map(entry => Object.freeze({
+    ...entry,
+    reward: Object.freeze({ ...(entry.reward || {}) })
+  })));
+
+  const _CAPSTONE_BY_ID = Object.create(null);
+  for (const entry of FEAT_CAPSTONES) {
+    _CAPSTONE_BY_ID[entry.id] = entry;
+  }
+
+  function getCapstoneDef(id) {
+    if (typeof id !== 'string' || !id) return null;
+    return _CAPSTONE_BY_ID[id.trim()] || null;
+  }
+
   function formatAchievementReward(reward) {
     if (!reward || typeof reward !== 'object') return '';
     const parts = [];
@@ -4353,12 +5339,14 @@ const NeonSystems = (() => {
   }
 
   function _ensureAchievementState(state) {
-    if (!state.achievements || typeof state.achievements !== 'object') {
-      state.achievements = { unlocked: {}, progress: {}, claimed: {} };
+    if (!state.achievements || typeof state.achievements !== 'object' || Array.isArray(state.achievements)) {
+      state.achievements = { unlocked: {}, progress: {}, claimed: {}, capstones: {}, capstoneClaimed: {} };
     } else {
-      if (!state.achievements.unlocked || typeof state.achievements.unlocked !== 'object') state.achievements.unlocked = {};
-      if (!state.achievements.progress || typeof state.achievements.progress !== 'object') state.achievements.progress = {};
-      if (!state.achievements.claimed || typeof state.achievements.claimed !== 'object') state.achievements.claimed = {};
+      if (!state.achievements.unlocked || typeof state.achievements.unlocked !== 'object' || Array.isArray(state.achievements.unlocked)) state.achievements.unlocked = {};
+      if (!state.achievements.progress || typeof state.achievements.progress !== 'object' || Array.isArray(state.achievements.progress)) state.achievements.progress = {};
+      if (!state.achievements.claimed || typeof state.achievements.claimed !== 'object' || Array.isArray(state.achievements.claimed)) state.achievements.claimed = {};
+      if (!state.achievements.capstones || typeof state.achievements.capstones !== 'object' || Array.isArray(state.achievements.capstones)) state.achievements.capstones = {};
+      if (!state.achievements.capstoneClaimed || typeof state.achievements.capstoneClaimed !== 'object' || Array.isArray(state.achievements.capstoneClaimed)) state.achievements.capstoneClaimed = {};
     }
     if (!state.lifetimeStats || typeof state.lifetimeStats !== 'object') {
       state.lifetimeStats = {};
@@ -4385,10 +5373,13 @@ const NeonSystems = (() => {
         return Math.max(existing, codexSum, ctxKills);
       }
       case 'combat_streak_35': {
-        const ltBest = Math.max(0, Math.floor(Number(lt.bestKillStreak) || 0));
+        const rawLtBest = Number(lt.bestKillStreak);
+        const rawKillStreak = Number(context.killStreak);
+        const rawBestKillStreak = Number(context.bestKillStreak);
+        const ltBest = Number.isFinite(rawLtBest) ? Math.max(0, Math.floor(rawLtBest)) : 0;
         const ctxStreak = Math.max(
-          Math.floor(Number(context.killStreak) || 0),
-          Math.floor(Number(context.bestKillStreak) || 0)
+          Number.isFinite(rawKillStreak) ? Math.floor(rawKillStreak) : 0,
+          Number.isFinite(rawBestKillStreak) ? Math.floor(rawBestKillStreak) : 0
         );
         return Math.max(existing, ltBest, ctxStreak);
       }
@@ -4498,9 +5489,93 @@ const NeonSystems = (() => {
     }
   }
 
+  function evaluateCapstones(meta, context = {}) {
+    const resolved = _resolveMeta(meta);
+    if (!resolved) return { newlyUnlocked: [], updated: false, savedByCurrency: false };
+    const { state } = resolved;
+    const ach = _ensureAchievementState(state);
+    const isSilent = Boolean(context && (context.silent || context.retroactive));
+    const deferSave = Boolean(context && context.deferSave);
+
+    const catTotal = Object.create(null);
+    const catUnlocked = Object.create(null);
+    let unlockedTotal = 0;
+    for (let i = 0; i < ACHIEVEMENT_CATALOG.length; i++) {
+      const def = ACHIEVEMENT_CATALOG[i];
+      catTotal[def.category] = (catTotal[def.category] || 0) + 1;
+      if (ach.unlocked[def.id]) {
+        catUnlocked[def.category] = (catUnlocked[def.category] || 0) + 1;
+        unlockedTotal += 1;
+      }
+    }
+
+    const newlyUnlocked = [];
+    let updated = false;
+    let savedByCurrency = false;
+    for (let i = 0; i < FEAT_CAPSTONES.length; i++) {
+      const cap = FEAT_CAPSTONES[i];
+      const met = cap.kind === 'seal'
+        ? ((catTotal[cap.category] || 0) > 0 && (catUnlocked[cap.category] || 0) >= (catTotal[cap.category] || 0))
+        : (unlockedTotal >= cap.target);
+      const wasUnlocked = Boolean(ach.capstones[cap.id]);
+      const wasClaimed = Boolean(ach.capstoneClaimed[cap.id]);
+
+      if (met && !wasUnlocked) {
+        ach.capstones[cap.id] = Date.now() || 1;
+        updated = true;
+        savedByCurrency = false;
+        if (isSilent) {
+          if (!wasClaimed) ach.capstoneClaimed[cap.id] = true;
+        } else if (!wasClaimed) {
+          ach.capstoneClaimed[cap.id] = true;
+          const rw = cap.reward || {};
+          const attrPts = Math.max(0, Math.floor(Number(rw.attrPoints) || 0));
+          const perkPts = Math.max(0, Math.floor(Number(rw.perkPoints) || 0));
+          const crystals = Math.max(0, Math.floor(Number(rw.crystals) || 0));
+          const matter = Math.max(0, Math.floor(Number(rw.matter) || 0));
+          const hasValidKey = Boolean(rw.fractureKey && FRACTURE_KEY_DEFS[rw.fractureKey]);
+
+          if (attrPts > 0) {
+            state.bonusAttributePoints = Math.max(0, Math.floor(Number(state.bonusAttributePoints) || 0)) + attrPts;
+          }
+          if (perkPts > 0) {
+            state.perkPoints = Math.max(0, Math.floor(Number(state.perkPoints) || 0)) + perkPts;
+          }
+          if (hasValidKey) {
+            if (!state.fractureKeys || typeof state.fractureKeys !== 'object') {
+              state.fractureKeys = { dense_lattice: 1, twin_wardens: 0, volatile_flux: 0 };
+            }
+            state.fractureKeys[rw.fractureKey] = Math.max(0, Math.floor(Number(state.fractureKeys[rw.fractureKey]) || 0)) + 1;
+          }
+          if (crystals > 0 && meta && typeof meta.addPremium === 'function') {
+            if (!meta.globalData && typeof meta.loadGlobal === 'function') meta.loadGlobal();
+            meta.addPremium(crystals);
+          }
+          if (matter > 0) {
+            _addMatter(meta, state, matter);
+            if (meta && typeof meta.addCurrency === 'function') {
+              savedByCurrency = true;
+            }
+          }
+          newlyUnlocked.push(cap);
+        }
+      } else if (isSilent && wasUnlocked && !wasClaimed) {
+        ach.capstoneClaimed[cap.id] = true;
+        updated = true;
+        savedByCurrency = false;
+      }
+    }
+
+    if (updated && !deferSave) {
+      _persist(meta);
+    }
+
+    return { newlyUnlocked, updated, savedByCurrency };
+  }
+
   function evaluateAchievements(meta, context = {}) {
     const resolved = _resolveMeta(meta);
-    if (!resolved) return { newlyUnlocked: [], progressUpdated: false };
+    if (!resolved) return { newlyUnlocked: [], newlyUnlockedCapstones: [], progressUpdated: false };
     const { state } = resolved;
     const globalState = (meta && meta.globalData && typeof meta.globalData === 'object') ? meta.globalData : null;
     const ach = _ensureAchievementState(state);
@@ -4520,7 +5595,7 @@ const NeonSystems = (() => {
 
       if (clamped >= def.target && !ach.unlocked[def.id]) {
         if (meta && typeof meta.unlockAchievement === 'function') {
-          const res = meta.unlockAchievement(def.id, def.reward, { silent, deferSave: true });
+          const res = meta.unlockAchievement(def.id, def.reward, { silent, deferSave: true, skipCapstones: true });
           if (res && res.unlocked) {
             newlyUnlocked.push(def);
           }
@@ -4546,18 +5621,26 @@ const NeonSystems = (() => {
       }
     }
 
-    if ((newlyUnlocked.length > 0 || progressUpdated) && !deferSave) {
+    const capRes = evaluateCapstones(meta, {
+      silent,
+      retroactive: Boolean(context && context.retroactive),
+      deferSave: true
+    });
+    const newlyUnlockedCapstones = (capRes && Array.isArray(capRes.newlyUnlocked)) ? capRes.newlyUnlocked : [];
+    const capUpdated = Boolean(capRes && capRes.updated);
+
+    if ((newlyUnlocked.length > 0 || progressUpdated || newlyUnlockedCapstones.length > 0 || capUpdated) && !deferSave) {
       _persist(meta);
     }
 
-    return { newlyUnlocked, progressUpdated };
+    return { newlyUnlocked, newlyUnlockedCapstones, progressUpdated };
   }
 
   function getAchievementProgressSnapshot(meta) {
     const resolved = _resolveMeta(meta);
     const state = resolved ? resolved.state : null;
     const globalState = (meta && meta.globalData && typeof meta.globalData === 'object') ? meta.globalData : null;
-    const ach = state ? _ensureAchievementState(state) : { unlocked: {}, progress: {}, claimed: {} };
+    const ach = state ? _ensureAchievementState(state) : { unlocked: {}, progress: {}, claimed: {}, capstones: {}, capstoneClaimed: {} };
     const byCategory = {};
     for (const cat of ACHIEVEMENT_CATEGORIES) {
       byCategory[cat.id] = { id: cat.id, label: cat.label, color: cat.color, unlocked: 0, total: 0 };
@@ -4586,13 +5669,67 @@ const NeonSystems = (() => {
       });
     }
 
+    const capCategories = [];
+    const capTiers = [];
+    let sealsUnlocked = 0;
+    let sealsTotal = 0;
+    let tiersUnlocked = 0;
+    let tiersTotal = 0;
+    let capUnlockedCount = 0;
+    let nextTier = null;
+
+    for (let i = 0; i < FEAT_CAPSTONES.length; i++) {
+      const cap = FEAT_CAPSTONES[i];
+      const isCapUnlocked = Boolean(ach.capstones[cap.id]);
+      const isCapClaimed = Boolean(ach.capstoneClaimed[cap.id]);
+      if (isCapUnlocked) capUnlockedCount += 1;
+      if (cap.kind === 'seal') {
+        sealsTotal += 1;
+        if (isCapUnlocked) sealsUnlocked += 1;
+        const catInfo = byCategory[cap.category] || { unlocked: 0, total: cap.target || 0 };
+        capCategories.push({
+          id: cap.id,
+          category: cap.category,
+          unlocked: catInfo.unlocked,
+          total: catInfo.total,
+          sealed: isCapUnlocked,
+          claimed: isCapClaimed
+        });
+      } else {
+        tiersTotal += 1;
+        if (isCapUnlocked) tiersUnlocked += 1;
+        const tierEntry = {
+          id: cap.id,
+          shortLabel: cap.shortLabel,
+          target: cap.target,
+          unlocked: isCapUnlocked,
+          claimed: isCapClaimed
+        };
+        capTiers.push(tierEntry);
+        if (!isCapUnlocked && !nextTier) {
+          nextTier = tierEntry;
+        }
+      }
+    }
+
     const totalCount = ACHIEVEMENT_CATALOG.length;
     return {
       unlockedCount,
       totalCount,
       pct: totalCount > 0 ? Math.round((unlockedCount / totalCount) * 100) : 0,
       byCategory,
-      items
+      items,
+      capstones: {
+        unlockedCount: capUnlockedCount,
+        totalCount: FEAT_CAPSTONES.length,
+        sealsUnlocked,
+        sealsTotal,
+        tiersUnlocked,
+        tiersTotal,
+        categories: capCategories,
+        tiers: capTiers,
+        nextTier
+      }
     };
   }
 
@@ -5221,7 +6358,36 @@ const NeonSystems = (() => {
       return cDepth > pDepth;
     }
 
-    /** Compares a snapshot against saved PB and Daily PB records without mutating either input. */
+    const DESCENT_OVERWORLD_LEAK_RE = /\b(VOID SANCTUM|SANCTUM|CITADEL|CITADELS|OUTPOST|WANDERER|ARCHITECT|SECTOR|MONOLITH|MYTHIC VAULT|DAILY RIFT|WARP:LOCKED)\b/i;
+
+    function _formatCompactMetric(n) {
+      const num = Number(n);
+      if (!Number.isFinite(num) || num <= 0) return '0';
+      const v = Math.floor(num);
+      const trimDec = (s) => (s.includes('.') ? s.replace(/\.?0+$/, '') : s);
+      if (v >= 999950000) return `${trimDec((v / 1000000000).toFixed(2))}B`;
+      if (v >= 999500) return `${trimDec((v / 1000000).toFixed(v >= 10000000 ? 1 : 2))}M`;
+      if (v >= 1000) return `${trimDec((v / 1000).toFixed(v >= 99950 ? 0 : 1))}K`;
+      return String(v);
+    }
+
+    function _sanitizeRunHighlights(list, mode) {
+      if (!Array.isArray(list)) return [];
+      const out = [];
+      const seen = new Set();
+      for (const item of list) {
+        if (typeof item !== 'string') continue;
+        const clean = item.replace(/[\r\n]+/g, ' ').trim().toUpperCase().slice(0, 24);
+        if (!clean || seen.has(clean)) continue;
+        if (mode === 'descent' && DESCENT_OVERWORLD_LEAK_RE.test(clean)) continue;
+        seen.add(clean);
+        out.push(clean);
+        if (out.length >= 3) break;
+      }
+      return out;
+    }
+
+    /** Compares a snapshot against saved PB, Daily PB, and Crucible PB records without mutating inputs. */
     function compareAgainstRecords(snapshot, meta) {
       const s = (snapshot && typeof snapshot === 'object') ? snapshot : captureRunSnapshot(null, meta);
       const mState = _readMetaStateNoMutate(meta);
@@ -5230,6 +6396,9 @@ const NeonSystems = (() => {
         : null;
       const prevDaily = (mState && mState.bestDailySummary && typeof mState.bestDailySummary === 'object' && mState.bestDailySummary.mode === 'daily')
         ? mState.bestDailySummary
+        : null;
+      const prevDescent = (mState && mState.bestDescentSummary && typeof mState.bestDescentSummary === 'object' && mState.bestDescentSummary.mode === 'descent')
+        ? mState.bestDescentSummary
         : null;
 
       const score = _resolveScore(s);
@@ -5241,6 +6410,12 @@ const NeonSystems = (() => {
         ? (score - _resolveScore(prevDaily))
         : null;
       const isNewDailyBest = isDaily ? _isBetterRecord(s, prevDaily) : false;
+
+      const isDescent = s.mode === 'descent';
+      const descentDelta = (isDescent && prevDescent)
+        ? (score - _resolveScore(prevDescent))
+        : null;
+      const isNewDescentBest = Boolean(isDescent && prevDescent && _isBetterRecord(s, prevDescent));
 
       const arch = (typeof s.archetypeTitle === 'string' && s.archetypeTitle.trim() && s.dominantElement)
         ? {
@@ -5259,10 +6434,18 @@ const NeonSystems = (() => {
         archetypeColor: arch.archetypeColor,
         topPerks: _sanitizeTopPerksList(s.topPerks),
         bossesDefeated: Math.min(999, Math.max(0, Math.floor(Number(s.bossesDefeated) || 0))),
+        totalDamageDealt: _safeFiniteNonNeg(Math.round(Number(s.totalDamageDealt) || 0)),
+        peakHit: _safeFiniteNonNeg(Math.round(Number(s.peakHit) || 0)),
+        citadelsCleared: isDescent ? 0 : _clampInt(s.citadelsCleared, 0, 7, 0),
+        capstoneTier: _clampInt(s.capstoneTier, 0, 4, 0),
+        capstoneSeals: _clampInt(s.capstoneSeals, 0, 6, 0),
+        runHighlights: _sanitizeRunHighlights(s.runHighlights, s.mode),
         pbDelta,
         dailyDelta,
+        descentDelta,
         isNewBest,
-        isNewDailyBest
+        isNewDailyBest,
+        isNewDescentBest
       };
     }
 
@@ -5299,6 +6482,29 @@ const NeonSystems = (() => {
       };
     }
 
+    /** Evaluates live PB, Daily PB, and Crucible PB pace without modifying evaluateLivePace's 6-key contract. */
+    function evaluateModePace(liveSnap, meta) {
+      const base = evaluateLivePace(liveSnap, meta);
+      const s = (liveSnap && typeof liveSnap === 'object' && !Array.isArray(liveSnap)) ? liveSnap : null;
+      const mState = _readMetaStateNoMutate(meta);
+      const liveScore = s ? _resolveScore(s) : 0;
+      const isDescent = Boolean(s && s.mode === 'descent');
+      const prevDescent = (isDescent && mState && mState.bestDescentSummary && typeof mState.bestDescentSummary === 'object' && mState.bestDescentSummary.mode === 'descent')
+        ? mState.bestDescentSummary
+        : null;
+      const rawTargetDescent = prevDescent ? _resolveScore(prevDescent) : 0;
+      const targetDescentScore = rawTargetDescent > 0 ? rawTargetDescent : 0;
+      const descentDelta = (isDescent && targetDescentScore > 0) ? (liveScore - targetDescentScore) : null;
+      const crossedDescent = isDescent && targetDescentScore > 0 && liveScore > targetDescentScore;
+
+      return {
+        ...base,
+        crossedDescent,
+        descentDelta,
+        targetDescentScore
+      };
+    }
+
     /** Captures a deterministic, null-safe run summary snapshot. */
     function captureRunSnapshot(game, meta, opts = {}) {
       const g = (game && typeof game === 'object') ? game : null;
@@ -5307,18 +6513,20 @@ const NeonSystems = (() => {
       const metaState = _readMetaStateNoMutate(m);
 
       let mode = 'overworld';
-      if (o.mode === 'daily' || o.isDailyRun || (g && g.isDailyRun)) {
+      if (o.mode === 'overworld' || o.mode === 'daily' || o.mode === 'descent') {
+        mode = o.mode;
+      } else if (o.isDailyRun || (g && g.isDailyRun)) {
         mode = 'daily';
-      } else if (o.mode === 'descent' || o.isDescentMode || (g && g.isDescentMode)) {
+      } else if (o.isDescentMode || (g && g.isDescentMode)) {
         mode = 'descent';
       }
 
       let outcome = mode === 'descent' ? 'CRUCIBLE FALL' : 'SYSTEM FAILURE';
-      if (o.architectDefeated || (g && g._architectDefeatedThisRun)) {
+      if (mode !== 'descent' && (o.architectDefeated || (g && g._architectDefeatedThisRun))) {
         outcome = 'ARCHITECT CLEARED';
       } else if (o.extracted || o.safeExtracted || (g && g.safeExtractBonus > 0)) {
         outcome = 'SAFE EXTRACTION';
-      } else if (o.outcome && OUTCOMES.includes(o.outcome)) {
+      } else if (o.outcome && OUTCOMES.includes(o.outcome) && !(mode === 'descent' && o.outcome === 'ARCHITECT CLEARED')) {
         outcome = o.outcome;
       }
 
@@ -5348,6 +6556,11 @@ const NeonSystems = (() => {
       const featSnap = m ? getAchievementProgressSnapshot(m) : null;
       const featsUnlocked = _clampInt(o.featsUnlocked ?? (featSnap && featSnap.unlockedCount), 0, ACHIEVEMENT_CATALOG.length, 0);
       const featsTotal = _clampInt(o.featsTotal ?? (featSnap && featSnap.totalCount), 1, 999, ACHIEVEMENT_CATALOG.length);
+      const capstoneTier = _clampInt(o.capstoneTier ?? (featSnap && featSnap.capstones && featSnap.capstones.tiersUnlocked), 0, 4, 0);
+      const capstoneSeals = _clampInt(o.capstoneSeals ?? (featSnap && featSnap.capstones && featSnap.capstones.sealsUnlocked), 0, 6, 0);
+      const totalDamageDealt = _safeFiniteNonNeg(Math.round(Number(o.totalDamageDealt ?? (g && g._runTotalDamage) ?? 0) || 0));
+      const peakHit = _safeFiniteNonNeg(Math.round(Number(o.peakHit ?? (g && g._runPeakHit) ?? 0) || 0));
+      const citadelsCleared = mode === 'descent' ? 0 : _clampInt(o.citadelsCleared ?? (g && g._runCitadelsCleared), 0, 7, 0);
 
       const rawKeystones = [];
       if (Array.isArray(o.activeKeystoneIds)) {
@@ -5420,6 +6633,20 @@ const NeonSystems = (() => {
       const arch = deriveBuildArchetype(stats, metaState, activeKeystoneIds, harmonicSequenceIds, relicIds);
       const dominantElement = ELEMENT_COLORS[arch && arch.dominantElement] ? arch.dominantElement : 'void';
 
+      const rawHighlights = [];
+      if (mode === 'descent') {
+        if (fractureKeyId) rawHighlights.push('FRACTURE');
+        if (descentDepth > 1) rawHighlights.push(`DEPTH D${descentDepth}`);
+      } else {
+        if (outcome === 'ARCHITECT CLEARED') rawHighlights.push('ARCHITECT');
+        if (citadelsCleared > 0) rawHighlights.push(`${citadelsCleared}/7 CITADELS`);
+        if (Boolean(o.runMythicVault ?? (g && g._runMythicVault))) rawHighlights.push('MYTHIC VAULT');
+        if (Boolean(o.runWandererMet ?? (g && g._runWandererMet))) rawHighlights.push('WANDERER');
+        if (Boolean(o.runNemesisOrCourier ?? (g && g._runNemesisOrCourier))) rawHighlights.push('NEMESIS');
+        if (fractureKeyId) rawHighlights.push('FRACTURE');
+      }
+      const runHighlights = _sanitizeRunHighlights(rawHighlights, mode);
+
       const score = computeRunScore({
         mode,
         outcome,
@@ -5457,6 +6684,12 @@ const NeonSystems = (() => {
         dps,
         ehp,
         shield,
+        totalDamageDealt,
+        peakHit,
+        citadelsCleared,
+        capstoneTier,
+        capstoneSeals,
+        runHighlights,
         featsUnlocked,
         featsTotal,
         activeKeystoneIds,
@@ -5472,8 +6705,10 @@ const NeonSystems = (() => {
         archetypeColor: arch.archetypeColor,
         pbDelta: null,
         dailyDelta: null,
+        descentDelta: null,
         isNewBest: false,
         isNewDailyBest: false,
+        isNewDescentBest: false,
         score,
         buildCode: ''
       };
@@ -5544,11 +6779,21 @@ const NeonSystems = (() => {
         }
         return '[DAILY PB]';
       }
+      if (s.mode === 'descent' && s.isNewDescentBest) {
+        if (typeof s.descentDelta === 'number' && Number.isFinite(s.descentDelta)) {
+          return `[CRUCIBLE PB +${Math.max(0, Math.round(s.descentDelta))}]`;
+        }
+        return '[CRUCIBLE PB]';
+      }
       if (s.isNewBest) {
         if (typeof s.pbDelta === 'number' && Number.isFinite(s.pbDelta)) {
           return `[NEW PB +${Math.max(0, Math.round(s.pbDelta))}]`;
         }
         return '[NEW PB]';
+      }
+      if (s.mode === 'descent' && typeof s.descentDelta === 'number' && Number.isFinite(s.descentDelta)) {
+        const cd = Math.round(s.descentDelta);
+        return cd < 0 ? `[CRUCIBLE ${cd}]` : `[CRUCIBLE +${cd}]`;
       }
       if (typeof s.pbDelta === 'number' && Number.isFinite(s.pbDelta)) {
         const d = Math.round(s.pbDelta);
@@ -5601,10 +6846,18 @@ const NeonSystems = (() => {
       const rivalBadge = formatRivalBadge(s);
       const pillars = collectBuildPillars(s, 5);
       const buildLine = pillars.length > 0 ? pillars.join(' • ') : 'BASELINE CHASSIS';
+      const totalDmg = _safeFiniteNonNeg(Math.round(Number(s.totalDamageDealt) || 0));
+      const peakHit = _safeFiniteNonNeg(Math.round(Number(s.peakHit) || 0));
+      const capTier = _clampInt(s.capstoneTier, 0, 4, 0);
+      const capSeals = _clampInt(s.capstoneSeals, 0, 6, 0);
+      const highlights = _sanitizeRunHighlights(s.runHighlights, s.mode);
+      const dmgSuffix = `${totalDmg > 0 ? ` | DMG ${_formatCompactMetric(totalDmg)}` : ''}${peakHit > 0 ? ` | PEAK ${_formatCompactMetric(peakHit)}` : ''}`;
+      const capSuffix = (capTier > 0 || capSeals > 0) ? ` | CAP T${capTier}·${capSeals}/6` : '';
+      const hlSuffix = highlights.length > 0 ? ` | ${highlights.join(' • ')}` : '';
 
       const line1 = `[NEONCORE] ${outcome} // ${modeLabel} P${phase}·S${sing}${s.mode === 'descent' ? ` D${depth}` : ''} // SEED ${seed}${rivalBadge ? ` ${rivalBadge}` : ''}`;
-      const line2 = `SCORE ${score} | DPS ${dps} | EHP ${ehp} | TIME ${mm}:${ss} | KILLS ${kills} (${streak}x) | BOSSES ${bosses}`;
-      const line3 = `[BUILD ${arch.archetypeTitle}] ${buildLine}`;
+      const line2 = `SCORE ${score} | DPS ${dps} | EHP ${ehp} | TIME ${mm}:${ss} | KILLS ${kills} (${streak}x) | BOSSES ${bosses}${dmgSuffix}`;
+      const line3 = `[BUILD ${arch.archetypeTitle}] ${buildLine}${capSuffix}${hlSuffix}`;
       const line4 = `SIGNAL: ${buildCode}`;
       return `${line1}\n${line2}\n${line3}\n${line4}`;
     }
@@ -5743,13 +6996,19 @@ const NeonSystems = (() => {
       drawOps++;
 
       if (rivalBadge) {
-        const isPositiveDelta = s.isNewBest || s.isNewDailyBest;
-        const ribCol = s.isNewDailyBest ? '#ffd700' : (isPositiveDelta ? '#00ffaa' : '#ff4488');
+        const isNewDaily = s.mode === 'daily' && Boolean(s.isNewDailyBest);
+        const isNewDescent = s.mode === 'descent' && Boolean(s.isNewDescentBest);
+        const isPositiveDelta = Boolean(s.isNewBest || isNewDaily || isNewDescent);
+        const ribCol = isNewDaily
+          ? '#ffd700'
+          : (isNewDescent ? '#ff22ee' : (s.isNewBest ? '#00ffaa' : '#ff4488'));
         const ribX = 480;
         const ribY = 25;
         const ribW = 186;
         const ribH = 22;
-        ctx.fillStyle = isPositiveDelta ? 'rgba(0, 255, 170, 0.16)' : 'rgba(255, 68, 136, 0.18)';
+        ctx.fillStyle = isNewDescent
+          ? 'rgba(255, 34, 238, 0.16)'
+          : (isPositiveDelta ? 'rgba(0, 255, 170, 0.16)' : 'rgba(255, 68, 136, 0.18)');
         ctx.fillRect(ribX, ribY, ribW, ribH);
         ctx.strokeStyle = ribCol;
         ctx.lineWidth = 1.4;
@@ -5772,18 +7031,25 @@ const NeonSystems = (() => {
       ctx.fillText(`SIGNATURE BUILD // ${arch.archetypeTitle}`, 34, 96, 626);
       drawOps++;
 
+      const capTier = _clampInt(s.capstoneTier, 0, 4, 0);
+      const capSeals = _clampInt(s.capstoneSeals, 0, 6, 0);
+      const capHeaderSuffix = (capTier > 0 || capSeals > 0) ? `  •  CAP T${capTier}·${capSeals}/6` : '';
       ctx.fillStyle = '#aaddff';
       ctx.font = '12px monospace';
-      ctx.fillText(`SEED #${seed}  •  CORE LVL ${lvl}  •  BOSSES ${bosses}  •  FEATS ${featsUnlocked}/${featsTotal}  •  SCORE ${score}`, 34, 117, 626);
+      ctx.fillText(`SEED #${seed}  •  CORE LVL ${lvl}  •  BOSSES ${bosses}  •  FEATS ${featsUnlocked}/${featsTotal}  •  SCORE ${score}${capHeaderSuffix}`, 34, 117, 626);
       drawOps++;
 
       // 4 Stat Tiles (DPS / EHP / TIME / KILLS)
+      const totalDmg = _safeFiniteNonNeg(Math.round(Number(s.totalDamageDealt) || 0));
+      const peakHit = _safeFiniteNonNeg(Math.round(Number(s.peakHit) || 0));
+      const citadelsCleared = s.mode === 'descent' ? 0 : _clampInt(s.citadelsCleared, 0, 7, 0);
+      const highlights = _sanitizeRunHighlights(s.runHighlights, s.mode);
       const runTime = Math.max(0, Math.floor(Number(s.runTime) || 0));
       const mm = String(Math.floor(runTime / 60)).padStart(2, '0');
       const ss = String(runTime % 60).padStart(2, '0');
       const tiles = [
-        { label: 'EST. DPS', value: String(Math.max(0, Math.round(Number(s.dps) || 0))), sub: `GEAR ${Math.max(0, Math.round(Number(s.gearPower) || 0))}`, col: '#ffaa00' },
-        { label: 'EFFECTIVE EHP', value: String(Math.max(0, Math.round(Number(s.ehp) || 0))), sub: `SHIELD ${Math.max(0, Math.round(Number(s.shield) || 0))}`, col: '#00eeff' },
+        { label: 'EST. DPS', value: String(Math.max(0, Math.round(Number(s.dps) || 0))), sub: `GEAR ${Math.max(0, Math.round(Number(s.gearPower) || 0))}${peakHit > 0 ? ` • PK ${_formatCompactMetric(peakHit)}` : ''}`, col: '#ffaa00' },
+        { label: 'EFFECTIVE EHP', value: String(Math.max(0, Math.round(Number(s.ehp) || 0))), sub: `SHIELD ${Math.max(0, Math.round(Number(s.shield) || 0))}${totalDmg > 0 ? ` • DMG ${_formatCompactMetric(totalDmg)}` : ''}`, col: '#00eeff' },
         { label: 'SURVIVAL TIME', value: `${mm}:${ss}`, sub: `EXT STREAK ${Math.max(0, Math.floor(Number(s.extractionStreak) || 0))}`, col: '#00ffaa' },
         { label: 'HOSTILES PURGED', value: String(Math.max(0, Math.floor(Number(s.enemiesKilled) || 0))), sub: `STREAK ${Math.max(0, Math.floor(Number(s.bestKillStreak) || 0))}x • BOSS ${bosses}`, col: '#ff4488' }
       ];
@@ -5814,6 +7080,24 @@ const NeonSystems = (() => {
         drawOps += 3;
       }
 
+      // Compact Combat-Proof Strip between tiles (y=226) and section heading (y=252)
+      const modeMilestone = s.mode === 'descent' ? `DEPTH D${depth}` : `CITADELS ${citadelsCleared}/7`;
+      const proofParts = [
+        `PEAK HIT ${_formatCompactMetric(peakHit)}`,
+        `TOTAL DMG ${_formatCompactMetric(totalDmg)}`,
+        modeMilestone,
+        `CAPSTONE T${capTier} (${capSeals}/6)`
+      ];
+      for (const hTag of highlights) {
+        if (s.mode === 'descent' && hTag === `DEPTH D${depth}`) continue;
+        proofParts.push(hTag);
+      }
+      ctx.fillStyle = elemTone;
+      ctx.font = 'bold 10px monospace';
+      ctx.textAlign = 'left';
+      ctx.fillText(proofParts.join('  •  '), 34, 239, 730);
+      drawOps++;
+
       // Curated Build Pillars + Top Perks Strip (6 Slots)
       ctx.fillStyle = '#9ec7eb';
       ctx.font = 'bold 12px monospace';
@@ -5842,12 +7126,16 @@ const NeonSystems = (() => {
         drawOps += 3;
       }
 
-      // Footer NC2 Code Strip + PB / Daily Record Stamp
+      // Footer NC2 Code Strip + PB / Daily / Crucible Record Stamp
       let recordStamp = null;
       if (s.mode === 'daily' && s.isNewDailyBest && s.isNewBest) {
         recordStamp = { label: 'PB + DAILY RECORD', col: '#ffd700', bg: 'rgba(255, 215, 0, 0.16)' };
       } else if (s.mode === 'daily' && s.isNewDailyBest) {
         recordStamp = { label: 'DAILY RECORD', col: '#ffd700', bg: 'rgba(255, 215, 0, 0.16)' };
+      } else if (s.mode === 'descent' && s.isNewDescentBest && s.isNewBest) {
+        recordStamp = { label: 'PB + CRUCIBLE RECORD', col: '#ff22ee', bg: 'rgba(255, 34, 238, 0.16)' };
+      } else if (s.mode === 'descent' && s.isNewDescentBest) {
+        recordStamp = { label: 'CRUCIBLE RECORD', col: '#ff22ee', bg: 'rgba(255, 34, 238, 0.16)' };
       } else if (s.isNewBest) {
         recordStamp = { label: 'PB RECORD', col: '#00ffaa', bg: 'rgba(0, 255, 170, 0.16)' };
       } else if (s.mode === 'daily' && typeof s.dailyDelta === 'number' && Number.isFinite(s.dailyDelta)) {
@@ -5859,6 +7147,13 @@ const NeonSystems = (() => {
         };
       } else if (s.mode === 'daily') {
         recordStamp = { label: 'DAILY RECORD CARD', col: '#ffaa00', bg: 'rgba(255, 170, 0, 0.14)' };
+      } else if (s.mode === 'descent' && typeof s.descentDelta === 'number' && Number.isFinite(s.descentDelta)) {
+        const cd = Math.round(s.descentDelta);
+        recordStamp = {
+          label: cd < 0 ? `CRUCIBLE ${cd}` : `CRUCIBLE +${cd}`,
+          col: cd < 0 ? '#ff4488' : '#ff22ee',
+          bg: cd < 0 ? 'rgba(255, 68, 136, 0.16)' : 'rgba(255, 34, 238, 0.16)'
+        };
       } else if (typeof s.pbDelta === 'number' && Number.isFinite(s.pbDelta)) {
         const pd = Math.round(s.pbDelta);
         recordStamp = { label: pd < 0 ? `PB ${pd}` : `PB +${pd}`, col: '#ff4488', bg: 'rgba(255, 68, 136, 0.16)' };
@@ -5915,9 +7210,11 @@ const NeonSystems = (() => {
       MODES,
       ELEMENT_COLORS,
       _computeDpsAndEhp,
+      _formatCompactMetric,
       deriveBuildArchetype,
       compareAgainstRecords,
       evaluateLivePace,
+      evaluateModePace,
       collectBuildPillars,
       formatRivalBadge,
       captureRunSnapshot,
@@ -6166,6 +7463,14 @@ const NeonSystems = (() => {
         }
       }
 
+      const catRemaining = Object.create(null);
+      for (let i = 0; i < ACHIEVEMENT_CATALOG.length; i++) {
+        const def = ACHIEVEMENT_CATALOG[i];
+        if (!unlockedMap[def.id]) {
+          catRemaining[def.category] = (catRemaining[def.category] || 0) + 1;
+        }
+      }
+
       const rankedFeats = [];
       for (let i = 0; i < ACHIEVEMENT_CATALOG.length; i++) {
         const def = ACHIEVEMENT_CATALOG[i];
@@ -6178,6 +7483,7 @@ const NeonSystems = (() => {
         const modeEligible = scope === 'any' || scope === modeScope;
         const buildMatch = modeEligible && _isBuildMatch(def, ctx);
         const nearClear = modeEligible && target > 1 && progress > 0 && pct >= 0.5;
+        const sealProximity = Boolean(modeEligible && catRemaining[def.category] === 1);
 
         let score = modeEligible ? 20 : -100;
         if (scope === modeScope) score += 8;
@@ -6215,6 +7521,9 @@ const NeonSystems = (() => {
           if (modeScope === 'overworld' && masteryGaps.length > 0 && (def.id === 'biomes_citadel_triad' || def.id === 'biomes_citadel_all')) {
             score += 6;
           }
+          if (sealProximity) {
+            score += 14;
+          }
         }
 
         const tag = formatFeatStatusTag(def, false, { ...ctx, mode: modeScope, progress });
@@ -6229,6 +7538,7 @@ const NeonSystems = (() => {
           tag,
           buildMatch,
           nearClear,
+          sealProximity,
           modeEligible
         });
       }
@@ -6368,11 +7678,16 @@ const NeonSystems = (() => {
     getTransmissionProgress,
     ACHIEVEMENT_CATEGORIES,
     ACHIEVEMENT_CATALOG,
+    FEAT_CAPSTONES,
     getAchievementDef,
+    getCapstoneDef,
     getAchievementProgressSnapshot,
     evaluateAchievements,
+    evaluateCapstones,
     formatAchievementReward,
     compactInPlace,
+    createCombatBatchRenderer,
+    createXpOrbClusterer,
     createCombatBroadphase,
     createSignalTelemetry,
     SignalEchoes,

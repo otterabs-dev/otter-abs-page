@@ -709,15 +709,20 @@ const NeonAudio = {
   },
 
   _PROC_SPECS: {
-    thunderstrike:   { cd: 110, degA: 4, multA: 2.0, degB: 0, multB: 1.0, dur: 0.14, wave: 'sawtooth', noiseDur: 0.045, noiseScale0: 1.55, noiseScale1: 0.55, q: 2.6, gainT: 0.12, gainN: 0.09 },
-    smite:           { cd: 110, degA: 2, multA: 2.0, degB: 4, multB: 2.0, dur: 0.15, wave: 'sine',     noiseDur: 0.06,  noiseScale0: 1.35, noiseScale1: 1.85, q: 3.0, gainT: 0.12, gainN: 0.07 },
-    frost_nova:      { cd: 120, degA: 3, multA: 2.0, degB: 1, multB: 1.0, dur: 0.16, wave: 'triangle', noiseDur: 0.08,  noiseScale0: 1.45, noiseScale1: 0.72, q: 4.5, gainT: 0.11, gainN: 0.08 },
-    blood_nova:      { cd: 120, degA: 1, multA: 1.0, degB: 0, multB: 0.5, dur: 0.15, wave: 'triangle', noiseDur: 0.11,  noiseScale0: 0.70, noiseScale1: 0.35, q: 2.0, gainT: 0.14, gainN: 0.085 },
-    poison_nova:     { cd: 110, degA: 1, multA: 1.0, degB: 3, multB: 1.25,dur: 0.13, wave: 'triangle', noiseDur: 0.08,  noiseScale0: 0.80, noiseScale1: 1.55, q: 4.8, gainT: 0.11, gainN: 0.075 },
-    combustion:      { cd: 100, degA: 2, multA: 1.0, degB: 0, multB: 0.75,dur: 0.13, wave: 'sawtooth', noiseDur: 0.075, noiseScale0: 1.15, noiseScale1: 0.42, q: 1.8, gainT: 0.11, gainN: 0.085 },
-    black_hole:      { cd: 140, degA: 4, multA: 0.75,degB: 0, multB: 0.5, dur: 0.22, wave: 'sine',     noiseDur: 0.18,  noiseScale0: 0.90, noiseScale1: 0.32, q: 3.4, gainT: 0.15, gainN: 0.09 },
-    culling_execute: { cd: 95,  degA: 4, multA: 2.0, degB: 0, multB: 0.5, dur: 0.11, wave: 'sawtooth', noiseDur: 0.045, noiseScale0: 1.65, noiseScale1: 0.50, q: 3.0, gainT: 0.13, gainN: 0.09 },
-    pure_resonance:  { cd: 125, degA: 0, multA: 1.0, degB: 2, multB: 1.0, dur: 0.19, wave: 'triangle', noiseDur: 0.07,  noiseScale0: 1.25, noiseScale1: 1.65, q: 3.6, gainT: 0.115, gainN: 0.075, harmonic: true }
+    thunderstrike:    { cd: 110, degA: 4, multA: 2.0, degB: 0, multB: 1.0,  dur: 0.14, wave: 'sawtooth', noiseDur: 0.045, noiseScale0: 1.55, noiseScale1: 0.55, q: 2.6, gainT: 0.12,  gainN: 0.09 },
+    smite:            { cd: 110, degA: 2, multA: 2.0, degB: 4, multB: 2.0,  dur: 0.15, wave: 'sine',     noiseDur: 0.06,  noiseScale0: 1.35, noiseScale1: 1.85, q: 3.0, gainT: 0.12,  gainN: 0.07 },
+    frost_nova:       { cd: 120, degA: 3, multA: 2.0, degB: 1, multB: 1.0,  dur: 0.16, wave: 'triangle', noiseDur: 0.08,  noiseScale0: 1.45, noiseScale1: 0.72, q: 4.5, gainT: 0.11,  gainN: 0.08 },
+    blood_nova:       { cd: 120, degA: 1, multA: 1.0, degB: 0, multB: 0.5,  dur: 0.15, wave: 'triangle', noiseDur: 0.11,  noiseScale0: 0.70, noiseScale1: 0.35, q: 2.0, gainT: 0.14,  gainN: 0.085 },
+    poison_nova:      { cd: 110, degA: 1, multA: 1.0, degB: 3, multB: 1.25, dur: 0.13, wave: 'triangle', noiseDur: 0.08,  noiseScale0: 0.80, noiseScale1: 1.55, q: 4.8, gainT: 0.11,  gainN: 0.075 },
+    combustion:       { cd: 100, degA: 2, multA: 1.0, degB: 0, multB: 0.75, dur: 0.13, wave: 'sawtooth', noiseDur: 0.075, noiseScale0: 1.15, noiseScale1: 0.42, q: 1.8, gainT: 0.11,  gainN: 0.085 },
+    black_hole:       { cd: 140, degA: 4, multA: 0.75,degB: 0, multB: 0.5,  dur: 0.22, wave: 'sine',     noiseDur: 0.18,  noiseScale0: 0.90, noiseScale1: 0.32, q: 3.4, gainT: 0.15,  gainN: 0.09 },
+    culling_execute:  { cd: 95,  degA: 4, multA: 2.0, degB: 0, multB: 0.5,  dur: 0.11, wave: 'sawtooth', noiseDur: 0.045, noiseScale0: 1.65, noiseScale1: 0.50, q: 3.0, gainT: 0.13,  gainN: 0.09 },
+    pure_resonance:   { cd: 125, degA: 0, multA: 1.0, degB: 2, multB: 1.0,  dur: 0.19, wave: 'triangle', noiseDur: 0.07,  noiseScale0: 1.25, noiseScale1: 1.65, q: 3.6, gainT: 0.115, gainN: 0.075, harmonic: true },
+    meteor_fall:      { cd: 160, degA: 4, multA: 1.75,degB: 0, multB: 0.55, dur: 0.24, wave: 'triangle', filterType: 'bandpass', lockWave: true, noiseDur: 0.19,  noiseScale0: 2.05, noiseScale1: 0.42, q: 3.2, gainT: 0.105, gainN: 0.085 },
+    meteor_impact:    { cd: 120, degA: 0, multA: 0.55,degB: 0, multB: 0.22, dur: 0.22, wave: 'sine',     filterType: 'lowpass',  lockWave: true, noiseDur: 0.14,  noiseScale0: 1.35, noiseScale1: 0.25, q: 1.4, gainT: 0.16,  gainN: 0.11 },
+    corpse_explosion: { cd: 90,  degA: 2, multA: 0.90,degB: 0, multB: 0.42, dur: 0.15, wave: 'sawtooth', filterType: 'bandpass',                 noiseDur: 0.11,  noiseScale0: 1.40, noiseScale1: 0.38, q: 2.4, gainT: 0.135, gainN: 0.095 },
+    storm_arc:        { cd: 95,  degA: 1, multA: 1.50,degB: 4, multB: 2.00, dur: 0.11, wave: 'triangle',                                         noiseDur: 0.045, noiseScale0: 2.40, noiseScale1: 0.85, q: 6.2, gainT: 0.115, gainN: 0.08 },
+    starforge_lance:  { cd: 120, degA: 2, multA: 2.00,degB: 4, multB: 2.50, dur: 0.14, wave: 'triangle', filterType: 'highpass',                 noiseDur: 0.055, noiseScale0: 2.20, noiseScale1: 3.40, q: 3.5, gainT: 0.115, gainN: 0.08 }
   },
 
   _EVENT_CUE_SPECS: {
@@ -894,6 +899,26 @@ const NeonAudio = {
     const hw = Number.isFinite(halfWidth) && halfWidth > 1 ? halfWidth : 600;
     const raw = (worldX - refX) / hw;
     return Math.max(-0.85, Math.min(0.85, raw));
+  },
+
+  _clampGainScale(gainScale, floor = 0.20) {
+    const val = Number.isFinite(gainScale) ? gainScale : 1.0;
+    return Math.max(floor, Math.min(1.0, val));
+  },
+
+  computeSpatialMix(worldX, worldY, refX, refY, halfWidth = 600, maxDist = 920) {
+    if (!Number.isFinite(worldX) || !Number.isFinite(worldY) || !Number.isFinite(refX) || !Number.isFinite(refY)) {
+      return { pan: 0, gainScale: 1.0 };
+    }
+    const pan = this.computeStereoPan(worldX, refX, halfWidth);
+    const innerR = 160;
+    const md = (Number.isFinite(maxDist) && maxDist > innerR) ? maxDist : 920;
+    const dist = Math.hypot(worldX - refX, worldY - refY);
+    if (dist <= innerR) return { pan, gainScale: 1.0 };
+    if (dist >= md) return { pan, gainScale: 0.28 };
+    const t = (dist - innerR) / (md - innerR);
+    const smooth = t * t * (3 - 2 * t);
+    return { pan, gainScale: 1.0 - (1.0 - 0.28) * smooth };
   },
 
   _connectPannedOutput(ctx, srcNode, targetBus = 'combat', pan = 0) {
@@ -1232,22 +1257,23 @@ const NeonAudio = {
     this.haptic('heavy');
   },
 
-  playKill(isElite = false, isBoss = false, pan = 0) {
+  playKill(isElite = false, isBoss = false, pan = 0, gainScale = 1.0) {
     if (this._isMuted()) return;
     if (!isBoss && !this._hasCombatHeadroom()) return;
     const now = this._nowMs();
     if (!isElite && !isBoss && now - this.lastKillTime < 38) return;
     this.lastKillTime = now;
+    const gScale = this._clampGainScale(gainScale, isBoss ? 0.75 : 0.20);
     const targetBus = isBoss ? 'priority' : 'combat';
     if (isBoss) {
       this.duckCombat(0.28, 0.45);
     }
-    this._tone(isBoss ? 140 : 115, 44, isBoss ? 0.22 : 0.08, 'sine', isBoss ? 0.35 : 0.15, 0, targetBus, 0.02, pan);
+    this._tone(isBoss ? 140 : 115, 44, isBoss ? 0.22 : 0.08, 'sine', (isBoss ? 0.35 : 0.15) * gScale, 0, targetBus, 0.02, pan);
     if (isBoss) {
-      this._tone(587.33, 880.0, 0.24, 'triangle', 0.26, 0.04, 'priority', 0.015, pan);
+      this._tone(587.33, 880.0, 0.24, 'triangle', 0.26 * gScale, 0.04, 'priority', 0.015, pan);
       this.haptic('heavy');
     } else if (isElite) {
-      this._tone(440.0, 659.25, 0.14, 'triangle', 0.18, 0.02, 'combat', 0.015, pan);
+      this._tone(440.0, 659.25, 0.14, 'triangle', 0.18 * gScale, 0.02, 'combat', 0.015, pan);
       this.haptic('medium');
     }
   },
@@ -1312,8 +1338,9 @@ const NeonAudio = {
     return true;
   },
 
-  _playLayeredSpec(spec, pan = 0) {
+  _playLayeredSpec(spec, pan = 0, gainScale = 1.0) {
     if (!spec) return;
+    const gScale = this._clampGainScale(gainScale);
     const bus = spec.bus || 'priority';
     const hasHeadroom = this._hasCombatHeadroom();
     if (spec.duck) {
@@ -1321,13 +1348,13 @@ const NeonAudio = {
     }
     if (spec.noise) {
       const [fType, f0, f1, q, dur, gain] = spec.noise;
-      this._noiseBurst(fType, f0, f1, q, dur, gain, bus, 0, pan);
+      this._noiseBurst(fType, f0, f1, q, dur, gain * gScale, bus, 0, pan);
     }
     if (Array.isArray(spec.tones)) {
       for (let i = 0; i < spec.tones.length; i++) {
         if (i > 0 && spec.gateExtraTone && !hasHeadroom) continue;
         const [f0, f1, dur, wave, gain, delay, jitter] = spec.tones[i];
-        this._tone(f0, f1, dur, wave, gain, delay, bus, jitter, pan);
+        this._tone(f0, f1, dur, wave, gain * gScale, delay, bus, jitter, pan);
       }
     }
     if (spec.haptic) {
@@ -1371,7 +1398,7 @@ const NeonAudio = {
     this._playLayeredSpec(spec, pan);
   },
 
-  playHitFeedback(kind = 'armor', pan = 0, element = null) {
+  playHitFeedback(kind = 'armor', pan = 0, element = null, gainScale = 1.0) {
     if (this._isMuted() || !this._hasCombatHeadroom()) return;
     const now = this._nowMs();
     if (kind === 'shatter') {
@@ -1384,16 +1411,17 @@ const NeonAudio = {
       if (now - this._lastImpactTime < 65) return;
       this._lastImpactTime = now;
     }
+    const gScale = this._clampGainScale(gainScale);
     if (kind === 'shield') {
-      this._noiseBurst('bandpass', 2400, 1450, 7.0, 0.055, 0.095, 'combat', 0, pan);
-      this._tone(920, 620, 0.06, 'triangle', 0.10, 0, 'combat', 0.025, pan);
+      this._noiseBurst('bandpass', 2400, 1450, 7.0, 0.055, 0.095 * gScale, 'combat', 0, pan);
+      this._tone(920, 620, 0.06, 'triangle', 0.10 * gScale, 0, 'combat', 0.025, pan);
     } else if (kind === 'weakspot') {
-      this._tone(740, 1480, 0.055, 'sawtooth', 0.14, 0, 'priority', 0.02, pan);
-      this._tone(1480, 2217.46, 0.065, 'sine', 0.12, 0.012, 'priority', 0.02, pan);
+      this._tone(740, 1480, 0.055, 'sawtooth', 0.14 * gScale, 0, 'priority', 0.02, pan);
+      this._tone(1480, 2217.46, 0.065, 'sine', 0.12 * gScale, 0.012, 'priority', 0.02, pan);
     } else if (kind === 'shatter') {
-      this._noiseBurst('highpass', 2800, 1200, 4.5, 0.075, 0.10, 'combat', 0, pan);
-      this._tone(1318.51, 880, 0.07, 'triangle', 0.11, 0, 'combat', 0.03, pan);
-      this._tone(1760, 1046.5, 0.065, 'sine', 0.085, 0.014, 'combat', 0.03, pan);
+      this._noiseBurst('highpass', 2800, 1200, 4.5, 0.075, 0.10 * gScale, 'combat', 0, pan);
+      this._tone(1318.51, 880, 0.07, 'triangle', 0.11 * gScale, 0, 'combat', 0.03, pan);
+      this._tone(1760, 1046.5, 0.065, 'sine', 0.085 * gScale, 0.014, 'combat', 0.03, pan);
     } else if (kind === 'impact') {
       const mappedEl = this._mapElementId(element);
       const elProfile = (mappedEl && mappedEl !== 'none' && this.BIOME_AUDIO_PROFILES[mappedEl]) ? this.BIOME_AUDIO_PROFILES[mappedEl] : null;
@@ -1405,13 +1433,13 @@ const NeonAudio = {
         const fEnd = isBrightUp ? (fStart * deg) : (fStart * (elProfile.filterType === 'lowpass' ? 0.58 : 0.72));
         const dur = elProfile.filterType === 'lowpass' ? 0.043 : 0.040;
         const gain = elProfile.filterType === 'lowpass' ? 0.074 : 0.070;
-        this._tone(fStart, fEnd, dur, wave, gain, 0, 'combat', 0.025, pan);
+        this._tone(fStart, fEnd, dur, wave, gain * gScale, 0, 'combat', 0.025, pan);
       } else {
-        this._tone(185, 96, 0.042, 'triangle', 0.072, 0, 'combat', 0.025, pan);
+        this._tone(185, 96, 0.042, 'triangle', 0.072 * gScale, 0, 'combat', 0.025, pan);
       }
     } else {
-      this._noiseBurst('lowpass', 520, 180, 2.2, 0.06, 0.11, 'combat', 0, pan);
-      this._tone(135, 68, 0.07, 'sine', 0.13, 0, 'combat', 0.02, pan);
+      this._noiseBurst('lowpass', 520, 180, 2.2, 0.06, 0.11 * gScale, 'combat', 0, pan);
+      this._tone(135, 68, 0.07, 'sine', 0.13 * gScale, 0, 'combat', 0.02, pan);
     }
   },
 
@@ -1441,16 +1469,16 @@ const NeonAudio = {
     }
   },
 
-  playEnemyThreat(kind = 'blast', pan = 0) {
+  playEnemyThreat(kind = 'blast', pan = 0, gainScale = 1.0) {
     if (this._isMuted() || !this._hasCombatHeadroom()) return;
     const k = typeof kind === 'string' ? kind.trim().toLowerCase() : '';
     if (!k || !Object.prototype.hasOwnProperty.call(this._ENEMY_THREAT_SPECS, k)) return;
     const spec = this._ENEMY_THREAT_SPECS[k];
     if (!this._checkBurstCooldown('_enemyThreatLastTimes', k, spec.cd)) return;
-    this._playLayeredSpec(spec, pan);
+    this._playLayeredSpec(spec, pan, gainScale);
   },
 
-  playHazardCue(kind, stage = 'active', pan = 0) {
+  playHazardCue(kind, stage = 'active', pan = 0, gainScale = 1.0) {
     if (this._isMuted() || !this._hasCombatHeadroom()) return;
     const k = typeof kind === 'string' ? kind.trim().toLowerCase() : '';
     if (!k || !Object.prototype.hasOwnProperty.call(this._HAZARD_CUE_SPECS, k)) return;
@@ -1459,7 +1487,7 @@ const NeonAudio = {
     if (!st || !Object.prototype.hasOwnProperty.call(entry, st)) return;
     const spec = entry[st];
     if (!this._checkBurstCooldown('_hazardCueLastTimes', `${k}:${st}`, spec.cd)) return;
-    this._playLayeredSpec(spec, pan);
+    this._playLayeredSpec(spec, pan, gainScale);
   },
 
   playShieldCue(kind = 'restored') {
@@ -1500,7 +1528,7 @@ const NeonAudio = {
     }
   },
 
-  playAbilityProc(kind, element = null, pan = 0) {
+  playAbilityProc(kind, element = null, pan = 0, gainScale = 1.0) {
     if (this._isMuted() || !this._hasCombatHeadroom()) return;
     const k = typeof kind === 'string' && kind.trim() ? kind.trim().toLowerCase() : 'combustion';
     const spec = this._PROC_SPECS[k] || this._PROC_SPECS.combustion;
@@ -1510,6 +1538,7 @@ const NeonAudio = {
     if (now - last < spec.cd) return;
     this._procLastTimes[k] = now;
 
+    const gScale = this._clampGainScale(gainScale);
     const profile = this._getBiomeProfile();
     const mappedEl = this._mapElementId(element);
     const elProfile = (mappedEl && this.BIOME_AUDIO_PROFILES[mappedEl]) ? this.BIOME_AUDIO_PROFILES[mappedEl] : null;
@@ -1523,9 +1552,9 @@ const NeonAudio = {
       const resWave = (resProfile.wave && resProfile.wave !== 'square') ? resProfile.wave : (spec.wave || 'triangle');
       const r0 = Math.max(60, resProfile.cutoffHz * spec.noiseScale0);
       const r1 = Math.max(60, resProfile.cutoffHz * (resProfile.filterType === 'highpass' ? 0.72 : spec.noiseScale1));
-      this._noiseBurst(resProfile.filterType, r0, r1, spec.q, spec.noiseDur, spec.gainN, 'combat', 0, pan);
-      this._tone(fA, fA * 1.01, spec.dur, resWave, spec.gainT, 0, 'combat', 0.008, pan);
-      this._tone(fB, fB * 1.02, spec.dur * 1.08, 'sine', spec.gainT * 0.85, 0.032, 'combat', 0.008, pan);
+      this._noiseBurst(resProfile.filterType, r0, r1, spec.q, spec.noiseDur, spec.gainN * gScale, 'combat', 0, pan);
+      this._tone(fA, fA * 1.01, spec.dur, resWave, spec.gainT * gScale, 0, 'combat', 0.008, pan);
+      this._tone(fB, fB * 1.02, spec.dur * 1.08, 'sine', spec.gainT * 0.85 * gScale, 0.032, 'combat', 0.008, pan);
       return;
     }
 
@@ -1535,13 +1564,16 @@ const NeonAudio = {
     const rB = scale[spec.degB % scale.length] || 1;
     const fStart = Math.max(40, base * rA * spec.multA);
     const fEnd = Math.max(35, base * rB * spec.multB);
-    const bodyWave = (elProfile && elProfile.wave && elProfile.wave !== 'square') ? elProfile.wave : (spec.wave || profile.wave || 'triangle');
+    const bodyWave = spec.lockWave
+      ? (spec.wave || 'triangle')
+      : ((elProfile && elProfile.wave && elProfile.wave !== 'square') ? elProfile.wave : (spec.wave || profile.wave || 'triangle'));
+    const noiseFilterType = spec.filterType || profile.filterType;
     const baseCut = elProfile ? (profile.cutoffHz * 0.7 + elProfile.cutoffHz * 0.3) : profile.cutoffHz;
     const c0 = Math.max(60, baseCut * spec.noiseScale0);
     const c1 = Math.max(60, baseCut * spec.noiseScale1);
 
-    this._noiseBurst(profile.filterType, c0, c1, spec.q, spec.noiseDur, spec.gainN, 'combat', 0, pan);
-    this._tone(fStart, fEnd, spec.dur, bodyWave, spec.gainT, 0, 'combat', 0.01, pan);
+    this._noiseBurst(noiseFilterType, c0, c1, spec.q, spec.noiseDur, spec.gainN * gScale, 'combat', 0, pan);
+    this._tone(fStart, fEnd, spec.dur, bodyWave, spec.gainT * gScale, 0, 'combat', 0.01, pan);
   },
 
   playCounterplayCue(kind) {
@@ -2896,12 +2928,74 @@ function resumeFromPause() {
   resumeGame();
 }
 
+const runEndSkipGuard = {
+  blockClickUntil: 0,
+  blockKeyCode: null
+};
+
+function _runEndNowMs() {
+  return (typeof performance !== 'undefined' && performance && typeof performance.now === 'function')
+    ? performance.now()
+    : Date.now();
+}
+
+function clearRunEndSkipGuard() {
+  runEndSkipGuard.blockClickUntil = 0;
+  runEndSkipGuard.blockKeyCode = null;
+}
+
+function _consumeRunEndSkipInput(codeOrKind, nowMs = _runEndNowMs()) {
+  runEndSkipGuard.blockClickUntil = nowMs + 450;
+  runEndSkipGuard.blockKeyCode = (codeOrKind && codeOrKind !== 'pointer') ? codeOrKind : null;
+}
+
+function _isRunEndSkipBlocked(nowMs = _runEndNowMs()) {
+  return nowMs < runEndSkipGuard.blockClickUntil;
+}
+
+function beginRunEndTransition(kind = 'collapse') {
+  if (!game || game.runEndTransition) return game ? game.runEndTransition : null;
+  if (typeof Input !== 'undefined' && Input.reset) Input.reset();
+  if (typeof NeonMusic !== 'undefined' && NeonMusic && typeof NeonMusic.stop === 'function') {
+    NeonMusic.stop();
+  }
+  const tx = typeof game.startRunEndTransition === 'function'
+    ? game.startRunEndTransition(kind)
+    : null;
+  const cueKind = tx && tx.cueKind ? tx.cueKind : (kind === 'extraction' ? 'extract_complete' : 'system_failure');
+  if (
+    !game._runEndCuePlayed &&
+    typeof NeonAudio !== 'undefined' &&
+    NeonAudio &&
+    typeof NeonAudio.playEventCue === 'function' &&
+    !(typeof NeonAudio._isMuted === 'function' && NeonAudio._isMuted())
+  ) {
+    game._runEndCuePlayed = true;
+    NeonAudio.playEventCue(cueKind);
+  }
+  if (typeof game.draw === 'function') {
+    game.draw();
+  }
+  return tx;
+}
+
+function completeRunEndTransition() {
+  if (!game || !game.runEndTransition) return false;
+  const isExtracted = game.runEndTransition.kind === 'extraction';
+  showGameOver(isExtracted);
+  return true;
+}
+
 function triggerVoluntaryExtraction() {
+  if (game && game.runEndTransition) return;
   resetExtractButton();
   if (pauseOverlayBar && pauseOverlayBar.classList) pauseOverlayBar.classList.add('hidden');
   if (typeof Input !== 'undefined') Input.paused = false;
-  if (game) game.gameOver = true;
-  showGameOver(true);
+  currentState = STATE.PLAYING;
+  lastTime = _runEndNowMs();
+  lastPlayFrameAt = 0;
+  beginRunEndTransition('extraction');
+  _ensureLoopRunning();
 }
 
 async function handleAdCrystalGrant() {
@@ -2992,6 +3086,7 @@ function handleSynthesizeCrystals(crystalGainOrCost, optionalGain) {
 }
 
 function pauseGameWithOverlay() {
+  if (game && game.runEndTransition) return;
   currentState = STATE.PAUSED;
   if (typeof NeonMusic !== 'undefined' && NeonMusic && typeof NeonMusic.pause === 'function') {
     NeonMusic.pause();
@@ -3022,6 +3117,9 @@ function pauseGameWithOverlay() {
 
 if (typeof window !== 'undefined') {
   window.__handleAndroidBack = () => {
+    if (game && game.runEndTransition) {
+      return 'handled';
+    }
     if (unifiedHubActive) {
       closeCommandHub();
       return 'handled';
@@ -3203,6 +3301,7 @@ function init() {
     btnHudPause.addEventListener('touchstart', (e) => { if (e.stopPropagation) e.stopPropagation(); }, { passive: true });
     btnHudPause.addEventListener('click', (e) => {
       if (e.stopPropagation) e.stopPropagation();
+      if (game && game.runEndTransition) return;
       if (currentState === STATE.PLAYING) pauseGameWithOverlay();
       else if (currentState === STATE.PAUSED) resumeFromPause();
     });
@@ -3217,6 +3316,7 @@ function init() {
   }
   if (btnExtractRun) {
     btnExtractRun.addEventListener('click', () => {
+      if (game && game.runEndTransition) return;
       if (currentState !== STATE.PAUSED && currentState !== STATE.PLAYING) return;
       if (!extractArmed) {
         extractArmed = true;
@@ -3343,6 +3443,25 @@ function init() {
   }
 
   window.addEventListener('keydown', (e) => {
+    if (currentState === STATE.PLAYING && game && game.runEndTransition) {
+      if (e.code === 'Escape' || e.code === 'KeyP' || e.code === 'KeyI') {
+        if (e.preventDefault) e.preventDefault();
+        if (e.stopPropagation) e.stopPropagation();
+        return;
+      }
+      if (e.code === 'Space' || e.code === 'Enter') {
+        if (e.preventDefault) e.preventDefault();
+        if (e.stopPropagation) e.stopPropagation();
+        if (!e.repeat && typeof game.requestRunEndSkip === 'function' && game.requestRunEndSkip()) {
+          _consumeRunEndSkipInput(e.code);
+          if (typeof document !== 'undefined' && document.activeElement && typeof document.activeElement.blur === 'function') {
+            document.activeElement.blur();
+          }
+          completeRunEndTransition();
+        }
+        return;
+      }
+    }
     NeonAudio.unlock();
     if (e.code === 'Escape') {
       if (currentState === STATE.ARSENAL) {
@@ -3408,6 +3527,22 @@ function init() {
     }
   });
 
+  window.addEventListener('keyup', (e) => {
+    if (!runEndSkipGuard.blockKeyCode || !e || e.code !== runEndSkipGuard.blockKeyCode) return;
+    if (e.preventDefault) e.preventDefault();
+    if (e.stopPropagation) e.stopPropagation();
+    runEndSkipGuard.blockKeyCode = null;
+  }, true);
+
+  if (uiGameOver && uiGameOver.addEventListener) {
+    uiGameOver.addEventListener('click', (e) => {
+      if (!_isRunEndSkipBlocked()) return;
+      if (e && e.preventDefault) e.preventDefault();
+      if (e && e.stopPropagation) e.stopPropagation();
+      runEndSkipGuard.blockClickUntil = 0;
+    }, true);
+  }
+
   if (canvas && canvas.addEventListener) {
     const toCanvasCoords = (clientX, clientY) => {
       const rect = typeof canvas.getBoundingClientRect === 'function'
@@ -3432,6 +3567,15 @@ function init() {
     };
 
     canvas.addEventListener('pointerdown', (e) => {
+      if (currentState === STATE.PLAYING && game && game.runEndTransition) {
+        if (e && e.preventDefault) e.preventDefault();
+        if (e && e.stopPropagation) e.stopPropagation();
+        if (typeof game.requestRunEndSkip === 'function' && game.requestRunEndSkip()) {
+          _consumeRunEndSkipInput('pointer');
+          completeRunEndTransition();
+        }
+        return;
+      }
       if (currentState === STATE.PLAYING && game && game._radarRect && typeof canvas.getBoundingClientRect === 'function') {
         const pt = toCanvasCoords(e.clientX, e.clientY);
         const rr = game._radarRect;
@@ -3670,6 +3814,11 @@ function executeRevive() {
 }
 
 function showMenu() {
+  if (game) {
+    game.runEndTransition = null;
+    game._runEndCuePlayed = false;
+  }
+  clearRunEndSkipGuard();
   window.menuEntryTime = Date.now();
   currentState = STATE.MENU;
   menuSideSlotsDirty = true;
@@ -4477,6 +4626,11 @@ function buildPerkPreviewBadges(before, after, beforeMetrics, afterMetrics) {
 }
 
 function startGame(options = {}) {
+  if (game) {
+    game.runEndTransition = null;
+    game._runEndCuePlayed = false;
+  }
+  clearRunEndSkipGuard();
   revivesUsed = 0;
   hasDoubledCurrency = false;
   sanctumReturnToGame = false;
@@ -4532,6 +4686,7 @@ async function startWithAdPerk() {
 }
 
 function showLevelUp(choices = 3, rerolls = 0, ignoreMinLevel = false) {
+  if (game && game.runEndTransition) return;
   if (rerolls === 0) {
     currentRerollChoices = 3;
     currentRerollCount = 0;
@@ -4657,25 +4812,48 @@ function showGameOver(extracted = false) {
     game.currencyCollected *= 2;
   }
 
+  const tx = game ? game.runEndTransition : null;
   let safeExtractBonus = 0;
-  if (extracted && game && game.world && game.player) {
-    const dxS = game.player.x - game.world.center;
-    const dyS = game.player.y - game.world.center;
-    const inSanctum = (dxS * dxS + dyS * dyS) <= (game.world.sanctumRadius || 1300) * (game.world.sanctumRadius || 1300);
-    const recentReturn = (game.runTime - (game.lastSanctumReturnAt || -999)) <= 20;
-    if (inSanctum || recentReturn) {
-      safeExtractBonus = Math.floor((game.currencyCollected || 0) * 0.20);
-      game.currencyCollected = (game.currencyCollected || 0) + safeExtractBonus;
+  if (extracted && game) {
+    if (tx && tx.kind === 'extraction') {
+      if (!tx.safeExtractApplied) {
+        const evalInfo = (typeof game.evaluateSafeExtraction === 'function')
+          ? game.evaluateSafeExtraction()
+          : { safeExtractBonus: 0 };
+        const curMatter = Math.max(0, Math.floor(game.currencyCollected || 0));
+        safeExtractBonus = (Number.isFinite(tx.projectedCurrency) && tx.projectedCurrency === curMatter)
+          ? Math.max(0, Math.floor(tx.safeExtractBonus || 0))
+          : Math.max(0, Math.floor(evalInfo.safeExtractBonus || 0));
+        if (safeExtractBonus > 0) {
+          game.currencyCollected = (game.currencyCollected || 0) + safeExtractBonus;
+        }
+        tx.safeExtractApplied = true;
+        tx.safeExtractBonus = safeExtractBonus;
+      } else {
+        safeExtractBonus = Math.max(0, Math.floor(tx.safeExtractBonus || 0));
+      }
+    } else if (typeof game.evaluateSafeExtraction === 'function') {
+      const evalInfo = game.evaluateSafeExtraction();
+      safeExtractBonus = Math.max(0, Math.floor(evalInfo.safeExtractBonus || 0));
+      if (safeExtractBonus > 0) {
+        game.currencyCollected = (game.currencyCollected || 0) + safeExtractBonus;
+      }
     }
   }
   if (game) game.safeExtractBonus = safeExtractBonus;
+  const cueAlreadyPlayed = Boolean(game && game._runEndCuePlayed);
   if (
+    !cueAlreadyPlayed &&
     typeof NeonAudio !== 'undefined' &&
     NeonAudio &&
     typeof NeonAudio.playEventCue === 'function' &&
     !(typeof NeonAudio._isMuted === 'function' && NeonAudio._isMuted())
   ) {
     NeonAudio.playEventCue(extracted ? (safeExtractBonus > 0 ? 'extract_safe' : 'extract_complete') : 'system_failure');
+  }
+  if (game) {
+    game.runEndTransition = null;
+    game._runEndCuePlayed = false;
   }
 
   if (goTitle) {
@@ -4901,6 +5079,7 @@ function renderGameOverQuickBar() {
 }
 
 function openCommandHub(tab = 'core', returnTarget = null) {
+  if (game && game.runEndTransition) return;
   const fromGame = (currentState === STATE.PLAYING || currentState === STATE.PAUSED);
   if (typeof NeonMusic !== 'undefined' && NeonMusic) {
     if (fromGame && typeof NeonMusic.pause === 'function') NeonMusic.pause();
@@ -5113,17 +5292,27 @@ function loop(timestamp) {
     lastTime = timestamp;
 
     const stepDt = Math.min(Math.max(0, dt), 0.1);
-    if (typeof Input !== 'undefined' && typeof Input.updateWaypointVector === 'function') {
-      Input.updateWaypointVector(game, stepDt);
-    }
-    const isAlive = game.update(stepDt, Input.moveVector || {x:0, y:0});
-    game.draw();
-    updateHUD();
+    if (game && game.runEndTransition) {
+      const stepRes = typeof game.stepRunEndTransition === 'function'
+        ? game.stepRunEndTransition(stepDt)
+        : { done: true };
+      if (typeof game.draw === 'function') game.draw();
+      if (stepRes && stepRes.done) {
+        completeRunEndTransition();
+      }
+    } else {
+      if (typeof Input !== 'undefined' && typeof Input.updateWaypointVector === 'function') {
+        Input.updateWaypointVector(game, stepDt);
+      }
+      const isAlive = game.update(stepDt, Input.moveVector || {x:0, y:0});
+      game.draw();
+      updateHUD();
 
-    if (game.checkLevelUp()) {
-      showLevelUp();
-    } else if (!isAlive) {
-      showGameOver();
+      if (!isAlive) {
+        beginRunEndTransition('collapse');
+      } else if (game.checkLevelUp()) {
+        showLevelUp();
+      }
     }
   } else if (currentState === STATE.PAUSED) {
     lastTime = timestamp;

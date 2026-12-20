@@ -115,6 +115,14 @@ const MAX_PERK_STACKS = {
   rock_shard: 3
 };
 
+const KEYSTONE_AFFINITY_IDS = {
+  avatar_of_fire: ['ignite', 'combustion', 'fire_trail', 'flame_aura', 'meteor'],
+  crimson_dance: ['crit_chance_up', 'crit_dmg_up', 'hemomancy', 'blood_nova', 'corpse_explosion'],
+  chaos_inoculation: ['energy_shield', 'hp_up', 'regen', 'phasing', 'repulsion'],
+  ancestral_bond: ['pierce_up', 'bounce_up', 'twin_link', 'echo', 'fork', 'split'],
+  glass_cannon: ['dmg_up', 'heavy_ammo', 'sniper', 'point_blank', 'culling_strike']
+};
+
 // Degressive special-perk milestone cadence: frequent early (2, 4, 7, 10),
 // mid-game transitions (14, 19, 25), and wider endgame intervals (32, 40, 49, 59, 69...).
 const SPECIAL_MILESTONE_LADDER = [2, 4, 7, 10, 14, 19, 25];
@@ -284,6 +292,22 @@ function getRandomPerks(count, currentPerks = [], rerollCount = 0, ignoreMinLeve
     ) {
       w *= 1.35;
     }
+    if (perk.isKeystone && !hasKeystone) {
+      const affinityIds = KEYSTONE_AFFINITY_IDS[perk.id];
+      if (affinityIds) {
+        let affinityStacks = 0;
+        for (let i = 0; i < currentPerks.length; i++) {
+          const cp = currentPerks[i];
+          if (!cp) continue;
+          if (affinityIds.includes(cp.id) || (perk.element && perk.element !== 'toxin' && cp.element === perk.element)) {
+            affinityStacks++;
+          }
+        }
+        if (affinityStacks > 0) {
+          w *= (1 + Math.min(3.0, affinityStacks * 0.75));
+        }
+      }
+    }
     if (rerollCount > 2 && perk.minLevel > 1) {
       w *= Math.pow(0.8, rerollCount - 2);
     }
@@ -312,11 +336,15 @@ function getRandomPerks(count, currentPerks = [], rerollCount = 0, ignoreMinLeve
     const specialPool = [];
     const highTierPool = [];
     const lowTierPool = [];
+    const keystonePool = [];
     const corePool = [];
+    const reserveKeystone = playerLevel >= 19 && !hasKeystone && count >= 2;
     for (const perk of available) {
       const entry = { perk, weight: computePerkWeight(perk) };
       if (CORE_CALIBRATION_IDS.includes(perk.id)) {
         corePool.push(entry);
+      } else if (reserveKeystone && perk.isKeystone) {
+        keystonePool.push(entry);
       } else {
         specialPool.push(entry);
         if (getPerkTier(perk) >= 2) {
@@ -326,9 +354,15 @@ function getRandomPerks(count, currentPerks = [], rerollCount = 0, ignoreMinLeve
         }
       }
     }
-    const specialQuota = Math.min(specialPool.length, count);
+    if (reserveKeystone && keystonePool.length > 0 && choices.length < count) {
+      const pickedKeystone = drawFromPool(keystonePool);
+      if (pickedKeystone) choices.push(pickedKeystone);
+    }
+    const remainingSlots = count - choices.length;
+    const specialQuota = Math.min(specialPool.length, remainingSlots);
+    const useTieredPools = playerLevel >= 20 && remainingSlots <= specialPool.length;
 
-    if (playerLevel >= 20 && count <= specialPool.length) {
+    if (useTieredPools) {
       for (let s = 0; s < specialQuota && choices.length < count; s++) {
         const picked = drawFromPool(highTierPool) || drawFromPool(lowTierPool);
         if (picked) choices.push(picked);
@@ -340,7 +374,9 @@ function getRandomPerks(count, currentPerks = [], rerollCount = 0, ignoreMinLeve
       }
     }
     while (choices.length < count) {
-      const picked = drawFromPool(corePool) || drawFromPool(specialPool) || drawFromPool(highTierPool) || drawFromPool(lowTierPool);
+      const picked = drawFromPool(corePool)
+        || (useTieredPools ? (drawFromPool(highTierPool) || drawFromPool(lowTierPool)) : drawFromPool(specialPool))
+        || drawFromPool(keystonePool);
       if (!picked) break;
       choices.push(picked);
     }

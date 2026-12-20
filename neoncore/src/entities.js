@@ -13,6 +13,7 @@ function getWorldBounds(gameOrCanvas) {
 }
 
 const _entityQueryScratch = [];
+const _enemyTelegraphClipScratch = { x: 0, y: 0, clipped: false, t: 1, wall: null };
 
 function _isBroadphase(enemiesOrBroadphase) {
   return Boolean(enemiesOrBroadphase && typeof enemiesOrBroadphase.queryRadiusInto === 'function');
@@ -2354,12 +2355,26 @@ class Enemy extends Entity {
         const isLocked = this._chargeLockAngle != null || prog >= (0.50 / 0.65);
         const vecLen = this.type === 'brute' ? 250 : 190;
         const ang = Number.isFinite(this.facingAngle) ? this.facingAngle : 0;
-        const endX = this.x + Math.cos(ang) * vecLen;
-        const endY = this.y + Math.sin(ang) * vecLen;
+        const cCos = Math.cos(ang);
+        const cSin = Math.sin(ang);
+        const rawEndX = this.x + cCos * vecLen;
+        const rawEndY = this.y + cSin * vecLen;
+        const activeGame = (typeof game !== 'undefined' && game) ? game : (typeof globalThis !== 'undefined' ? globalThis.game : null);
+        const activeWorld = (activeGame && activeGame.world && typeof activeGame.world.clipSegmentToWalls === 'function')
+            ? activeGame.world
+            : null;
+        const chargeClip = activeWorld
+            ? activeWorld.clipSegmentToWalls(this.x, this.y, rawEndX, rawEndY, 0, _enemyTelegraphClipScratch)
+            : null;
+        const chargeClipped = Boolean(chargeClip && chargeClip.clipped);
+        const endX = chargeClipped ? chargeClip.x : rawEndX;
+        const endY = chargeClipped ? chargeClip.y : rawEndY;
+        const drawLen = chargeClipped ? Math.hypot(endX - this.x, endY - this.y) : vecLen;
         const tCol = isLocked
             ? (this.type === 'rogue' ? '#00ffff' : '#ffdd55')
             : (this.type === 'rogue' ? '#22ddff' : '#ff4433');
         ctx.save();
+        ctx.shadowBlur = 0;
         ctx.strokeStyle = tCol;
         ctx.lineWidth = isLocked ? 3.2 : 2.2;
         ctx.globalAlpha = 0.55 + 0.40 * prog;
@@ -2374,8 +2389,19 @@ class Enemy extends Entity {
         ctx.globalAlpha = 0.38 + 0.48 * prog;
         ctx.beginPath();
         ctx.moveTo(this.x, this.y);
-        ctx.lineTo(this.x + Math.cos(ang) * (vecLen * prog), this.y + Math.sin(ang) * (vecLen * prog));
+        ctx.lineTo(this.x + cCos * (drawLen * prog), this.y + cSin * (drawLen * prog));
         ctx.stroke();
+        if (chargeClipped) {
+            const tickR = isLocked ? 7.5 : 5.5;
+            ctx.strokeStyle = isLocked ? '#ffffff' : tCol;
+            ctx.lineWidth = isLocked ? 2.4 : 1.8;
+            ctx.globalAlpha = 0.78 + 0.22 * prog;
+            ctx.beginPath();
+            ctx.moveTo(endX - cSin * tickR, endY + cCos * tickR);
+            ctx.lineTo(endX + cSin * tickR, endY - cCos * tickR);
+            ctx.stroke();
+            ctx.strokeStyle = tCol;
+        }
         const pulseR = this.radius + 6 + (1 - prog) * 10;
         ctx.lineWidth = 2.0;
         ctx.beginPath();
@@ -2401,15 +2427,30 @@ class Enemy extends Entity {
             const muzY = this.y + Math.sin(aimAng) * (this.radius + 2);
             const baseTelCol = this.type === 'commander' ? '#ff44ff' : (this.type === 'ranger' ? '#ffee55' : '#ff5577');
             const lockTelCol = this.type === 'commander' ? '#ff66ff' : (this.type === 'ranger' ? '#ffee66' : '#ff3355');
+            const activeGame = (typeof game !== 'undefined' && game) ? game : (typeof globalThis !== 'undefined' ? globalThis.game : null);
+            const activeWorld = (activeGame && activeGame.world && typeof activeGame.world.clipSegmentToWalls === 'function')
+                ? activeGame.world
+                : null;
 
             ctx.save();
+            ctx.shadowBlur = 0;
             for (let ri = 0; ri < rayOffsets.length; ri++) {
                 const rayAng = aimAng + rayOffsets[ri];
                 const isSideRay = rayOffsets[ri] !== 0;
-                const rMuzX = this.x + Math.cos(rayAng) * (this.radius + 2);
-                const rMuzY = this.y + Math.sin(rayAng) * (this.radius + 2);
-                const endX = this.x + Math.cos(rayAng) * beamLen;
-                const endY = this.y + Math.sin(rayAng) * beamLen;
+                const rCos = Math.cos(rayAng);
+                const rSin = Math.sin(rayAng);
+                const rMuzX = this.x + rCos * (this.radius + 2);
+                const rMuzY = this.y + rSin * (this.radius + 2);
+                const rawEndX = this.x + rCos * beamLen;
+                const rawEndY = this.y + rSin * beamLen;
+                const rayClip = activeWorld
+                    ? activeWorld.clipSegmentToWalls(this.x, this.y, rawEndX, rawEndY, 0, _enemyTelegraphClipScratch)
+                    : null;
+                const rayClipped = Boolean(rayClip && rayClip.clipped);
+                const endX = rayClipped ? rayClip.x : rawEndX;
+                const endY = rayClipped ? rayClip.y : rawEndY;
+                const startX = (rayClipped && rayClip.t * beamLen < (this.radius + 2)) ? this.x : rMuzX;
+                const startY = (rayClipped && rayClip.t * beamLen < (this.radius + 2)) ? this.y : rMuzY;
                 const sideMult = isSideRay ? 0.72 : 1.0;
 
                 if (!isLocked) {
@@ -2418,7 +2459,7 @@ class Enemy extends Entity {
                     ctx.globalAlpha = (0.40 + 0.35 * prog) * sideMult;
                     if (ctx.setLineDash) ctx.setLineDash([9, 6]);
                     ctx.beginPath();
-                    ctx.moveTo(rMuzX, rMuzY);
+                    ctx.moveTo(startX, startY);
                     ctx.lineTo(endX, endY);
                     ctx.stroke();
                     if (ctx.setLineDash) ctx.setLineDash([]);
@@ -2428,7 +2469,7 @@ class Enemy extends Entity {
                     ctx.lineWidth = isSideRay ? 2.1 : 2.6;
                     ctx.globalAlpha = 0.88 * sideMult;
                     ctx.beginPath();
-                    ctx.moveTo(rMuzX, rMuzY);
+                    ctx.moveTo(startX, startY);
                     ctx.lineTo(endX, endY);
                     ctx.stroke();
 
@@ -2436,8 +2477,19 @@ class Enemy extends Entity {
                     ctx.lineWidth = 1.0;
                     ctx.globalAlpha = 0.94 * sideMult;
                     ctx.beginPath();
-                    ctx.moveTo(rMuzX, rMuzY);
+                    ctx.moveTo(startX, startY);
                     ctx.lineTo(endX, endY);
+                    ctx.stroke();
+                }
+
+                if (rayClipped) {
+                    const tickR = isLocked ? 5.5 : 4.2;
+                    ctx.strokeStyle = isLocked ? '#ffffff' : baseTelCol;
+                    ctx.lineWidth = isLocked ? 1.8 : 1.4;
+                    ctx.globalAlpha = (isLocked ? 0.92 : 0.78) * sideMult;
+                    ctx.beginPath();
+                    ctx.moveTo(endX - rSin * tickR, endY + rCos * tickR);
+                    ctx.lineTo(endX + rSin * tickR, endY - rCos * tickR);
                     ctx.stroke();
                 }
             }
@@ -4388,6 +4440,8 @@ class VoidWorld {
         this.wallGrid = Array.from({ length: this.gridCols * this.gridCols }, () => []);
         this._queryStamp = 1;
         this._wallScratch = [];
+        this._clipWallScratch = [];
+        this._clipResultScratch = { x: 0, y: 0, clipped: false, t: 1, wall: null };
         this._chasmScratch = [];
         this._closestOut = { x: 0, y: 0 };
         this._frameGateCacheActive = false;
@@ -6524,55 +6578,238 @@ class VoidWorld {
         };
     }
 
-    resolveCircleWalls(entity, options = null) {
-        const ignoreBarrier = Boolean(options && options.ignoreBarrier);
-        const r = entity.radius || 10;
-        const candidates = this._getCandidateWalls(entity.x - r - 20, entity.y - r - 20, entity.x + r + 20, entity.y + r + 20, this._wallScratch);
-        let totalPush = 0;
-        let hitSolid = false;
-        let hitBarrier = false;
-        for (const w of candidates) {
-            if (ignoreBarrier && w.isEnergyBarrier === true) {
-                continue;
-            }
+    clipSegmentToWalls(x1, y1, x2, y2, pad = 0, out = null) {
+        const res = out || this._clipResultScratch || (this._clipResultScratch = { x: x2, y: y2, clipped: false, t: 1, wall: null });
+        res.x = x2;
+        res.y = y2;
+        res.clipped = false;
+        res.t = 1;
+        res.wall = null;
+        if (
+            !Number.isFinite(x1) || !Number.isFinite(y1) ||
+            !Number.isFinite(x2) || !Number.isFinite(y2)
+        ) {
+            return res;
+        }
+        const dx = x2 - x1;
+        const dy = y2 - y1;
+        const segLenSq = dx * dx + dy * dy;
+        if (segLenSq <= 1e-9 || typeof this._getCandidateWalls !== 'function') {
+            return res;
+        }
+        const safePad = Number.isFinite(pad) ? Math.max(0, pad) : 0;
+        const segMinX = x1 < x2 ? x1 : x2;
+        const segMaxX = x1 > x2 ? x1 : x2;
+        const segMinY = y1 < y2 ? y1 : y2;
+        const segMaxY = y1 > y2 ? y1 : y2;
+        const queryPad = safePad + 28;
+        const scratch = this._clipWallScratch || (this._clipWallScratch = []);
+        const walls = this._getCandidateWalls(
+            segMinX - queryPad,
+            segMinY - queryPad,
+            segMaxX + queryPad,
+            segMaxY + queryPad,
+            scratch
+        );
+
+        let bestT = 1;
+        let hitWall = null;
+        const minT = 0.02;
+
+        for (let i = 0; i < walls.length; i++) {
+            const w = walls[i];
+            if (!w) continue;
+            const r = (Number.isFinite(w.thickness) ? w.thickness : 12) + safePad;
             if (
-                entity.x + r < w.minX ||
-                entity.x - r > w.maxX ||
-                entity.y + r < w.minY ||
-                entity.y - r > w.maxY
+                segMaxX + r < w.minX || segMinX - r > w.maxX ||
+                segMaxY + r < w.minY || segMinY - r > w.maxY
             ) {
                 continue;
             }
-            const cp = _closestPointOnSegInto(entity.x, entity.y, w.x1, w.y1, w.x2, w.y2, this._closestOut);
-            let dx = entity.x - cp.x;
-            let dy = entity.y - cp.y;
-            const minDist = r + w.thickness;
-            const distSq = dx * dx + dy * dy;
-            if (distSq < minDist * minDist) {
-                let dist = Math.sqrt(distSq);
-                let nx, ny;
-                if (dist < 0.0001) {
-                    const segLen = Math.hypot(w.x2 - w.x1, w.y2 - w.y1) || 1;
-                    nx = -(w.y2 - w.y1) / segLen;
-                    ny = (w.x2 - w.x1) / segLen;
-                } else {
-                    nx = dx / dist;
-                    ny = dy / dist;
+            const wx1 = w.x1;
+            const wy1 = w.y1;
+            const wx2 = w.x2;
+            const wy2 = w.y2;
+            const vx = wx2 - wx1;
+            const vy = wy2 - wy1;
+            const vLenSq = vx * vx + vy * vy;
+            const rSq = r * r;
+
+            const uOrigin = vLenSq > 1e-9
+                ? Math.max(0, Math.min(1, ((x1 - wx1) * vx + (y1 - wy1) * vy) / vLenSq))
+                : 0;
+            const cpx = wx1 + uOrigin * vx;
+            const cpy = wy1 + uOrigin * vy;
+            const odx = x1 - cpx;
+            const ody = y1 - cpy;
+            if (odx * odx + ody * ody < rSq) {
+                continue;
+            }
+
+            let wallBestT = bestT;
+
+            if (vLenSq > 1e-9) {
+                const vLen = Math.sqrt(vLenSq);
+                const nx = -vy / vLen;
+                const ny = vx / vLen;
+                const px0 = x1 - wx1;
+                const py0 = y1 - wy1;
+                const n0 = px0 * nx + py0 * ny;
+                const dn = dx * nx + dy * ny;
+                const u0 = (px0 * vx + py0 * vy) / vLenSq;
+                const du = (dx * vx + dy * vy) / vLenSq;
+
+                if (n0 >= r && dn < -1e-9) {
+                    const tHit = (r - n0) / dn;
+                    if (tHit > minT && tHit < wallBestT) {
+                        const uHit = u0 + tHit * du;
+                        if (uHit >= 0 && uHit <= 1) {
+                            wallBestT = tHit;
+                        }
+                    }
                 }
-                const push = minDist - dist;
-                entity.x += nx * push;
-                entity.y += ny * push;
-                totalPush += push;
-                if (w.isEnergyBarrier === true) {
-                    hitBarrier = true;
-                } else {
-                    hitSolid = true;
+                if (n0 <= -r && dn > 1e-9) {
+                    const tHit = (-r - n0) / dn;
+                    if (tHit > minT && tHit < wallBestT) {
+                        const uHit = u0 + tHit * du;
+                        if (uHit >= 0 && uHit <= 1) {
+                            wallBestT = tHit;
+                        }
+                    }
                 }
             }
+
+            for (let endIdx = 0; endIdx < 2; endIdx++) {
+                if (endIdx === 1 && vLenSq <= 1e-9) break;
+                const cx = endIdx === 0 ? wx1 : wx2;
+                const cy = endIdx === 0 ? wy1 : wy2;
+                const ox = x1 - cx;
+                const oy = y1 - cy;
+                const c = ox * ox + oy * oy - rSq;
+                if (c < 0) continue;
+                const b = ox * dx + oy * dy;
+                if (b >= 0) continue;
+                const disc = b * b - segLenSq * c;
+                if (disc < 0) continue;
+                const tEnter = (-b - Math.sqrt(disc)) / segLenSq;
+                if (tEnter > minT && tEnter < wallBestT) {
+                    wallBestT = tEnter;
+                }
+            }
+
+            if (wallBestT < bestT) {
+                bestT = wallBestT;
+                hitWall = w;
+            }
         }
+
+        if (hitWall !== null) {
+            res.x = x1 + dx * bestT;
+            res.y = y1 + dy * bestT;
+            res.clipped = true;
+            res.t = bestT;
+            res.wall = hitWall;
+        }
+        return res;
+    }
+
+    resolveCircleWalls(entity, options = null) {
+        const ignoreBarrier = Boolean(options && options.ignoreBarrier);
+        const outInfo = (options && options.outInfo && typeof options.outInfo === 'object') ? options.outInfo : null;
+        const r = entity.radius || 10;
+        const startX = entity.x;
+        const startY = entity.y;
+        const candidates = this._getCandidateWalls(startX - r - 24, startY - r - 24, startX + r + 24, startY + r + 24, this._wallScratch);
+        let totalPush = 0;
+        let hitCount = 0;
+        let hitSolid = false;
+        let hitBarrier = false;
+        let hitEndcap = false;
+        let multiWall = false;
+        let firstHitWall = null;
+
+        for (let pass = 0; pass < 2; pass++) {
+            let passPush = 0;
+            for (let i = 0; i < candidates.length; i++) {
+                const w = candidates[i];
+                if (!w || (ignoreBarrier && w.isEnergyBarrier === true)) {
+                    continue;
+                }
+                if (
+                    entity.x + r < w.minX ||
+                    entity.x - r > w.maxX ||
+                    entity.y + r < w.minY ||
+                    entity.y - r > w.maxY
+                ) {
+                    continue;
+                }
+                const cp = _closestPointOnSegInto(entity.x, entity.y, w.x1, w.y1, w.x2, w.y2, this._closestOut);
+                const dx = entity.x - cp.x;
+                const dy = entity.y - cp.y;
+                const minDist = r + w.thickness;
+                const distSq = dx * dx + dy * dy;
+                if (distSq < minDist * minDist) {
+                    const dist = Math.sqrt(distSq);
+                    let nx, ny;
+                    if (dist < 0.0001) {
+                        const segLen = Math.hypot(w.x2 - w.x1, w.y2 - w.y1) || 1;
+                        nx = -(w.y2 - w.y1) / segLen;
+                        ny = (w.x2 - w.x1) / segLen;
+                    } else {
+                        nx = dx / dist;
+                        ny = dy / dist;
+                    }
+                    const push = minDist - dist;
+                    entity.x += nx * push;
+                    entity.y += ny * push;
+                    passPush += push;
+                    totalPush += push;
+                    hitCount++;
+                    if (firstHitWall === null) {
+                        firstHitWall = w;
+                    } else if (w !== firstHitWall) {
+                        multiWall = true;
+                    }
+                    if (w.isEnergyBarrier === true) {
+                        hitBarrier = true;
+                    } else {
+                        hitSolid = true;
+                    }
+                    if (!hitEndcap) {
+                        const vx = w.x2 - w.x1;
+                        const vy = w.y2 - w.y1;
+                        const vLenSq = vx * vx + vy * vy;
+                        if (vLenSq <= 1e-6) {
+                            hitEndcap = true;
+                        } else {
+                            const u = ((cp.x - w.x1) * vx + (cp.y - w.y1) * vy) / vLenSq;
+                            if (u <= 0.001 || u >= 0.999) {
+                                hitEndcap = true;
+                            }
+                        }
+                    }
+                }
+            }
+            if (pass === 0 && passPush <= 0) {
+                break;
+            }
+        }
+
         const resolved = totalPush > 0.5;
         if (resolved) {
             entity._lastResolvedWallIsBarrier = (hitBarrier && !hitSolid);
+        }
+        if (outInfo) {
+            outInfo.resolved = resolved;
+            outInfo.pushX = entity.x - startX;
+            outInfo.pushY = entity.y - startY;
+            outInfo.totalPush = totalPush;
+            outInfo.hitCount = hitCount;
+            outInfo.hitEndcap = hitEndcap;
+            outInfo.hitMultiWall = multiWall;
+            outInfo.hitCorner = multiWall || hitEndcap;
+            outInfo.hitSolid = hitSolid;
+            outInfo.hitBarrier = hitBarrier;
         }
         return resolved;
     }

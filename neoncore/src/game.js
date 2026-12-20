@@ -295,6 +295,22 @@ class Game {
     this._broadphaseEntityScratch = [];
     this._clipWallScratch = [];
     this._clipResultScratch = { x: 0, y: 0, clipped: false, t: 1, wall: null };
+    this._playerWallPushScratch = {
+      resolved: false,
+      pushX: 0,
+      pushY: 0,
+      totalPush: 0,
+      hitCount: 0,
+      hitEndcap: false,
+      hitMultiWall: false,
+      hitCorner: false,
+      hitSolid: false,
+      hitBarrier: false
+    };
+    this._playerWallOptsScratch = {
+      ignoreBarrier: false,
+      outInfo: this._playerWallPushScratch
+    };
 
     
     this.statManager = new StatManager();
@@ -365,6 +381,7 @@ class Game {
     this._damageFlashColor = '#ff2244';
     this._damageSourceAngle = null;
     this._shieldHitFeedbackCd = 0;
+    this._shieldAudioBroken = false;
     this._critShakeCd = 0;
     this._killShakeCd = 0;
     this._recoilKickCd = 0;
@@ -2931,6 +2948,7 @@ class Game {
     }
     this.player.hp = this.player.maxHp;
     this.player.energyShield = this.player.maxEnergyShield;
+    this._shieldAudioBroken = false;
     this.phasingTimer = Math.max(this.phasingTimer || 0, 1.5);
     const hasDailyBonus = typeof Meta !== 'undefined' && Meta.canClaimDailyBonus && Meta.canClaimDailyBonus();
     this.setBanner(
@@ -2969,6 +2987,9 @@ class Game {
     }
     this.player.maxEnergyShield = newMaxShield;
     this.player.energyShield = Math.min(this.player.maxEnergyShield, this.player.energyShield);
+    if (this.player.maxEnergyShield <= 0 || this.player.energyShield >= this.player.maxEnergyShield) {
+        this._shieldAudioBroken = false;
+    }
   }
 
   _getSustainBasePool(stats) {
@@ -3010,6 +3031,10 @@ class Game {
       const nextShield = Math.min(maxShield, curShield + heal);
       const gained = Math.max(0, nextShield - curShield);
       this.player.energyShield = nextShield;
+      if (this._shieldAudioBroken && curShield < maxShield && nextShield >= maxShield) {
+        this._shieldAudioBroken = false;
+        this._playAudio('playShieldCue', 'restored');
+      }
       if (opts && opts.useSiphonCap && gained > 0) {
         this.siphonHealedThisSec = (this.siphonHealedThisSec || 0) + gained;
       }
@@ -3056,6 +3081,7 @@ class Game {
     this._deathAchievementsEvaluated = false;
     this.player.hp = this.player.maxHp;
     this.player.energyShield = this.player.maxEnergyShield;
+    this._shieldAudioBroken = false;
     this.postReviveTimer = 5.0;
     this.vacuumTimer = Math.max(this.vacuumTimer || 0, 2.5);
     if (this.enemies) {
@@ -3085,7 +3111,7 @@ class Game {
       this.floatingTexts.push(new FloatingText(this.player.x, this.player.y - 42, 'VOID REBOOT!', '#ffd700', 1.25, 1.5));
     }
     this.triggerShake(10, 0.45);
-    if (typeof NeonAudio !== 'undefined') NeonAudio.playReviveShockwave();
+    this._playAudio('playReviveShockwave');
   }
 
   handleDamageTaken(amount, stats, meta = {}) {
@@ -3192,6 +3218,7 @@ class Game {
               this.triggerImpactImpulse(this._damageSourceAngle, shieldBroken ? 250 : 185);
           }
           if (shieldBroken && this.player) {
+              this._shieldAudioBroken = true;
               this.player._shieldHitTimer = 0.14;
               this.player._shieldHitAngle = this._damageSourceAngle;
           }
@@ -3269,7 +3296,7 @@ class Game {
           if (dmg >= 4 && (this.killStreak || 0) > 0) {
               this.killStreak = Math.max(0, Math.floor(this.killStreak * 0.5));
           }
-          if (typeof NeonAudio !== 'undefined') NeonAudio.playDamage();
+          this._playAudio('playDamage');
           if (this.player && this.player.hp > 0 && (this.player.maxHp || 100) > 1 && (this.player.hp / this.player.maxHp) <= 0.25) {
               this._playAudio('playLowHullPulse', this.player.hp / this.player.maxHp);
           }
@@ -3834,11 +3861,13 @@ class Game {
       const originY = Number.isFinite(sy) ? sy : (this.player ? this.player.y : 0);
       this._playAudio('playAbilityProc', 'poison_nova', 'toxin', this._getAudioPan(originX));
       const level = (stats.specialEffects.poisonNova?.level || 1) * levelMult;
-      const toxMult = this.getElemDamageMult(stats, 'toxin');
+      const novaEl = this._resolveProcElement(stats, 'toxin');
+      const novaMult = this.getElemDamageMult(stats, novaEl);
       const room = Math.max(0, 72 - this.getActiveCombatProjectileCount());
       const projectileCount = Math.min(room, level >= 2 ? 8 : 6);
       if (projectileCount <= 0) {
-        this.triggerLocalKineticPulse(originX, originY, 170, stats.damage * 0.9 * toxMult, '#33ff66', stats);
+        const pulseColor = novaEl === 'fire' ? '#ff6622' : '#33ff66';
+        this.triggerLocalKineticPulse(originX, originY, 170, stats.damage * 0.9 * novaMult, pulseColor, stats);
         return;
       }
       const bonusBounce = Math.min(2, level >= 4 ? (level - 3) : 0);
@@ -3847,14 +3876,14 @@ class Game {
         const angle = (Math.PI * 2 / projectileCount) * i;
         const novaEffects = {
           ...stats.specialEffects,
-          applyPoison: true,
+          applyPoison: novaEl !== 'fire',
           castOnCrit: null,
           split: null,
           fork: null
         };
         const childStats = {
           ...stats,
-          damage: stats.damage * 0.55 * toxMult,
+          damage: stats.damage * 0.55 * novaMult,
           pierce: Math.min(3, stats.pierce + 1),
           bounce: Math.min(2, stats.bounce + bonusBounce),
           specialEffects: novaEffects
@@ -3866,7 +3895,7 @@ class Game {
           childStats,
           false,
           0,
-          'toxin'
+          novaEl
         ));
       }
   }
@@ -4186,13 +4215,36 @@ class Game {
     if (this.world) {
       this.player._prevCenterDist = Math.hypot(this.player.x - this.world.center, this.player.y - this.world.center);
     }
-    this.player.x += this.smoothInput.x * speed * dt;
-    this.player.y += this.smoothInput.y * speed * dt;
-    this.player.x = Math.max(ab.minX + this.player.radius + 10, Math.min(boundW - this.player.radius - 10, this.player.x));
-    this.player.y = Math.max(ab.minY + this.player.radius + 10, Math.min(boundH - this.player.radius - 10, this.player.y));
+    const preMoveX = this.player.x;
+    const preMoveY = this.player.y;
+    const stepX = this.smoothInput.x * speed * dt;
+    const stepY = this.smoothInput.y * speed * dt;
+    this.player.x = Math.max(ab.minX + this.player.radius + 10, Math.min(boundW - this.player.radius - 10, preMoveX + stepX));
+    this.player.y = Math.max(ab.minY + this.player.radius + 10, Math.min(boundH - this.player.radius - 10, preMoveY + stepY));
     if (this.gateNoticeCooldown > 0) this.gateNoticeCooldown -= dt;
     if (this.world) {
-      this.world.resolveCircleWalls(this.player, { ignoreBarrier: (this.phasingTimer || 0) > 0 });
+      const ignoreBarrier = (this.phasingTimer || 0) > 0;
+      const wallInfo = this._playerWallPushScratch || (this._playerWallPushScratch = {
+        resolved: false, pushX: 0, pushY: 0, totalPush: 0, hitCount: 0,
+        hitEndcap: false, hitMultiWall: false, hitCorner: false, hitSolid: false, hitBarrier: false
+      });
+      const wallOpts = this._playerWallOptsScratch || (this._playerWallOptsScratch = {
+        ignoreBarrier: false, outInfo: wallInfo
+      });
+      wallOpts.ignoreBarrier = ignoreBarrier;
+      wallOpts.outInfo = wallInfo;
+      wallInfo.resolved = false;
+      wallInfo.pushX = 0;
+      wallInfo.pushY = 0;
+      wallInfo.totalPush = 0;
+      wallInfo.hitCount = 0;
+      wallInfo.hitEndcap = false;
+      wallInfo.hitMultiWall = false;
+      wallInfo.hitCorner = false;
+      wallInfo.hitSolid = false;
+      wallInfo.hitBarrier = false;
+      this.world.resolveCircleWalls(this.player, wallOpts);
+      this._applyPlayerCornerGlide(preMoveX, preMoveY, stepX, stepY, ab, ignoreBarrier, wallInfo, wallOpts);
       if (this.isDescentMode && this.world.clampPointToDescentOctagon) {
         const clampedP = this.world.clampPointToDescentOctagon(this.player.x, this.player.y, (this.player.radius || 15) + 14);
         this.player.x = clampedP.x;
@@ -4430,9 +4482,17 @@ class Game {
     const instability = this.getVoidInstability();
     if (this.player.shieldRechargeTimer > 0) {
         this.player.shieldRechargeTimer -= dt;
-    } else if (this.player.energyShield < this.player.maxEnergyShield) {
+    } else if (this.player.maxEnergyShield > 0 && this.player.energyShield < this.player.maxEnergyShield) {
+        const prevShield = this.player.energyShield || 0;
+        const maxShield = this.player.maxEnergyShield;
         const rechargeMult = stats.shieldRechargeMult || 1.0;
-        this.player.energyShield = Math.min(this.player.maxEnergyShield, this.player.energyShield + this.player.maxEnergyShield * 0.09 * rechargeMult * instability.sustainMult * dt);
+        this.player.energyShield = Math.min(maxShield, prevShield + maxShield * 0.09 * rechargeMult * instability.sustainMult * dt);
+        if (this._shieldAudioBroken && prevShield < maxShield && this.player.energyShield >= maxShield) {
+            this._shieldAudioBroken = false;
+            this._playAudio('playShieldCue', 'restored');
+        } else if (prevShield <= 0 && this.player.energyShield > 0) {
+            this._playAudio('playShieldCue', 'online');
+        }
     }
 
     // Survival Milestone 15: Continuous 0.4% Max Hull/sec regen (channeled to Barrier under chaosInoculation)
@@ -4457,7 +4517,13 @@ class Game {
                     const hullGained = this._applySustainHeal(healAmt, stats);
                     const spillover = Math.max(0, healAmt - hullGained);
                     if (spillover > 0 && (this.player.maxEnergyShield || 0) > 0 && (this.player.energyShield || 0) < this.player.maxEnergyShield) {
-                        this.player.energyShield = Math.min(this.player.maxEnergyShield, (this.player.energyShield || 0) + spillover * 0.60);
+                        const prevSpillShield = this.player.energyShield || 0;
+                        const nextSpillShield = Math.min(this.player.maxEnergyShield, prevSpillShield + spillover * 0.60);
+                        this.player.energyShield = nextSpillShield;
+                        if (this._shieldAudioBroken && prevSpillShield < this.player.maxEnergyShield && nextSpillShield >= this.player.maxEnergyShield) {
+                            this._shieldAudioBroken = false;
+                            this._playAudio('playShieldCue', 'restored');
+                        }
                     }
                 }
             }
@@ -6296,7 +6362,10 @@ class Game {
             }
             const maxHull = stats.maxHp || this.player.maxHp || 100;
             this.player.hp = Math.min(maxHull, this.player.hp + Math.round(maxHull * 0.25));
-            if (this.player.maxEnergyShield > 0) this.player.energyShield = this.player.maxEnergyShield;
+            if (this.player.maxEnergyShield > 0) {
+              this.player.energyShield = this.player.maxEnergyShield;
+              this._shieldAudioBroken = false;
+            }
             this.overdriveChain = (this.overdriveChain || 0) + 1;
             this.overchargeTimer = Math.max(this.overchargeTimer || 0, 8.0);
             this.teleportPlayerTo(tx, ty, `OVERDRIVE JUMP x${this.overdriveChain}! (+25% HULL)`, '#ff44ff');
@@ -6311,6 +6380,7 @@ class Game {
           this.player.hp = Math.min(maxHull, this.player.hp + Math.round(maxHull * 0.20));
           if (this.player.maxEnergyShield > 0) {
             this.player.energyShield = this.player.maxEnergyShield;
+            this._shieldAudioBroken = false;
           }
           this.lastSanctumReturnAt = this.runTime || 0;
           this.teleportPlayerTo(
@@ -7323,6 +7393,7 @@ class Game {
     const hazardDt = dt * (keyDef && keyDef.hazardRateMult ? keyDef.hazardRateMult : 1.0);
 
     for (const h of this.world.hazards) {
+      const prevState = h.state || 'dormant';
       const prevTimer = h.timer ?? h.phase ?? 0;
       const nextTimer = (prevTimer + hazardDt) % h.period;
       h.timer = nextTimer;
@@ -7368,6 +7439,9 @@ class Game {
         }
       } else if (h.kind === 'magma_vent') {
         h.state = nextTimer < 2.2 ? 'dormant' : (nextTimer < 3.3 ? 'telegraph' : 'active');
+        if (h.state !== prevState && (h.state === 'telegraph' || h.state === 'active') && pDist <= 850) {
+          this._playAudio('playHazardCue', h.kind, h.state, this._getAudioPan(h.x));
+        }
         if (h.state === 'active') {
           if (playerInside && (this.phasingTimer || 0) <= 0) {
             this.handleDamageTaken(17 * secTier * dt, stats, { isHazard: true });
@@ -7383,6 +7457,9 @@ class Game {
         h.state = nextTimer >= h.period - 1.2 && nextTimer < pulseThreshold ? 'telegraph' : 'dormant';
         if (crossedPulse) {
           h.state = 'active';
+          if (pDist <= 850) {
+            this._playAudio('playHazardCue', h.kind, 'active', this._getAudioPan(h.x));
+          }
           if (playerInside && (this.phasingTimer || 0) <= 0) {
             const pDmg = h.kind === 'seismic_fault' ? 12 * secTier : (h.kind === 'arc_pylon' ? 20 * secTier : 23 * secTier);
             this.handleDamageTaken(pDmg, stats, { isHazard: true });
@@ -7408,6 +7485,8 @@ class Game {
               }
             }
           }
+        } else if (prevState !== 'telegraph' && h.state === 'telegraph' && pDist <= 850) {
+          this._playAudio('playHazardCue', h.kind, 'telegraph', this._getAudioPan(h.x));
         }
       }
     }
@@ -8101,138 +8180,121 @@ class Game {
     return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
   }
 
+  _applyPlayerCornerGlide(preMoveX, preMoveY, stepX, stepY, ab, ignoreBarrier, wallInfo, wallOpts) {
+    if (!this.world || !this.player || !wallInfo || wallInfo.totalPush <= 0.05) return false;
+    const stepLen = Math.hypot(stepX, stepY);
+    if (stepLen <= 0.05) return false;
+    const pushMag = Math.hypot(wallInfo.pushX, wallInfo.pushY);
+    if (pushMag <= 0.05) return false;
+
+    const dirX = stepX / stepLen;
+    const dirY = stepY / stepLen;
+    const nx = wallInfo.pushX / pushMag;
+    const ny = wallInfo.pushY / pushMag;
+    const intoDot = dirX * nx + dirY * ny;
+    if (intoDot >= -0.05) return false;
+    if (!wallInfo.hitCorner && Math.abs(intoDot) <= 0.15) return false;
+
+    const tx = -ny;
+    const ty = nx;
+    const tanDot = dirX * tx + dirY * ty;
+    const absTan = Math.abs(tanDot);
+    const minTan = wallInfo.hitEndcap ? 0.12 : 0.18;
+    if (absTan < minTan || absTan >= 0.96) return false;
+
+    const tanSign = tanDot >= 0 ? 1 : -1;
+    const baseTanMag = Math.abs((this.player.x - preMoveX) * tx + (this.player.y - preMoveY) * ty);
+    const desiredTan = wallInfo.hitEndcap
+      ? Math.min(stepLen * 0.85, Math.max(baseTanMag, stepLen * Math.min(0.85, absTan + 0.40)))
+      : Math.min(stepLen * 0.95, Math.max(baseTanMag, stepLen * Math.min(0.95, absTan + 0.16)));
+    const extraGlide = Math.min(
+      stepLen * (wallInfo.hitEndcap ? 0.60 : 0.28),
+      Math.max(0, desiredTan - baseTanMag)
+    );
+    if (extraGlide <= 0.05) return false;
+
+    const pr = this.player.radius || 15;
+    const savedX = this.player.x;
+    const savedY = this.player.y;
+    const candX = savedX + tx * tanSign * extraGlide;
+    const candY = savedY + ty * tanSign * extraGlide;
+    if (
+      candX < ab.minX + pr + 10 || candX > ab.maxX - pr - 10 ||
+      candY < ab.minY + pr + 10 || candY > ab.maxY - pr - 10
+    ) {
+      return false;
+    }
+    if (this.isDescentMode && this.world.clampPointToDescentOctagon) {
+      const oct = this.world.clampPointToDescentOctagon(candX, candY, pr + 14);
+      if (Math.hypot(oct.x - candX, oct.y - candY) > 0.05) {
+        return false;
+      }
+    }
+    if (this.activeBossArena) {
+      const maxAllowed = Math.max(40, this.activeBossArena.radius - pr);
+      if (Math.hypot(candX - this.activeBossArena.cx, candY - this.activeBossArena.cy) > maxAllowed) {
+        return false;
+      }
+    }
+
+    const savedBarrierFlag = this.player._lastResolvedWallIsBarrier;
+    const savedInwardCross = this.player._inwardGateCrossing;
+    this.player.x = candX;
+    this.player.y = candY;
+
+    wallInfo.resolved = false;
+    wallInfo.pushX = 0;
+    wallInfo.pushY = 0;
+    wallInfo.totalPush = 0;
+    wallInfo.hitCount = 0;
+    wallInfo.hitEndcap = false;
+    wallInfo.hitMultiWall = false;
+    wallInfo.hitCorner = false;
+    wallInfo.hitSolid = false;
+    wallInfo.hitBarrier = false;
+    this.world.resolveCircleWalls(this.player, wallOpts);
+    let blocked = wallInfo.totalPush > 0.05;
+    if (!blocked && this.world.resolveCircleChasms && this.world.resolveCircleChasms(this.player, ignoreBarrier)) {
+      blocked = true;
+    }
+    if (!blocked && this.world.resolveForceGates && this.world.resolveForceGates(this.player)) {
+      blocked = true;
+    }
+    if (blocked) {
+      this.player.x = savedX;
+      this.player.y = savedY;
+      this.player._lastResolvedWallIsBarrier = savedBarrierFlag;
+      this.player._inwardGateCrossing = savedInwardCross;
+      return false;
+    }
+    return true;
+  }
+
   _clipSegmentToWalls(x1, y1, x2, y2, pad = 0, out = null) {
-    const res = out || { x: x2, y: y2, clipped: false, t: 1, wall: null };
+    const res = out || this._clipResultScratch || (this._clipResultScratch = { x: x2, y: y2, clipped: false, t: 1, wall: null });
+    if (this.world && typeof this.world.clipSegmentToWalls === 'function') {
+      return this.world.clipSegmentToWalls(x1, y1, x2, y2, pad, res);
+    }
+    if (
+      this.world &&
+      typeof this.world._getCandidateWalls === 'function' &&
+      typeof VoidWorld !== 'undefined' &&
+      VoidWorld.prototype &&
+      typeof VoidWorld.prototype.clipSegmentToWalls === 'function'
+    ) {
+      const prevWallScratch = this.world._clipWallScratch;
+      this.world._clipWallScratch = this._clipWallScratch || (this._clipWallScratch = []);
+      try {
+        return VoidWorld.prototype.clipSegmentToWalls.call(this.world, x1, y1, x2, y2, pad, res);
+      } finally {
+        this.world._clipWallScratch = prevWallScratch;
+      }
+    }
     res.x = x2;
     res.y = y2;
     res.clipped = false;
     res.t = 1;
     res.wall = null;
-    if (
-      !Number.isFinite(x1) || !Number.isFinite(y1) ||
-      !Number.isFinite(x2) || !Number.isFinite(y2)
-    ) {
-      return res;
-    }
-    const dx = x2 - x1;
-    const dy = y2 - y1;
-    const segLenSq = dx * dx + dy * dy;
-    if (segLenSq <= 1e-9 || !this.world || typeof this.world._getCandidateWalls !== 'function') {
-      return res;
-    }
-    const safePad = Number.isFinite(pad) ? Math.max(0, pad) : 0;
-    const segMinX = x1 < x2 ? x1 : x2;
-    const segMaxX = x1 > x2 ? x1 : x2;
-    const segMinY = y1 < y2 ? y1 : y2;
-    const segMaxY = y1 > y2 ? y1 : y2;
-    const queryPad = safePad + 28;
-    const scratch = this._clipWallScratch || (this._clipWallScratch = []);
-    const walls = this.world._getCandidateWalls(
-      segMinX - queryPad,
-      segMinY - queryPad,
-      segMaxX + queryPad,
-      segMaxY + queryPad,
-      scratch
-    );
-
-    let bestT = 1;
-    let hitWall = null;
-    const minT = 0.02;
-
-    for (let i = 0; i < walls.length; i++) {
-      const w = walls[i];
-      if (!w) continue;
-      const r = (Number.isFinite(w.thickness) ? w.thickness : 12) + safePad;
-      if (
-        segMaxX + r < w.minX || segMinX - r > w.maxX ||
-        segMaxY + r < w.minY || segMinY - r > w.maxY
-      ) {
-        continue;
-      }
-      const wx1 = w.x1;
-      const wy1 = w.y1;
-      const wx2 = w.x2;
-      const wy2 = w.y2;
-      const vx = wx2 - wx1;
-      const vy = wy2 - wy1;
-      const vLenSq = vx * vx + vy * vy;
-      const rSq = r * r;
-
-      const uOrigin = vLenSq > 1e-9
-        ? Math.max(0, Math.min(1, ((x1 - wx1) * vx + (y1 - wy1) * vy) / vLenSq))
-        : 0;
-      const cpx = wx1 + uOrigin * vx;
-      const cpy = wy1 + uOrigin * vy;
-      const odx = x1 - cpx;
-      const ody = y1 - cpy;
-      if (odx * odx + ody * ody < rSq) {
-        continue;
-      }
-
-      let wallBestT = bestT;
-
-      if (vLenSq > 1e-9) {
-        const vLen = Math.sqrt(vLenSq);
-        const nx = -vy / vLen;
-        const ny = vx / vLen;
-        const px0 = x1 - wx1;
-        const py0 = y1 - wy1;
-        const n0 = px0 * nx + py0 * ny;
-        const dn = dx * nx + dy * ny;
-        const u0 = (px0 * vx + py0 * vy) / vLenSq;
-        const du = (dx * vx + dy * vy) / vLenSq;
-
-        if (n0 >= r && dn < -1e-9) {
-          const tHit = (r - n0) / dn;
-          if (tHit > minT && tHit < wallBestT) {
-            const uHit = u0 + tHit * du;
-            if (uHit >= 0 && uHit <= 1) {
-              wallBestT = tHit;
-            }
-          }
-        }
-        if (n0 <= -r && dn > 1e-9) {
-          const tHit = (-r - n0) / dn;
-          if (tHit > minT && tHit < wallBestT) {
-            const uHit = u0 + tHit * du;
-            if (uHit >= 0 && uHit <= 1) {
-              wallBestT = tHit;
-            }
-          }
-        }
-      }
-
-      for (let endIdx = 0; endIdx < 2; endIdx++) {
-        if (endIdx === 1 && vLenSq <= 1e-9) break;
-        const cx = endIdx === 0 ? wx1 : wx2;
-        const cy = endIdx === 0 ? wy1 : wy2;
-        const ox = x1 - cx;
-        const oy = y1 - cy;
-        const c = ox * ox + oy * oy - rSq;
-        if (c < 0) continue;
-        const b = ox * dx + oy * dy;
-        if (b >= 0) continue;
-        const disc = b * b - segLenSq * c;
-        if (disc < 0) continue;
-        const tEnter = (-b - Math.sqrt(disc)) / segLenSq;
-        if (tEnter > minT && tEnter < wallBestT) {
-          wallBestT = tEnter;
-        }
-      }
-
-      if (wallBestT < bestT) {
-        bestT = wallBestT;
-        hitWall = w;
-      }
-    }
-
-    if (hitWall !== null) {
-      res.x = x1 + dx * bestT;
-      res.y = y1 + dy * bestT;
-      res.clipped = true;
-      res.t = bestT;
-      res.wall = hitWall;
-    }
     return res;
   }
 
@@ -15669,17 +15731,19 @@ class Game {
         const sin = Math.sin(tg.angle);
         const rawEx = tg.x + cos * tg.length;
         const rawEy = tg.y + sin * tg.length;
-        const clip = isLineBeam
-          ? this._clipSegmentToWalls(tg.x, tg.y, rawEx, rawEy, 0, this._clipResultScratch)
-          : null;
+        const clipPad = isLineBeam
+          ? 0
+          : Math.max(0, (tg.boss && Number.isFinite(tg.boss.radius) ? tg.boss.radius : 45) * 0.72);
+        const clip = this._clipSegmentToWalls(tg.x, tg.y, rawEx, rawEy, clipPad, this._clipResultScratch);
         const ex = (clip && clip.clipped) ? clip.x : rawEx;
         const ey = (clip && clip.clipped) ? clip.y : rawEy;
-        const drawLen = isLineBeam ? Math.hypot(ex - tg.x, ey - tg.y) : tg.length;
+        const drawLen = Math.hypot(ex - tg.x, ey - tg.y);
         const halfW = tg.width * 0.5;
         const nx = -sin * halfW;
         const ny = cos * halfW;
         const locked = prog >= 0.72;
 
+        ctx.shadowBlur = 0;
         ctx.lineCap = 'butt';
         ctx.strokeStyle = tg.color;
         ctx.lineWidth = tg.width;
@@ -15730,17 +15794,59 @@ class Game {
           ctx.stroke();
         }
 
-        if (isLineBeam && clip && clip.clipped) {
-          const markR = Math.max(6, halfW * 0.6);
-          ctx.strokeStyle = '#ffffff';
-          ctx.lineWidth = 2.2;
-          ctx.globalAlpha = 0.75 + 0.25 * prog;
-          ctx.beginPath();
-          ctx.moveTo(ex - sin * markR, ey + cos * markR);
-          ctx.lineTo(ex + sin * markR, ey - cos * markR);
-          ctx.moveTo(ex - cos * (markR * 0.55), ey - sin * (markR * 0.55));
-          ctx.lineTo(ex + cos * (markR * 0.35), ey + sin * (markR * 0.35));
-          ctx.stroke();
+        if (clip && clip.clipped) {
+          if (isLineBeam) {
+            const markR = Math.max(6, halfW * 0.6);
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 2.2;
+            ctx.globalAlpha = 0.75 + 0.25 * prog;
+            ctx.beginPath();
+            ctx.moveTo(ex - sin * markR, ey + cos * markR);
+            ctx.lineTo(ex + sin * markR, ey - cos * markR);
+            ctx.moveTo(ex - cos * (markR * 0.55), ey - sin * (markR * 0.55));
+            ctx.lineTo(ex + cos * (markR * 0.35), ey + sin * (markR * 0.35));
+            ctx.stroke();
+          } else {
+            const isBarrierHit = Boolean(clip.wall && clip.wall.isEnergyBarrier === true);
+            const markR = Math.max(8, halfW * 0.78);
+            const backTick = Math.max(5, markR * 0.55);
+            const ux = -sin;
+            const uy = cos;
+            ctx.shadowBlur = 0;
+            ctx.strokeStyle = isBarrierHit ? '#00eeff' : (locked ? '#ffdd55' : tg.color);
+            ctx.lineWidth = locked ? 2.8 : 2.2;
+            ctx.globalAlpha = 0.78 + 0.22 * prog;
+            ctx.beginPath();
+            // Transverse stop bar at wall-slam / barrier-deflect point
+            ctx.moveTo(ex - ux * markR, ey - uy * markR);
+            ctx.lineTo(ex + ux * markR, ey + uy * markR);
+            // Rebound / slam brackets pointing back along approach vector
+            ctx.moveTo(ex - ux * (markR * 0.72), ey - uy * (markR * 0.72));
+            ctx.lineTo(ex - cos * backTick - ux * (markR * 0.32), ey - sin * backTick - uy * (markR * 0.32));
+            ctx.moveTo(ex + ux * (markR * 0.72), ey + uy * (markR * 0.72));
+            ctx.lineTo(ex - cos * backTick + ux * (markR * 0.32), ey - sin * backTick + uy * (markR * 0.32));
+            ctx.stroke();
+
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 1.4;
+            ctx.globalAlpha = 0.85 + 0.15 * prog;
+            ctx.beginPath();
+            if (isBarrierHit) {
+              // Crisp diamond deflect glyph for energy barrier stop
+              const dR = Math.max(4, markR * 0.42);
+              ctx.moveTo(ex + cos * dR, ey + sin * dR);
+              ctx.lineTo(ex + ux * dR, ey + uy * dR);
+              ctx.lineTo(ex - cos * dR, ey - sin * dR);
+              ctx.lineTo(ex - ux * dR, ey - uy * dR);
+              ctx.lineTo(ex + cos * dR, ey + sin * dR);
+            } else {
+              // Crisp inner wall-slam bar
+              const iR = markR * 0.62;
+              ctx.moveTo(ex - ux * iR, ey - uy * iR);
+              ctx.lineTo(ex + ux * iR, ey + uy * iR);
+            }
+            ctx.stroke();
+          }
         }
       } else if (tg.kind === 'teleport_rift') {
         const ox = Number.isFinite(tg.x) ? tg.x : tg.boss.x;
@@ -19082,7 +19188,12 @@ class Game {
       const streakMult = 1 + Math.min(0.35, Math.floor((this.killStreak || 0) / 10) * 0.07);
       const streakMatterMult = 1 + Math.min(0.45, Math.floor((this.killStreak || 0) / 15) * 0.15);
       const frenzyMult = this.frenzyTimer > 0 ? 2.5 : 1.0;
-      baseXp = Math.round(baseXp * sectorLootMult * zoneXpMult * streakMult);
+      const phaseXpMult = 1 + Math.min(
+        0.95,
+        Math.max(0, (phaseCfg.phase || 1) - 1) * 0.22 +
+        Math.max(0, (phaseCfg.singularityLevel || 1) - 1) * 0.06
+      );
+      baseXp = Math.round(baseXp * sectorLootMult * zoneXpMult * streakMult * phaseXpMult);
       
       if (e.isElite) {
           baseXp *= 4;

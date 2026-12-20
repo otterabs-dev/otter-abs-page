@@ -662,6 +662,8 @@ const NeonAudio = {
   _turretCueLastTimes: null,
   _eventCueLastTimes: null,
   _enemyThreatLastTimes: null,
+  _hazardCueLastTimes: null,
+  _shieldCueLastTimes: null,
 
   _BOSS_TELEGRAPH_SPECS: {
     teleport:      { duck: 0.32, haptic: 'light',  tones: [[520, 190, 0.22, 'sine', 0.18, 0, 0.025], [920, 340, 0.2, 'triangle', 0.14, 0.05, 0.025]] },
@@ -740,6 +742,30 @@ const NeonAudio = {
     phase_blink:    { bus: 'combat', cd: 100, noise: ['highpass', 3400, 1150, 3.6, 0.08, 0.075], tones: [[1380, 520, 0.09, 'triangle', 0.11, 0, 0.015]] },
     mortar_launch:  { bus: 'combat', cd: 100, noise: ['lowpass', 720, 210, 1.8, 0.075, 0.09],   tones: [[175, 64, 0.11, 'triangle', 0.14, 0, 0.015]] },
     commander_shot: { bus: 'combat', cd: 95,  noise: ['bandpass', 1950, 640, 2.8, 0.065, 0.085], tones: [[520, 135, 0.10, 'sawtooth', 0.12, 0, 0.015]] }
+  },
+
+  _HAZARD_CUE_SPECS: {
+    magma_vent: {
+      telegraph: { bus: 'combat', cd: 320, noise: ['lowpass', 620, 1180, 1.8, 0.12, 0.06],   tones: [[110, 165, 0.13, 'sawtooth', 0.075, 0, 0.015]] },
+      active:    { bus: 'combat', cd: 180, noise: ['lowpass', 1450, 320, 1.6, 0.15, 0.11],   tones: [[165, 68,  0.15, 'sawtooth', 0.125, 0, 0.015]] }
+    },
+    arc_pylon: {
+      telegraph: { bus: 'combat', cd: 320, noise: ['highpass', 2200, 3600, 2.8, 0.10, 0.055], tones: [[587, 880, 0.11, 'triangle', 0.07,  0, 0.015]] },
+      active:    { bus: 'combat', cd: 180, noise: ['highpass', 3200, 1100, 2.6, 0.12, 0.105], tones: [[784, 246, 0.13, 'square',   0.095, 0, 0.02]] }
+    },
+    solar_flare: {
+      telegraph: { bus: 'combat', cd: 320, noise: ['highpass', 1620, 2900, 2.4, 0.12, 0.05],  tones: [[440, 659, 0.14, 'sine',     0.075, 0, 0.01]] },
+      active:    { bus: 'combat', cd: 180, noise: ['highpass', 2600, 1480, 2.2, 0.15, 0.095], tones: [[880, 523, 0.15, 'triangle', 0.115, 0, 0.01]] }
+    },
+    seismic_fault: {
+      telegraph: { bus: 'combat', cd: 320, noise: ['lowpass', 340, 520, 2.0, 0.13, 0.07],    tones: [[74,  98,  0.14, 'triangle', 0.09,  0, 0.01]] },
+      active:    { bus: 'combat', cd: 180, noise: ['lowpass', 480, 140, 1.8, 0.16, 0.12],    tones: [[98,  42,  0.16, 'sawtooth', 0.14,  0, 0.015]] }
+    }
+  },
+
+  _SHIELD_CUE_SPECS: {
+    online:   { bus: 'combat',   cd: 900,  tones: [[329.63, 493.88, 0.14, 'triangle', 0.085, 0, 0.008], [493.88, 659.25, 0.12, 'sine', 0.06, 0.04, 0.008]] },
+    restored: { bus: 'priority', cd: 1400, tones: [[659.25, 659.25, 0.16, 'triangle', 0.13,  0, 0.006], [987.77, 1318.51, 0.22, 'sine', 0.12, 0.055, 0.006]] }
   },
 
   BIOME_AUDIO_PROFILES: {
@@ -1422,6 +1448,28 @@ const NeonAudio = {
     const spec = this._ENEMY_THREAT_SPECS[k];
     if (!this._checkBurstCooldown('_enemyThreatLastTimes', k, spec.cd)) return;
     this._playLayeredSpec(spec, pan);
+  },
+
+  playHazardCue(kind, stage = 'active', pan = 0) {
+    if (this._isMuted() || !this._hasCombatHeadroom()) return;
+    const k = typeof kind === 'string' ? kind.trim().toLowerCase() : '';
+    if (!k || !Object.prototype.hasOwnProperty.call(this._HAZARD_CUE_SPECS, k)) return;
+    const st = typeof stage === 'string' ? stage.trim().toLowerCase() : '';
+    const entry = this._HAZARD_CUE_SPECS[k];
+    if (!st || !Object.prototype.hasOwnProperty.call(entry, st)) return;
+    const spec = entry[st];
+    if (!this._checkBurstCooldown('_hazardCueLastTimes', `${k}:${st}`, spec.cd)) return;
+    this._playLayeredSpec(spec, pan);
+  },
+
+  playShieldCue(kind = 'restored') {
+    if (this._isMuted()) return;
+    const k = typeof kind === 'string' ? kind.trim().toLowerCase() : '';
+    if (!k || !Object.prototype.hasOwnProperty.call(this._SHIELD_CUE_SPECS, k)) return;
+    const spec = this._SHIELD_CUE_SPECS[k];
+    if (spec.bus === 'combat' && !this._hasCombatHeadroom()) return;
+    if (!this._checkBurstCooldown('_shieldCueLastTimes', k, spec.cd)) return;
+    this._playLayeredSpec(spec, 0);
   },
 
   playLowHullPulse(hpRatio = 0.2) {

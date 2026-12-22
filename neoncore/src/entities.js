@@ -446,6 +446,13 @@ class Enemy extends Entity {
     this._fuseWarningFrac = 0;
     this._aimLockAudioPlayed = false;
     this._fuseAudioPlayed = false;
+    this._wraithSnapTimer = 0;
+    this._slamCooldown = 0;
+    this._slamWindupTimer = 0;
+    this._slamTelegraphProg = 0;
+    this._slamCenterX = null;
+    this._slamCenterY = null;
+    this._slamRecoveryTimer = 0;
     this._navDetourTimer = 0;
     this._navDetourSign = Math.random() < 0.5 ? 1 : -1;
     this._navStuckTimer = 0;
@@ -666,25 +673,242 @@ class Enemy extends Entity {
         const dyP = activeGame.player.y - this.y;
         const distP = Math.hypot(dxP, dyP);
         if (distP > 1 && distP < 480) {
-          const bSpd = 380;
-          const ep = new EnemyProjectile(
-            this.x,
-            this.y,
-            (dxP / distP) * bSpd,
-            (dyP / distP) * bSpd,
-            this.damage * 1.45 * (this.buffs && this.buffs.damageTimer > 0 ? 1.25 : 1),
-            false,
-            0,
-            0,
-            6.5,
-            '#aa88ff'
-          );
-          ep.biomeInfusion = this.biomeInfusion;
-          ep.sourceSectorId = this.homeSectorId || (checkWorldBiome ? (activeGame.world.getSectorAt(this.x, this.y)?.id || null) : null);
-          activeGame.enemyProjectiles.push(ep);
+          // Arm a 0.38s post-blink aim-lock windup instead of firing on arrival frame 0
+          this._wraithSnapTimer = 0.38;
+          this._fireTelegraphProg = 0.02;
+          this._firePreviewAngle = Math.atan2(dyP, dxP);
+          this._firePreviewTargetX = activeGame.player.x;
+          this._firePreviewTargetY = activeGame.player.y;
+          this._fireLockAngle = null;
+          this._fireLockTargetX = null;
+          this._fireLockTargetY = null;
+          this._aimLockAudioPlayed = false;
         }
       }
     }
+  }
+
+  _clearGolemSlamState() {
+    this._slamWindupTimer = 0;
+    this._slamTelegraphProg = 0;
+    this._slamCenterX = null;
+    this._slamCenterY = null;
+    this._slamRecoveryTimer = 0;
+  }
+
+  _updateWraithSnap(dt, playerX, playerY, playerDist, canEngageSameSector, checkWorldBiome, activeGame, computeLead) {
+    if ((this._wraithSnapTimer || 0) <= 0) return;
+    if (!this.aggroed || this.retreatingForBoss || !canEngageSameSector) {
+      this._wraithSnapTimer = 0;
+      this._resetFireTelegraph();
+      return;
+    }
+    this._wraithSnapTimer -= dt;
+    if (this._wraithSnapTimer > 0) {
+      this._fireTelegraphProg = Math.max(0.02, Math.min(1, 1 - (this._wraithSnapTimer / 0.38)));
+      if (this._wraithSnapTimer <= 0.12) {
+        if (this._fireLockAngle === null) {
+          const lead = computeLead();
+          this._fireLockAngle = lead.leadAngle;
+          this._fireLockTargetX = lead.leadX;
+          this._fireLockTargetY = lead.leadY;
+          if (!this._aimLockAudioPlayed && playerDist <= 780) {
+            this._aimLockAudioPlayed = true;
+            if (typeof NeonAudio !== 'undefined' && NeonAudio && typeof NeonAudio.playEnemyTelegraph === 'function') {
+              const pan = (typeof NeonAudio.computeStereoPan === 'function' && activeGame) ? NeonAudio.computeStereoPan(this.x, activeGame.player ? activeGame.player.x : this.x, 600) : 0;
+              NeonAudio.playEnemyTelegraph('aim_lock', pan);
+            }
+          }
+        }
+        this._firePreviewAngle = this._fireLockAngle;
+        this._firePreviewTargetX = this._fireLockTargetX;
+        this._firePreviewTargetY = this._fireLockTargetY;
+      } else {
+        const lead = computeLead();
+        this._firePreviewAngle = lead.leadAngle;
+        this._firePreviewTargetX = lead.leadX;
+        this._firePreviewTargetY = lead.leadY;
+        this._fireLockAngle = null;
+        this._fireLockTargetX = null;
+        this._fireLockTargetY = null;
+        this._aimLockAudioPlayed = false;
+      }
+      return;
+    }
+
+    if (activeGame && activeGame.enemyProjectiles && typeof EnemyProjectile !== 'undefined') {
+      const fallbackLead = (this._fireLockAngle === null) ? computeLead() : null;
+      const finalAngle = this._fireLockAngle !== null ? this._fireLockAngle : fallbackLead.leadAngle;
+      const dmgBuff = (this.buffs && this.buffs.damageTimer > 0) ? 1.25 : 1;
+      const bSpd = 380;
+      const ep = new EnemyProjectile(
+        this.x,
+        this.y,
+        Math.cos(finalAngle) * bSpd,
+        Math.sin(finalAngle) * bSpd,
+        this.damage * 1.45 * dmgBuff,
+        false,
+        0,
+        0,
+        6.5,
+        '#aa88ff'
+      );
+      ep.biomeInfusion = this.biomeInfusion;
+      const srcSecId = this.homeSectorId || (checkWorldBiome
+        ? (typeof activeGame.world.getSectorIdAt === 'function'
+            ? activeGame.world.getSectorIdAt(this.x, this.y)
+            : activeGame.world.getSectorAt(this.x, this.y)?.id) || null
+        : null);
+      ep.sourceSectorId = srcSecId;
+      activeGame.enemyProjectiles.push(ep);
+    }
+    this._wraithSnapTimer = 0;
+    this._resetFireTelegraph();
+  }
+
+  _updateGolemSlam(dt, playerX, playerY, playerDist, pRadius, isCrossSectorTarget, hasDividerApi, activeGame) {
+    if (this._slamCooldown > 0) {
+      this._slamCooldown = Math.max(0, this._slamCooldown - dt);
+    }
+    const blockedByDivider = Boolean(hasDividerApi && activeGame.world.crossesSectorDivider(this.x, this.y, playerX, playerY));
+    if (isCrossSectorTarget || blockedByDivider || !this.aggroed || this.retreatingForBoss) {
+      if ((this._slamWindupTimer || 0) > 0 || (this._slamTelegraphProg || 0) > 0 || (this._slamRecoveryTimer || 0) > 0) {
+        this._clearGolemSlamState();
+      }
+      return 1.0;
+    }
+
+    const slamR = 120;
+    if ((this._slamWindupTimer || 0) > 0) {
+      this._slamWindupTimer = Math.max(0, this._slamWindupTimer - dt);
+      if (this._slamWindupTimer > 0) {
+        this._slamTelegraphProg = Math.max(0.02, Math.min(1, 1 - (this._slamWindupTimer / 0.85)));
+        return 0.20;
+      }
+
+      const cx = Number.isFinite(this._slamCenterX) ? this._slamCenterX : this.x;
+      const cy = Number.isFinite(this._slamCenterY) ? this._slamCenterY : this.y;
+      const dividerBlocksBlast = Boolean(hasDividerApi && activeGame.world.crossesSectorDivider(cx, cy, playerX, playerY));
+      this._clearGolemSlamState();
+      this._slamCooldown = 2.8;
+
+      if (activeGame && typeof activeGame._pushShockwave === 'function') {
+        activeGame._pushShockwave({
+          x: cx,
+          y: cy,
+          r: Math.max(16, this.radius || 25),
+          maxR: slamR,
+          color: '#ffaa33',
+          life: 0.36,
+          maxLife: 0.36
+        }, Boolean(this.isElite));
+      }
+      if (activeGame && activeGame.particles) {
+        for (let k = 0; k < 6; k++) {
+          _pushEntityParticle(activeGame, cx, cy, '#ffaa33', false);
+        }
+      }
+      _emitEnemyThreatAudio('blast', cx, cy, activeGame);
+
+      const distFromCenter = Math.hypot(playerX - cx, playerY - cy);
+      const isPhasing = Boolean(activeGame && (activeGame.phasingTimer || 0) > 0);
+      const didHitPlayer = !dividerBlocksBlast && !isPhasing && distFromCenter <= slamR + pRadius * 0.7;
+      if (didHitPlayer && activeGame && typeof activeGame.handleDamageTaken === 'function' && activeGame.statManager) {
+        const dmgBuff = (this.buffs && this.buffs.damageTimer > 0) ? 1.25 : 1;
+        activeGame.handleDamageTaken(
+          this.damage * 1.25 * dmgBuff,
+          activeGame.statManager.getCurrentStats(),
+          { sourceEnemy: this, sourceX: cx, sourceY: cy }
+        );
+      } else if (!didHitPlayer) {
+        this._slamRecoveryTimer = 0.50;
+        return 0.25;
+      }
+      return 0.20;
+    }
+
+    if ((this._slamRecoveryTimer || 0) > 0) {
+      this._slamRecoveryTimer = Math.max(0, this._slamRecoveryTimer - dt);
+      return 0.25;
+    }
+
+    if (this._slamCooldown <= 0 && playerDist <= 145) {
+      const hasWorldClip = Boolean(activeGame && activeGame.world && typeof activeGame.world.clipSegmentToWalls === 'function');
+      const lineBlocked = Boolean(hasWorldClip && activeGame.world.clipSegmentToWalls(this.x, this.y, playerX, playerY, 0, _enemyTelegraphClipScratch).clipped);
+      if (!lineBlocked) {
+        this._slamWindupTimer = 0.85;
+        this._slamTelegraphProg = 0.02;
+        this._slamCenterX = this.x;
+        this._slamCenterY = this.y;
+        if (typeof NeonAudio !== 'undefined' && NeonAudio && typeof NeonAudio.playEnemyTelegraph === 'function') {
+          const pan = (typeof NeonAudio.computeStereoPan === 'function' && activeGame)
+            ? NeonAudio.computeStereoPan(this.x, activeGame.player ? activeGame.player.x : this.x, 600)
+            : 0;
+          NeonAudio.playEnemyTelegraph('fuse', pan);
+        }
+        return 0.20;
+      }
+    }
+    return 1.0;
+  }
+
+  _drawGolemSlamTelegraph(ctx) {
+    if (this.isBoss || this.type !== 'golem' || this.retreatingForBoss) return;
+    if ((this._slamRecoveryTimer || 0) > 0) {
+      const recFrac = Math.max(0, Math.min(1, this._slamRecoveryTimer / 0.50));
+      const recR = (Number.isFinite(this.radius) ? this.radius : 25) + 6 + 16 * recFrac;
+      ctx.save();
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = '#cc8844';
+      ctx.lineWidth = 1.6;
+      ctx.globalAlpha = 0.20 + 0.20 * recFrac;
+      ctx.beginPath();
+      ctx.arc(this.x, this.y, recR, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+    const prog = Number.isFinite(this._slamTelegraphProg) ? Math.max(0, Math.min(1, this._slamTelegraphProg)) : 0;
+    if (!((this._slamWindupTimer || 0) > 0 && prog > 0)) return;
+    const cx = Number.isFinite(this._slamCenterX) ? this._slamCenterX : this.x;
+    const cy = Number.isFinite(this._slamCenterY) ? this._slamCenterY : this.y;
+    const slamR = 120;
+    const pulse = 0.78 + 0.22 * Math.sin(prog * Math.PI * 5);
+
+    ctx.save();
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = prog >= 0.78 ? '#ffbb44' : '#ff9922';
+    ctx.globalAlpha = 0.08 + 0.20 * prog;
+    ctx.beginPath();
+    ctx.arc(cx, cy, Math.max(8, slamR * prog), 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = prog >= 0.80 ? '#ffffff' : '#ffcc55';
+    ctx.lineWidth = prog >= 0.80 ? 2.2 : 1.6;
+    ctx.globalAlpha = 0.45 + 0.45 * prog;
+    ctx.beginPath();
+    ctx.arc(cx, cy, Math.max(8, slamR * prog), 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = prog >= 0.75 ? '#ffcc44' : '#cc8844';
+    ctx.lineWidth = 2.0 + 1.2 * prog;
+    ctx.globalAlpha = (0.48 + 0.46 * prog) * pulse;
+    if (ctx.setLineDash) ctx.setLineDash([8, 6]);
+    ctx.beginPath();
+    ctx.arc(cx, cy, slamR, 0, Math.PI * 2);
+    ctx.stroke();
+    if (ctx.setLineDash) ctx.setLineDash([]);
+
+    const tick = 8;
+    ctx.strokeStyle = '#ffbb44';
+    ctx.lineWidth = 1.6;
+    ctx.globalAlpha = 0.55 + 0.35 * prog;
+    ctx.beginPath();
+    ctx.moveTo(cx - tick, cy);
+    ctx.lineTo(cx + tick, cy);
+    ctx.moveTo(cx, cy - tick);
+    ctx.lineTo(cx, cy + tick);
+    ctx.stroke();
+    ctx.restore();
   }
 
   _resetFireTelegraph() {
@@ -702,6 +926,8 @@ class Enemy extends Entity {
     this._resetFireTelegraph();
     this._fuseWarningFrac = 0;
     this._fuseAudioPlayed = false;
+    this._wraithSnapTimer = 0;
+    this._clearGolemSlamState();
   }
 
   /**
@@ -1201,6 +1427,7 @@ class Enemy extends Entity {
             this._dodgeDashTimer = 0;
             this._lungeWindupTimer = 0;
             this._lungeTimer = 0;
+            this._clearGolemSlamState();
             currentSpeed *= mode === 'CONVERGE' ? 1.32 : (dist > 90 ? 1.45 : 1.18);
         } else if (!this.isBoss) {
             // Specific behaviors during standard HUNT combat (regular mobs)
@@ -1337,7 +1564,7 @@ class Enemy extends Entity {
                 }
             } else if (this.type === 'wraith') {
                 this.teleportCooldown -= dt;
-                if (this.teleportCooldown <= 0 && !isCrossSectorTarget && playerDist > 140 && !this._pendingBlink) {
+                if (this.teleportCooldown <= 0 && !isCrossSectorTarget && playerDist > 140 && !this._pendingBlink && (this._wraithSnapTimer || 0) <= 0) {
                     if (!hasDividerApi || !activeGame.world.crossesSectorDivider(this.x, this.y, playerX, playerY)) {
                         // Queue 0.40s arrival rift around player before warping
                         const tAngle = Math.random() * Math.PI * 2;
@@ -1346,6 +1573,17 @@ class Enemy extends Entity {
                         this.teleportCooldown = 2.1 + Math.random() * 1.5;
                     }
                 }
+            } else if (this.type === 'golem') {
+                currentSpeed *= this._updateGolemSlam(
+                    dt,
+                    playerX,
+                    playerY,
+                    playerDist,
+                    pRadius,
+                    isCrossSectorTarget,
+                    hasDividerApi,
+                    activeGame
+                );
             }
         }
 
@@ -1475,7 +1713,7 @@ class Enemy extends Entity {
     if (currentSpeed > 0 && this.status.frozen <= 0) {
         const canEngageSameSector = !isCrossSectorTarget && (
             !hasDividerApi ||
-            (this.type !== 'kamikaze' && this.type !== 'ranger' && this.type !== 'artillery' && this.type !== 'sentinel' && this.type !== 'commander' && this._burstRemaining <= 0 && !(this.eliteModifiers && this.eliteModifiers.length > 0)) ||
+            (this.type !== 'kamikaze' && this.type !== 'ranger' && this.type !== 'artillery' && this.type !== 'sentinel' && this.type !== 'commander' && this.type !== 'wraith' && this.type !== 'golem' && this._burstRemaining <= 0 && !(this.eliteModifiers && this.eliteModifiers.length > 0)) ||
             !activeGame.world.crossesSectorDivider(this.x, this.y, playerX, playerY)
         );
         if (this.type === 'kamikaze' && canEngageSameSector) {
@@ -1535,6 +1773,14 @@ class Enemy extends Entity {
         // Firing logic
         this.fireTimer -= dt;
         if (!this.isBoss && activeGame && this.status.petrified <= 0) {
+            const computeLead = () => {
+                const pVx = (activeGame.player && Number.isFinite(activeGame.player.vx)) ? activeGame.player.vx : 0;
+                const pVy = (activeGame.player && Number.isFinite(activeGame.player.vy)) ? activeGame.player.vy : 0;
+                const leadX = playerX + Math.max(-65, Math.min(65, pVx * 0.22));
+                const leadY = playerY + Math.max(-65, Math.min(65, pVy * 0.22));
+                const leadAngle = Math.atan2(leadY - this.y, leadX - this.x);
+                return { leadX, leadY, leadAngle };
+            };
             const enforceBiomeRangeCap = hasNativeBiome;
             const inRangeForType = (this.type === 'ranger' && (!enforceBiomeRangeCap || playerDist <= 780))
                 || (this.type === 'artillery' && (!enforceBiomeRangeCap || playerDist <= 820))
@@ -1542,17 +1788,11 @@ class Enemy extends Entity {
                 || (this.type === 'commander' && playerDist < 620);
             const canFireThisType = inRangeForType && canEngageSameSector;
 
-            if (!canFireThisType) {
+            if (this.type === 'wraith') {
+                this._updateWraithSnap(dt, playerX, playerY, playerDist, canEngageSameSector, checkWorldBiome, activeGame, computeLead);
+            } else if (!canFireThisType) {
                 this._resetFireTelegraph();
             } else {
-                const computeLead = () => {
-                    const pVx = (activeGame.player && Number.isFinite(activeGame.player.vx)) ? activeGame.player.vx : 0;
-                    const pVy = (activeGame.player && Number.isFinite(activeGame.player.vy)) ? activeGame.player.vy : 0;
-                    const leadX = playerX + Math.max(-65, Math.min(65, pVx * 0.22));
-                    const leadY = playerY + Math.max(-65, Math.min(65, pVy * 0.22));
-                    const leadAngle = Math.atan2(leadY - this.y, leadX - this.x);
-                    return { leadX, leadY, leadAngle };
-                };
 
                 if (this.fireTimer > 0 && this.fireTimer <= 0.38) {
                     this._fireTelegraphProg = Math.max(0, Math.min(1, 1 - (this.fireTimer / 0.38)));
@@ -1820,6 +2060,7 @@ class Enemy extends Entity {
     if (isCrossSectorTarget || (!this.isBoss && (this._staggerTimer || 0) > 0)) {
         this._pendingBlink = null;
         this._burstRemaining = 0;
+        this._resetCombatTelegraphs();
     } else if (!isWarmingUp) {
         this._updatePendingBlink(dt, activeGame);
     }
@@ -2438,13 +2679,13 @@ class Enemy extends Entity {
                 ? this._firePreviewAngle
                 : (Number.isFinite(this.facingAngle) ? this.facingAngle : 0));
 
-        if (this.type === 'ranger' || this.type === 'sentinel' || this.type === 'commander') {
-            const beamLen = this.type === 'commander' ? 440 : (this.type === 'ranger' ? 380 : 320);
+        if (this.type === 'ranger' || this.type === 'sentinel' || this.type === 'commander' || (this.type === 'wraith' && (this._wraithSnapTimer || 0) > 0)) {
+            const beamLen = this.type === 'wraith' ? 480 : (this.type === 'commander' ? 440 : (this.type === 'ranger' ? 380 : 320));
             const rayOffsets = this.type === 'sentinel' ? [-0.17, 0, 0.17] : [0];
             const muzX = this.x + Math.cos(aimAng) * (this.radius + 2);
             const muzY = this.y + Math.sin(aimAng) * (this.radius + 2);
-            const baseTelCol = this.type === 'commander' ? '#ff44ff' : (this.type === 'ranger' ? '#ffee55' : '#ff5577');
-            const lockTelCol = this.type === 'commander' ? '#ff66ff' : (this.type === 'ranger' ? '#ffee66' : '#ff3355');
+            const baseTelCol = this.type === 'wraith' ? '#cc55ff' : (this.type === 'commander' ? '#ff44ff' : (this.type === 'ranger' ? '#ffee55' : '#ff5577'));
+            const lockTelCol = this.type === 'wraith' ? '#ff44aa' : (this.type === 'commander' ? '#ff66ff' : (this.type === 'ranger' ? '#ffee66' : '#ff3355'));
             const activeGame = (typeof game !== 'undefined' && game) ? game : (typeof globalThis !== 'undefined' ? globalThis.game : null);
             const activeWorld = (activeGame && activeGame.world && typeof activeGame.world.clipSegmentToWalls === 'function')
                 ? activeGame.world
@@ -2627,6 +2868,9 @@ class Enemy extends Entity {
         ctx.fill();
         ctx.restore();
     }
+
+    // Tectonic Golem Seismic Slam ground telegraph (120px dashed amber contour + fill)
+    this._drawGolemSlamTelegraph(ctx);
 
     // Pending Wraith / Phase-Blink arrival rift target reticle
     if (this._pendingBlink && !this.retreatingForBoss) {
@@ -2934,6 +3178,9 @@ class Enemy extends Entity {
       }
       if ((this._fireTelegraphProg || 0) > 0 || (this._fireLockAngle !== null && this._fireLockAngle !== undefined)) {
         this.fireTimer = Math.max(this.fireTimer || 0, 0.55);
+      }
+      if ((this._slamWindupTimer || 0) > 0 || (this._slamTelegraphProg || 0) > 0) {
+        this._slamCooldown = Math.max(this._slamCooldown || 0, 1.0);
       }
       if (typeof this._resetCombatTelegraphs === 'function') {
         this._resetCombatTelegraphs();

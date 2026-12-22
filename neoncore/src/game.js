@@ -2104,6 +2104,11 @@ class Game {
     return { pan: this._getAudioPan(worldX), gainScale: 1.0 };
   }
 
+  _emitReactionAudio(kind, x, y) {
+    const sp = this._getSpatialAudio(x, y);
+    this._playAudio('playReactionCue', kind, sp.pan, sp.gainScale);
+  }
+
   teleportPlayerTo(tx, ty, label = 'WARP COMPLETE', color = '#00ffff') {
     if (!this.player) return;
     if (typeof Input !== 'undefined' && Input && typeof Input.clearWaypoint === 'function') {
@@ -3635,10 +3640,46 @@ class Game {
   handleDamageTaken(amount, stats, meta = {}) {
       if (this.postReviveTimer > 0 || this.phasingTimer > 0) return; // Invincible
       
-      if (stats.specialEffects.divineShield && (this.divineShieldCooldown || 0) <= 0) {
-          this.divineShieldCooldown = 20.0;
-          for (let i = 0; i < 20; i++) this._pushParticle(this.player.x, this.player.y, '#ffffaa', false);
+      if (this.player && this.player.hp > 0 && stats?.specialEffects?.divineShield && (this.divineShieldCooldown || 0) <= 0 && (!meta?.isContinuous || amount >= 4)) {
+          this.divineShieldCooldown = Math.max(12.0, 20.0 - (stats.holyMastery || 0) * 1.5);
+          this.phasingTimer = Math.max(this.phasingTimer || 0, 0.45);
+          const wardEl = this._resolveProcElement(stats, 'holy');
+          const wardColor = wardEl === 'fire' ? '#ff6622' : '#ffee88';
+          const baseWardRadius = 155;
+          const wardRadius = baseWardRadius * this.getPulseRadiusMult(stats);
+          const ht = (stats && stats.harmonicTraits) || {};
+          const statusDurMult = ((stats && stats.attributeMilestones && stats.attributeMilestones.sr15) ? 1.30 : 1.0) * ((Number.isFinite(ht.dualStatusDurMult) && ht.dualStatusDurMult > 0) ? ht.dualStatusDurMult : 1.0);
+          const dmgOpts = (stats && stats.attributeMilestones && stats.attributeMilestones.dp50) ? { ignoreShieldAndResist: 0.25 } : null;
+          const wardDmg = (stats.damage || 0) * 1.15 * this.getElemDamageMult(stats, wardEl);
+          for (let i = 0; i < 20; i++) this._pushParticle(this.player.x, this.player.y, wardColor, false);
+          this._pushShockwave({ x: this.player.x, y: this.player.y, r: Math.max(14, this.player.radius || 18), maxR: wardRadius, color: wardColor, life: 0.34, maxLife: 0.34 }, true);
           this._playAudio('playCounterplayCue', 'ward_save');
+          const bpWard = this._getBroadphase();
+          const wardCandidates = bpWard
+              ? bpWard.queryRadiusInto(this.player.x, this.player.y, wardRadius, this._broadphaseAuraScratch, true)
+              : (this.enemies || []);
+          const hitTargets = [];
+          for (let i = 0; i < wardCandidates.length; i++) {
+              const e = wardCandidates[i];
+              if (!e || e.markedForDeletion || e.hp <= 0) continue;
+              if (Math.hypot(e.x - this.player.x, e.y - this.player.y) <= wardRadius + (e.radius || 14)) {
+                  hitTargets.push({
+                      enemy: e,
+                      wasBurning: Boolean(e.dots && e.dots.some(d => d.type === 'burn'))
+                  });
+              }
+          }
+          this.triggerLocalKineticPulse(this.player.x, this.player.y, baseWardRadius, wardDmg, wardColor, stats);
+          for (let i = 0; i < hitTargets.length; i++) {
+              const { enemy: e, wasBurning } = hitTargets[i];
+              if (!e || e.markedForDeletion || e.hp <= 0) continue;
+              if (wardEl === 'fire') {
+                  this._applyScaledDot(e, Math.max(2, wardDmg * 0.45 * (stats.burnDamageMult || 1.0)), 3.0 * statusDurMult, 'burn');
+                  this._triggerThermalFlare(e, stats, wasBurning, dmgOpts);
+              } else {
+                  e.holyMarkedTimer = Math.max(e.holyMarkedTimer || 0, 4.0 * statusDurMult);
+              }
+          }
           return;
       }
 
@@ -3881,20 +3922,23 @@ class Game {
           this.phasingCooldown = 7.0;
       }
       
-      // Cast on Damage Taken
-      if (stats.specialEffects.castOnDamageTaken && (this.codtCooldown || 0) <= 0) {
-          this.codtCooldown = 2.0;
-          this.firePoisonNova(stats, 1);
-      }
-      
-      if (stats.specialEffects.frostNova && (this.frostNovaCooldown || 0) <= 0) {
-          this.frostNovaCooldown = 2.0;
-          this.fireFrostNova(stats);
-      }
-      
-      if (stats.specialEffects.bloodNova && (this.bloodNovaCooldown || 0) <= 0) {
-          this.bloodNovaCooldown = 3.0;
-          this.fireBloodNova(stats);
+      if (this.player && this.player.hp > 0) {
+          // Cast on Damage Taken
+          if (stats?.specialEffects?.castOnDamageTaken && (this.codtCooldown || 0) <= 0 && (dmg > 0 || shieldAbsorbed > 0) && (!meta?.isContinuous || mitigated >= 2.5)) {
+              this.codtCooldown = Math.max(1.35, 2.0 - Math.min(0.65, (stats.toxinMastery || 0) * 0.10));
+              const retaliateScale = Math.min(2.1, 1 + (stats.specialEffects?.poisonNova ? 0.5 : 0) + Math.min(0.6, (stats.rawAttenuation || 0) / 250));
+              this.firePoisonNova(stats, retaliateScale);
+          }
+
+          if (stats?.specialEffects?.frostNova && (this.frostNovaCooldown || 0) <= 0) {
+              this.frostNovaCooldown = 2.0;
+              this.fireFrostNova(stats);
+          }
+
+          if (stats?.specialEffects?.bloodNova && (this.bloodNovaCooldown || 0) <= 0) {
+              this.bloodNovaCooldown = 3.0;
+              this.fireBloodNova(stats);
+          }
       }
   }
 
@@ -4319,10 +4363,10 @@ class Game {
   }
 
   fireBloodNova(stats) {
-      const novaSp = this.player ? this._getSpatialAudio(this.player.x, this.player.y) : { pan: 0, gainScale: 1.0 };
-      this._playAudio('playAbilityProc', 'blood_nova', 'blood', novaSp.pan, novaSp.gainScale);
-      const radius = 200 * this.getPulseRadiusMult(stats);
       const novaEl = this._resolveProcElement(stats, 'blood');
+      const novaSp = this.player ? this._getSpatialAudio(this.player.x, this.player.y) : { pan: 0, gainScale: 1.0 };
+      this._playAudio('playAbilityProc', 'blood_nova', novaEl, novaSp.pan, novaSp.gainScale);
+      const radius = 200 * this.getPulseRadiusMult(stats);
       const dmg = stats.damage * this.getElemDamageMult(stats, novaEl);
       const dmgOpts = (stats && stats.attributeMilestones && stats.attributeMilestones.dp50) ? { ignoreShieldAndResist: 0.25 } : null;
       const ht = (stats && stats.harmonicTraits) || {};
@@ -4360,10 +4404,10 @@ class Game {
   }
 
   fireFrostNova(stats) {
-      const novaSp = this.player ? this._getSpatialAudio(this.player.x, this.player.y) : { pan: 0, gainScale: 1.0 };
-      this._playAudio('playAbilityProc', 'frost_nova', 'frost', novaSp.pan, novaSp.gainScale);
-      const radius = 150 * this.getPulseRadiusMult(stats);
       const novaEl = this._resolveProcElement(stats, 'frost');
+      const novaSp = this.player ? this._getSpatialAudio(this.player.x, this.player.y) : { pan: 0, gainScale: 1.0 };
+      this._playAudio('playAbilityProc', 'frost_nova', novaEl, novaSp.pan, novaSp.gainScale);
+      const radius = 150 * this.getPulseRadiusMult(stats);
       const dmg = stats.damage * this.getElemDamageMult(stats, novaEl);
       const ht = (stats && stats.harmonicTraits) || {};
       const statusMult = ((stats && stats.attributeMilestones && stats.attributeMilestones.sr15) ? 1.30 : 1.0) * (ht.dualStatusDurMult || 1.0);
@@ -4473,16 +4517,18 @@ class Game {
   firePoisonNova(stats, levelMult = 1, sx = null, sy = null) {
       const originX = Number.isFinite(sx) ? sx : (this.player ? this.player.x : 0);
       const originY = Number.isFinite(sy) ? sy : (this.player ? this.player.y : 0);
-      const novaSp = this._getSpatialAudio(originX, originY);
-      this._playAudio('playAbilityProc', 'poison_nova', 'toxin', novaSp.pan, novaSp.gainScale);
-      const level = (stats.specialEffects.poisonNova?.level || 1) * levelMult;
       const novaEl = this._resolveProcElement(stats, 'toxin');
+      const novaSp = this._getSpatialAudio(originX, originY);
+      this._playAudio('playAbilityProc', 'poison_nova', novaEl, novaSp.pan, novaSp.gainScale);
+      const safeLevelMult = Number.isFinite(levelMult) ? levelMult : 1;
+      const level = (stats.specialEffects?.poisonNova?.level || 1) * safeLevelMult;
+      const boltScale = 1 + Math.max(0, safeLevelMult - 1) * 0.35;
       const novaMult = this.getElemDamageMult(stats, novaEl);
       const room = Math.max(0, 72 - this.getActiveCombatProjectileCount());
       const projectileCount = Math.min(room, level >= 2 ? 8 : 6);
       if (projectileCount <= 0) {
         const pulseColor = novaEl === 'fire' ? '#ff6622' : '#33ff66';
-        this.triggerLocalKineticPulse(originX, originY, 170, stats.damage * 0.9 * novaMult, pulseColor, stats);
+        this.triggerLocalKineticPulse(originX, originY, 170, stats.damage * 0.9 * novaMult * boltScale, pulseColor, stats);
         return;
       }
       const bonusBounce = Math.min(2, level >= 4 ? (level - 3) : 0);
@@ -4498,7 +4544,7 @@ class Game {
         };
         const childStats = {
           ...stats,
-          damage: stats.damage * 0.55 * novaMult,
+          damage: stats.damage * 0.55 * novaMult * boltScale,
           pierce: Math.min(3, stats.pierce + 1),
           bounce: Math.min(2, stats.bounce + bonusBounce),
           specialEffects: novaEffects
@@ -10781,6 +10827,7 @@ class Game {
                   ((this.runTime || 0) - (e._lastBastionAt ?? -10)) >= 0.9
               ) {
                   e._lastBastionAt = this.runTime || 0;
+                  this._emitReactionAudio('crystalline_shrapnel', e.x, e.y);
                   const shrapnelEl = this._resolveProcElement(stats, 'frost');
                   const shrapnelColor = shrapnelEl === 'fire' ? '#ff6622' : '#77ddff';
                   const shrapnelCoef = Math.min(0.40, 0.24 * bastionScale * harmonicPowerMult);
@@ -10840,6 +10887,7 @@ class Game {
               if (effectiveEl && effectiveEl !== 'none' && ((this.runTime || 0) - (e._lastReactionAt ?? -10)) >= 1.4) {
                   if ((effectiveEl === 'storm' && preChillFreeze) || (effectiveEl === 'frost' && e.status && e.status.shocked > 0)) {
                       e._lastReactionAt = this.runTime;
+                      this._emitReactionAudio('superconduct', e.x, e.y);
                       e.resistShredTimer = Math.max(e.resistShredTimer || 0, 5.0);
                       e.resistShredAmount = Math.max(e.resistShredAmount || 0, 0.35);
                       this.triggerLocalKineticPulse(e.x, e.y, 120, dmg * 0.65 * dualReactionMult, '#66eeff', stats, { skipSynergy: true });
@@ -10848,12 +10896,14 @@ class Game {
                       }
                   } else if ((effectiveEl === 'fire' && e.dots && e.dots.some(d => d.type === 'poison')) || (effectiveEl === 'toxin' && preBurning)) {
                       e._lastReactionAt = this.runTime;
+                      this._emitReactionAudio('volatile_detonate', e.x, e.y);
                       this.triggerLocalKineticPulse(e.x, e.y, 130, dmg * 0.85 * dualReactionMult, '#ff8822', stats, { skipSynergy: true });
                       if (typeof FloatingText !== 'undefined' && this.floatingTexts) {
                           this.floatingTexts.push(new FloatingText(e.x, e.y - 24, 'VOLATILE DETONATE!', '#ff8822', 1.02, 0.95));
                       }
                   } else if ((effectiveEl === 'holy' && e.dots && e.dots.some(d => d.type === 'bleed')) || (effectiveEl === 'blood' && (e.holyMarkedTimer || 0) > 0)) {
                       e._lastReactionAt = this.runTime;
+                      this._emitReactionAudio('eclipse', e.x, e.y);
                       e.takeDamage(dmg * 0.75 * dualReactionMult, isCrit ? { ignoreShieldAndResist: 0.65, isCrit: true } : { ignoreShieldAndResist: 0.65 });
                       if (this._hasSustainHeadroom(stats)) {
                           const heal = Math.max(2, Math.round(this._getSustainBasePool(stats) * 0.03));
@@ -10864,12 +10914,14 @@ class Game {
                       }
                   } else if ((effectiveEl === 'fire' && preChillFreeze) || (effectiveEl === 'frost' && preBurning)) {
                       e._lastReactionAt = this.runTime;
+                      this._emitReactionAudio('thermal_detonation', e.x, e.y);
                       this.triggerLocalKineticPulse(e.x, e.y, 110, dmg * 0.75 * dualReactionMult, '#ffaa44', stats, { skipSynergy: true });
                       if (typeof FloatingText !== 'undefined' && this.floatingTexts) {
                           this.floatingTexts.push(new FloatingText(e.x, e.y - 24, 'THERMAL DETONATION!', '#ffaa44', 1.0, 0.9));
                       }
                   } else if ((effectiveEl === 'storm' && e.dots && e.dots.some(d => d.type === 'poison')) || (effectiveEl === 'toxin' && preToxShock && e.status && e.status.shocked > 0)) {
                       e._lastReactionAt = this.runTime;
+                      this._emitReactionAudio('bio_conductance', e.x, e.y);
                       let zaps = 0;
                       const bioRange = 220 * this.getPulseRadiusMult(stats);
                       const bioList = bp
@@ -10890,6 +10942,7 @@ class Game {
                       }
                   } else if (effectiveEl === 'earth' && e.status && (e.status.frozen > 0 || e.status.petrified > 0)) {
                       e._lastReactionAt = this.runTime;
+                      this._emitReactionAudio('tectonic_rupture', e.x, e.y);
                       e.takeDamage(dmg * 0.65 * dualReactionMult, hitOpts);
                       this.triggerLocalKineticPulse(e.x, e.y, 95, dmg * 0.50 * dualReactionMult, '#d4a259', stats, { skipSynergy: true });
                       if (typeof FloatingText !== 'undefined' && this.floatingTexts) {
@@ -10897,6 +10950,7 @@ class Game {
                       }
                   } else if ((ht.plasmaSurge || 0) > 0 && ((effectiveEl === 'fire' && e.status && e.status.shocked > 0) || (effectiveEl === 'storm' && preBurning))) {
                       e._lastReactionAt = this.runTime;
+                      this._emitReactionAudio('plasma_overload', e.x, e.y);
                       const overloadCoef = Math.min(0.55, 0.45 * Math.min(1.22, ht.plasmaSurge * harmonicPowerMult * dualReactionMult));
                       const overloadColor = (stats.specialEffects && stats.specialEffects.avatarOfFire) ? '#ff6622' : '#ffaa33';
                       this.triggerLocalKineticPulse(e.x, e.y, 105, dmg * overloadCoef, overloadColor, stats, { skipSynergy: true });
@@ -10905,12 +10959,14 @@ class Game {
                       }
                   } else if (bastionScale > 0 && effectiveEl === 'earth' && preChilled) {
                       e._lastReactionAt = this.runTime;
+                      this._emitReactionAudio('tectonic_rupture', e.x, e.y);
                       this.triggerLocalKineticPulse(e.x, e.y, 95, dmg * 0.45 * dualReactionMult, '#d4a259', stats, { skipSynergy: true });
                       if (typeof FloatingText !== 'undefined' && this.floatingTexts) {
                           this.floatingTexts.push(new FloatingText(e.x, e.y - 24, 'TECTONIC RUPTURE!', '#d4a259', 1.0, 0.9));
                       }
                   } else if ((ht.bioSiphon || 0) > 0 && e.dots && ((effectiveEl === 'blood' && e.dots.some(d => d.type === 'poison')) || (effectiveEl === 'toxin' && e.dots.some(d => d.type === 'bleed')))) {
                       e._lastReactionAt = this.runTime;
+                      this._emitReactionAudio('virulent_hemorrhage', e.x, e.y);
                       const bioScale = ht.bioSiphon;
                       let remainingDotDmg = 0;
                       for (let di = 0; di < e.dots.length; di++) {
@@ -10953,6 +11009,7 @@ class Game {
                       )
                   ) {
                       e._lastReactionAt = this.runTime;
+                      this._emitReactionAudio('solar_flare', e.x, e.y);
                       const flareEl = this._resolveProcElement(stats, 'holy');
                       const flareColor = flareEl === 'fire' ? '#ff7733' : '#ffdd66';
                       const flareCoef = Math.min(0.85, 0.70 * ht.solarEquilibrium * harmonicPowerMult * dualReactionMult);

@@ -664,6 +664,7 @@ const NeonAudio = {
   _enemyThreatLastTimes: null,
   _hazardCueLastTimes: null,
   _shieldCueLastTimes: null,
+  _reactionCueLastTimes: null,
 
   _BOSS_TELEGRAPH_SPECS: {
     teleport:      { duck: 0.32, haptic: 'light',  tones: [[520, 190, 0.22, 'sine', 0.18, 0, 0.025], [920, 340, 0.2, 'triangle', 0.14, 0.05, 0.025]] },
@@ -723,6 +724,19 @@ const NeonAudio = {
     corpse_explosion: { cd: 90,  degA: 2, multA: 0.90,degB: 0, multB: 0.42, dur: 0.15, wave: 'sawtooth', filterType: 'bandpass',                 noiseDur: 0.11,  noiseScale0: 1.40, noiseScale1: 0.38, q: 2.4, gainT: 0.135, gainN: 0.095 },
     storm_arc:        { cd: 95,  degA: 1, multA: 1.50,degB: 4, multB: 2.00, dur: 0.11, wave: 'triangle',                                         noiseDur: 0.045, noiseScale0: 2.40, noiseScale1: 0.85, q: 6.2, gainT: 0.115, gainN: 0.08 },
     starforge_lance:  { cd: 120, degA: 2, multA: 2.00,degB: 4, multB: 2.50, dur: 0.14, wave: 'triangle', filterType: 'highpass',                 noiseDur: 0.055, noiseScale0: 2.20, noiseScale1: 3.40, q: 3.5, gainT: 0.115, gainN: 0.08 }
+  },
+
+  _REACTION_CUE_SPECS: {
+    superconduct:         { cd: 150, elA: 'storm', elB: 'frost', degA: 4, multA: 2.00, degB: 2, multB: 1.50, waveA: 'sawtooth', waveB: 'triangle', durA: 0.12, durB: 0.18, delayB: 0.026, gainA: 0.105, gainB: 0.10,  filterType: 'highpass', noiseDur: 0.055, noiseScale0: 1.75, noiseScale1: 0.68, q: 4.2, gainN: 0.085 },
+    volatile_detonate:    { cd: 165, elA: 'fire',  elB: 'toxin', degA: 2, multA: 1.00, degB: 0, multB: 0.75, waveA: 'sawtooth', waveB: 'triangle', durA: 0.14, durB: 0.19, delayB: 0.028, gainA: 0.115, gainB: 0.105, filterType: 'bandpass', noiseDur: 0.095, noiseScale0: 1.50, noiseScale1: 0.40, q: 2.4, gainN: 0.095 },
+    eclipse:              { cd: 175, elA: 'holy',  elB: 'blood', degA: 3, multA: 1.50, degB: 4, multB: 1.00, waveA: 'sine',     waveB: 'triangle', durA: 0.18, durB: 0.22, delayB: 0.036, gainA: 0.11,  gainB: 0.11,  filterType: 'bandpass', noiseDur: 0.085, noiseScale0: 1.25, noiseScale1: 0.58, q: 3.4, gainN: 0.075 },
+    thermal_detonation:   { cd: 155, elA: 'fire',  elB: 'frost', degA: 2, multA: 1.25, degB: 1, multB: 1.50, waveA: 'sawtooth', waveB: 'sine',     durA: 0.13, durB: 0.17, delayB: 0.024, gainA: 0.105, gainB: 0.095, filterType: 'bandpass', noiseDur: 0.085, noiseScale0: 1.85, noiseScale1: 0.52, q: 3.0, gainN: 0.09  },
+    bio_conductance:      { cd: 145, elA: 'storm', elB: 'toxin', degA: 1, multA: 1.50, degB: 3, multB: 1.75, waveA: 'triangle', waveB: 'sawtooth', durA: 0.10, durB: 0.14, delayB: 0.022, gainA: 0.10,  gainB: 0.09,  filterType: 'bandpass', noiseDur: 0.055, noiseScale0: 1.90, noiseScale1: 0.95, q: 5.4, gainN: 0.08  },
+    tectonic_rupture:     { cd: 170, elA: 'earth', elB: 'frost', degA: 0, multA: 0.75, degB: 2, multB: 1.00, waveA: 'sawtooth', waveB: 'triangle', durA: 0.16, durB: 0.21, delayB: 0.030, gainA: 0.125, gainB: 0.10,  filterType: 'lowpass',  noiseDur: 0.115, noiseScale0: 1.35, noiseScale1: 0.30, q: 1.8, gainN: 0.105 },
+    plasma_overload:      { cd: 140, elA: 'fire',  elB: 'storm', degA: 4, multA: 1.50, degB: 2, multB: 2.00, waveA: 'sawtooth', waveB: 'triangle', durA: 0.12, durB: 0.16, delayB: 0.020, gainA: 0.11,  gainB: 0.095, filterType: 'highpass', noiseDur: 0.065, noiseScale0: 2.10, noiseScale1: 0.78, q: 3.6, gainN: 0.09  },
+    virulent_hemorrhage:  { cd: 180, elA: 'blood', elB: 'toxin', degA: 1, multA: 0.90, degB: 3, multB: 1.15, waveA: 'triangle', waveB: 'sine',     durA: 0.15, durB: 0.20, delayB: 0.038, gainA: 0.115, gainB: 0.095, filterType: 'lowpass',  noiseDur: 0.105, noiseScale0: 0.95, noiseScale1: 0.42, q: 2.6, gainN: 0.085 },
+    solar_flare:          { cd: 160, elA: 'holy',  elB: 'fire',  degA: 4, multA: 1.50, degB: 2, multB: 2.00, waveA: 'sine',     waveB: 'triangle', durA: 0.15, durB: 0.20, delayB: 0.028, gainA: 0.105, gainB: 0.10,  filterType: 'highpass', noiseDur: 0.075, noiseScale0: 1.65, noiseScale1: 2.35, q: 3.2, gainN: 0.08  },
+    crystalline_shrapnel: { cd: 150, elA: 'frost', elB: 'earth', degA: 3, multA: 1.50, degB: 1, multB: 1.25, waveA: 'triangle', waveB: 'sine',     durA: 0.11, durB: 0.16, delayB: 0.024, gainA: 0.10,  gainB: 0.09,  filterType: 'bandpass', noiseDur: 0.065, noiseScale0: 1.80, noiseScale1: 0.72, q: 4.8, gainN: 0.085 }
   },
 
   _EVENT_CUE_SPECS: {
@@ -1574,6 +1588,38 @@ const NeonAudio = {
 
     this._noiseBurst(noiseFilterType, c0, c1, spec.q, spec.noiseDur, spec.gainN * gScale, 'combat', 0, pan);
     this._tone(fStart, fEnd, spec.dur, bodyWave, spec.gainT * gScale, 0, 'combat', 0.01, pan);
+  },
+
+  playReactionCue(kind, pan = 0, gainScale = 1.0) {
+    if (this._isMuted() || !this._hasCombatHeadroom()) return;
+    const k = typeof kind === 'string' ? kind.trim().toLowerCase() : '';
+    if (!k || !Object.prototype.hasOwnProperty.call(this._REACTION_CUE_SPECS, k)) return;
+    const spec = this._REACTION_CUE_SPECS[k];
+    if (!this._checkBurstCooldown('_reactionCueLastTimes', k, spec.cd)) return;
+
+    const gScale = this._clampGainScale(gainScale, 0.20);
+    const biomeProfile = this._getBiomeProfile();
+    const profA = this.BIOME_AUDIO_PROFILES[spec.elA] || biomeProfile;
+    const profB = this.BIOME_AUDIO_PROFILES[spec.elB] || biomeProfile;
+    const fallbackScale = this.BIOME_AUDIO_PROFILES.void.scale;
+    const scaleA = Array.isArray(profA.scale) && profA.scale.length >= 4 ? profA.scale : fallbackScale;
+    const biomeScale = Array.isArray(biomeProfile.scale) && biomeProfile.scale.length >= 4 ? biomeProfile.scale : fallbackScale;
+
+    const baseA = this._normalizeCueRoot(profA.rootHz);
+    const fA0 = Math.max(40, baseA * (scaleA[spec.degA % scaleA.length] || 1) * spec.multA);
+    const fA1 = Math.max(35, fA0 * (profA.filterType === 'highpass' ? 0.88 : 0.72));
+    const fusedCut = profA.cutoffHz * 0.45 + profB.cutoffHz * 0.35 + biomeProfile.cutoffHz * 0.20;
+    const c0 = Math.max(60, fusedCut * spec.noiseScale0);
+    const c1 = Math.max(60, fusedCut * spec.noiseScale1);
+
+    this._noiseBurst(spec.filterType, c0, c1, spec.q, spec.noiseDur, spec.gainN * gScale, 'combat', 0, pan);
+    this._tone(fA0, fA1, spec.durA, spec.waveA, spec.gainA * gScale, 0, 'combat', 0.01, pan);
+
+    if (!this._hasCombatHeadroom()) return;
+    const biomeBase = this._normalizeCueRoot(biomeProfile.rootHz);
+    const fB0 = Math.max(40, biomeBase * (biomeScale[spec.degB % biomeScale.length] || 1) * spec.multB);
+    const fB1 = Math.max(40, fB0 * 1.012);
+    this._tone(fB0, fB1, spec.durB, spec.waveB, spec.gainB * gScale, spec.delayB, 'combat', 0.008, pan);
   },
 
   playCounterplayCue(kind) {

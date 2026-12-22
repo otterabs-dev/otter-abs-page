@@ -67,7 +67,7 @@ const PerkPool = [
   
   // --- TRIGGERS (RARE) ---
   { id: "coc", unique: true, name: "Critical Protocol: Execute", description: "Crits fire a free extra shot", weight: Rarity.RARE, minLevel: 15, reqGlobalLevel: 14, specialEffect: { type: "castOnCrit", value: 1 }, treeNode: { parent: "voidMastery", cost: 3 } },
-  { id: "cwdt", unique: true, name: "Emergency Protocol: Retaliate", description: "Taking damage fires a poison nova (2s Cooldown)", weight: Rarity.RARE, minLevel: 15, reqGlobalLevel: 14, specialEffect: { type: "castOnDamageTaken", value: 1 }, treeNode: { parent: "voidMastery", cost: 3 } },
+  { id: "cwdt", unique: true, name: "Emergency Protocol: Retaliate", description: "Hit/Barrier damage fires a Poison Nova (2s CD, -0.10s/Toxin Mastery min 1.35s; ignores <2.5 continuous ticks; +17.5% dmg w/ Toxic Nova, up to +21% from Attenuation, 1.385x max)", weight: Rarity.RARE, minLevel: 15, reqGlobalLevel: 14, specialEffect: { type: "castOnDamageTaken", value: 1 }, treeNode: { parent: "voidMastery", cost: 3 } },
   { id: "echo", unique: true, name: "Recoil Duplicator", description: "Shots repeat 0.5s later at 55% Damage (-10% Fire Rate)", weight: Rarity.RARE, minLevel: 15, reqGlobalLevel: 14, specialEffect: { type: "echo", value: 1 }, treeNode: { parent: "voidMastery", cost: 3 } },
   
   // --- DEFENSIVE (RARE) ---
@@ -83,7 +83,7 @@ const PerkPool = [
   // --- ELEMENTAL: HOLY (RARE) ---
   { id: "smite", name: "Smite", description: "20% chance on hit to call down a holy beam", weight: Rarity.RARE, minLevel: 2, reqGlobalLevel: 7, element: "holy", specialEffect: { type: "smite", value: 1 }, treeNode: { parent: "holyMastery", cost: 1 } },
   { id: "consecration", unique: true, name: "Consecrated Ground", description: "Periodically create an aura that heals you and burns enemies", weight: Rarity.RARE, minLevel: 10, reqGlobalLevel: 11, element: "holy", specialEffect: { type: "consecration", value: 1 }, treeNode: { parent: "smite", cost: 2 } },
-  { id: "divine_shield", unique: true, worldHidden: true, vaultHint: "Deep Astral Choir Vault (W)", name: "Divine Shield", description: "Ignore the first instance of damage every 20s", weight: Rarity.RARE, minLevel: 10, reqGlobalLevel: 11, element: "holy", specialEffect: { type: "divineShield", value: 1 }, treeNode: { parent: "smite", cost: 2 } },
+  { id: "divine_shield", unique: true, worldHidden: true, vaultHint: "Deep Astral Choir Vault (W)", name: "Divine Shield", description: "Blocks first hit every 20s (-1.5s/Holy Mastery min 12s; ignores <4 continuous ticks), grants 0.45s grace & emits a 1.15x counter-pulse (Holy Mark 4s / AoF Burn 3s)", weight: Rarity.RARE, minLevel: 10, reqGlobalLevel: 11, element: "holy", specialEffect: { type: "divineShield", value: 1 }, treeNode: { parent: "smite", cost: 2 } },
 
   // --- ELEMENTAL: EARTH (RARE) ---
   { id: "rock_shard", name: "Rock Shards", description: "10% base (+9%/stack, +0.75%/Power or Resonance pt) chance to burst into 3 shrapnel (30% dmg)", weight: Rarity.RARE, minLevel: 2, reqGlobalLevel: 8, element: "earth", specialEffect: { type: "rockShard", value: 1 }, treeNode: { parent: "earthMastery", cost: 1 } },
